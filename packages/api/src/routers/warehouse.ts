@@ -9200,6 +9200,7 @@ const stockEntryQueries = {
               id: true,
               name: true,
               image: true,
+              catalogCode: true,
             },
           },
           variants: {

@@ -133,6 +133,8 @@ export function DamageProductPicker({
   options,
   onPick,
   placeholder = "Search Product ID, name or brand",
+  title = "Add product",
+  description = "Search and pick the damaged product.",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -143,6 +145,8 @@ export function DamageProductPicker({
   options: DamagePickerOption[];
   onPick: (key: string) => void;
   placeholder?: string;
+  title?: string;
+  description?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -153,10 +157,8 @@ export function DamageProductPicker({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="top-[12%] translate-y-0 gap-3 p-4 sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Add product</DialogTitle>
-          <DialogDescription>
-            Search and pick the damaged product.
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

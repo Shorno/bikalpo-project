@@ -11619,6 +11619,7 @@ const shopProductEndpoints = {
                   expiryEnabled: true,
                 },
                 with: {
+                  coreProduct: { columns: { catalogCode: true } },
                   category: {
                     columns: { id: true, name: true },
                   },
@@ -11645,6 +11646,8 @@ const shopProductEndpoints = {
         number,
         {
           id: number;
+          /** Catalog Product ID shown in the item table. */
+          productCode: string | null;
           name: string;
           image: string | null;
           category: { id: number; name: string } | null;
@@ -11685,6 +11688,7 @@ const shopProductEndpoints = {
         if (!productMap.has(pid)) {
           productMap.set(pid, {
             id: pid,
+            productCode: prod.coreProduct?.catalogCode ?? null,
             name: prod.name,
             image: prod.image,
             category: prod.category,
@@ -11722,6 +11726,7 @@ const shopProductEndpoints = {
         products = products.filter(
           (p) =>
             p.name.toLowerCase().includes(s) ||
+            p.productCode?.toLowerCase().includes(s) ||
             p.variants.some((v) => v.brandName?.toLowerCase().includes(s)),
         );
       }

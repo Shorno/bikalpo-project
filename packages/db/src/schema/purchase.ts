@@ -86,6 +86,8 @@ export const purchase = pgTable(
 
         /** Supplier's own invoice reference number */
         supplierInvoiceNo: varchar("supplier_invoice_no", { length: 100 }),
+        /** Typed warehouse location or reference for the entry (Add Stock). */
+        locationReference: varchar("location_reference", { length: 200 }),
 
         /** Date of the purchase (may differ from createdAt) */
         purchaseDate: date("purchase_date"),

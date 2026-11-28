@@ -701,6 +701,13 @@
       "when": 1790726400000,
       "tag": "0100_store_size_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1790812800000,
+      "tag": "0101_purchase_location_reference",
+      "breakpoints": true
     }
   ]
 }

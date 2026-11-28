@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SupplierSearchSelect } from "@/components/features/purchase/supplier-search-select";
 import { addDays, format, parseISO } from "date-fns";
 import {
   ArrowLeft,
@@ -11,7 +12,6 @@ import {
   Package,
   Plus,
   Search,
-  ShoppingCart,
   Trash2,
   Wallet,
   Weight,
@@ -79,6 +79,7 @@ type ProductResult = {
   coreProduct?: {
     id: number;
     name: string;
+    catalogCode?: string | null;
   } | null;
   variants: {
     id: number;
@@ -334,6 +335,17 @@ export default function AddStockPage() {
   });
 
   const suppliers: any[] = suppliersData?.suppliers ?? [];
+
+  // Payee search or add (client, 2026-11-28).
+  const createSupplier = async (name: string) => {
+    const result = await (orpc.warehouse as any).createSupplier.call({ name });
+    if (!result?.supplier) throw new Error("Could not add the supplier");
+    await queryClient.invalidateQueries({
+      queryKey: ["warehouse", "getSuppliers"],
+    });
+    toast.success(`${name} added as a supplier`);
+    return result.supplier.id as number;
+  };
 
   const { data: storageAreasData } = useQuery({
     queryKey: ["warehouse", "getStorageAreas"],
@@ -1115,17 +1127,7 @@ export default function AddStockPage() {
                       {tableRows.length > 0 && `(${tableRows.length})`}
                     </CardTitle>
                   </div>
-                  {tableRows.length > 0 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-destructive hover:text-destructive"
-                      onClick={clearRows}
-                    >
-                      Clear All
-                    </Button>
-                  )}
+
                 </div>
                 <CardDescription>
                   Record incoming stock and its purchase cost. Selling prices
@@ -1163,22 +1165,7 @@ export default function AddStockPage() {
                         </Field>
                       )}
                       {hasExpiryTrackedRows && (
-                        <>
-                          <Field>
-                            <FieldLabel className="text-[11px]">
-                              Manufacture date
-                            </FieldLabel>
-                            <Input
-                              type="date"
-                              value={sharedManufactureDate}
-                              max={format(new Date(), "yyyy-MM-dd")}
-                              onChange={(event) =>
-                                setSharedManufactureDate(event.target.value)
-                              }
-                              className="h-8 bg-white text-xs"
-                            />
-                          </Field>
-                          <Field>
+                        <Field>
                             <FieldLabel className="text-[11px]">
                               Expiry date
                             </FieldLabel>
@@ -1192,7 +1179,6 @@ export default function AddStockPage() {
                               className="h-8 bg-white text-xs"
                             />
                           </Field>
-                        </>
                       )}
                       <Button
                         type="button"
@@ -1218,7 +1204,7 @@ export default function AddStockPage() {
                     <thead>
                       <tr className="border-t border-b bg-muted/40">
                         <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">
-                          {entryType === "carton" ? "SKU / Code" : "SKU"}
+                          {entryType === "carton" ? "Carton ID" : "ID"}
                         </th>
                         <th className="text-left px-3 py-2.5 font-medium text-muted-foreground">
                           Product Name
@@ -1260,15 +1246,16 @@ export default function AddStockPage() {
                         <tr>
                           <td
                             colSpan={hasTrackingRows ? 8 : 7}
-                            className="text-center py-12 text-muted-foreground"
+                            className="text-center py-6 text-muted-foreground"
                           >
-                            <div className="flex flex-col items-center gap-2">
-                              <ShoppingCart className="h-8 w-8 text-muted-foreground/40" />
-                              <p className="text-sm">No products added yet</p>
-                              <p className="text-xs">
-                                Click the button below to add products
-                              </p>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={handleOpenProductModal}
+                              className="inline-flex items-center gap-2 rounded-md border border-dashed px-4 py-2.5 text-sm font-medium text-primary hover:bg-muted/50"
+                            >
+                              <Plus className="h-4 w-4" />
+                              Select product
+                            </button>
                           </td>
                         </tr>
                       ) : (
@@ -1288,7 +1275,9 @@ export default function AddStockPage() {
                               <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
                                 {entryType === "carton"
                                   ? getCartonCodeRange(rowIndex)
-                                  : variant?.sku || "—"}
+                                  : row.product.coreProduct?.catalogCode ||
+                                    variant?.sku ||
+                                    "—"}
                               </td>
                               <td className="px-3 py-2.5">
                                 <p className="font-medium text-sm">
@@ -1371,43 +1360,12 @@ export default function AddStockPage() {
                                         aria-label={`Batch or lot number for ${row.product.name}`}
                                         className="h-8 font-mono text-xs"
                                       />
-                                      <span className="mb-1 mt-2 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                        Manufactured
-                                      </span>
-                                      <Input
-                                        value={row.manufacturedCode}
-                                        onChange={(event) =>
-                                          updateRow(row.id, {
-                                            manufacturedCode: event.target.value,
-                                          })
-                                        }
-                                        placeholder="e.g. XXL099"
-                                        maxLength={100}
-                                        aria-label={`Manufactured code for ${row.product.name}`}
-                                        className="h-8 font-mono text-xs"
-                                      />
+
                                     </div>
                                   )}
                                   {row.product.expiryEnabled ? (
-                                    <div className="grid grid-cols-2 gap-2">
-                                      <label className="space-y-1">
-                                        <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                          Mfg. date
-                                        </span>
-                                        <Input
-                                          type="date"
-                                          value={row.manufactureDate}
-                                          max={format(new Date(), "yyyy-MM-dd")}
-                                          onChange={(event) =>
-                                            updateRow(row.id, {
-                                              manufactureDate:
-                                                event.target.value,
-                                            })
-                                          }
-                                          aria-label={`Manufacture date for ${row.product.name}`}
-                                          className="h-8 px-2 text-[11px]"
-                                        />
-                                      </label>
+                                    <div className="grid gap-2">
+
                                       <label className="space-y-1">
                                         <span className="block text-[10px] font-semibold uppercase tracking-wide text-red-600">
                                           Expires *
@@ -1588,42 +1546,15 @@ export default function AddStockPage() {
               <CardContent className="space-y-3">
                 <Field>
                   <FieldLabel className="text-xs">Supplier / Payee</FieldLabel>
-                  <Select
+                  <SupplierSearchSelect
+                    suppliers={suppliers}
                     value={supplierId ? String(supplierId) : ""}
-                    onValueChange={(v) => setSupplierId(Number(v))}
-                  >
-                    <SelectTrigger className="h-8 text-sm">
-                      <SelectValue placeholder="Select supplier..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {suppliers.map((s: any) => (
-                        <SelectItem key={s.id} value={String(s.id)}>
-                          {s.name}
-                          {s.company ? ` (${s.company})` : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    onChange={(value) => setSupplierId(Number(value))}
+                    onCreate={createSupplier}
+                  />
                 </Field>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <Field>
-                    <FieldLabel className="text-xs">Payment</FieldLabel>
-                    <Select
-                      value={paymentAccount}
-                      onValueChange={(v) =>
-                        setPaymentAccount(v as "cash" | "bank")
-                      }
-                    >
-                      <SelectTrigger className="h-8 text-sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="cash">Cash</SelectItem>
-                        <SelectItem value="bank">Bank</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Field>
+                <div className="grid gap-2">
 
                   <Field>
                     <FieldLabel className="text-xs">Date</FieldLabel>

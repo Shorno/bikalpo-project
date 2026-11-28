@@ -102,6 +102,7 @@ const manualPurchaseInput = z.object({
     .nullable(),
   supplierId: z.number().int().positive(),
   supplierInvoiceNo: z.string().max(100).optional().nullable(),
+  locationReference: z.string().max(200).optional().nullable(),
   vatAmount: z.number().min(0).default(0),
 });
 

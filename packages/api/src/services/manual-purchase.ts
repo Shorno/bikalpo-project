@@ -42,6 +42,8 @@ export type ManualPurchaseInput = {
   purchaseDate?: string | null;
   supplierId: number;
   supplierInvoiceNo?: string | null;
+  /** Typed warehouse location or reference for the entry. */
+  locationReference?: string | null;
   vatAmount?: number;
 };
 
@@ -55,6 +57,25 @@ function manualPurchaseNumber(scope: ManualPurchaseScope, input: ManualPurchaseI
   const owner = scope.ownerId.replace(/[^a-zA-Z0-9]/g, "").slice(-4);
   const token = input.idempotencyKey.replace(/[^a-zA-Z0-9]/g, "").slice(-8);
   return `MP-${localDateStamp(new Date())}-${owner}-${token}`.toUpperCase();
+}
+
+/**
+ * Bill number used when the seller leaves it blank (client, 2026-11-28):
+ * BILL-YYMMDD-NNN, counting this seller's auto bills of the day.
+ */
+async function nextAutoBillNo(tx: any, scope: ManualPurchaseScope) {
+  const prefix = `BILL-${localDateStamp(new Date()).slice(2)}-`;
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(purchase)
+    .where(
+      and(
+        eq(purchase.warehouseId, scope.ownerId),
+        eq(purchase.ownerType, scope.ownerType),
+        sql`${purchase.supplierInvoiceNo} like ${`${prefix}%`}`,
+      ),
+    );
+  return `${prefix}${String((row?.count ?? 0) + 1).padStart(3, "0")}`;
 }
 
 export async function persistManualPurchaseDraft(
@@ -138,6 +159,10 @@ export async function persistManualPurchaseDraft(
   }
 
   const verificationStatus = errors.length === 0 ? "verified" : "on_hold";
+  const supplierInvoiceNo =
+    input.supplierInvoiceNo?.trim() ||
+    existing?.supplierInvoiceNo ||
+    (await nextAutoBillNo(tx, scope));
   const purchaseDate = input.purchaseDate || localDateString();
   const savedAt = new Date();
   const draftValues = {
@@ -156,7 +181,8 @@ export async function persistManualPurchaseDraft(
     status: "draft" as const,
     subtotal: verification.totals.subtotal.toFixed(2),
     supplierId: input.supplierId,
-    supplierInvoiceNo: input.supplierInvoiceNo ?? null,
+    supplierInvoiceNo,
+    locationReference: input.locationReference?.trim() || null,
     total: verification.totals.total.toFixed(2),
     transportCost: "0.00",
     updatedAt: savedAt,
