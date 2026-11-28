@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
 import {
   AlertTriangle,
-  CalendarIcon,
   DollarSign,
   Package,
   PlusCircleIcon,
   Search,
 } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import {
+  DamageDetailDialog,
+  type DamageDetailView,
+} from "@/components/features/damage/damage-detail-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -27,7 +30,50 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useDamageEntries, useDamageSummary } from "@/hooks/use-shop-owner-api";
+import {
+  useDamageEntries,
+  useDamageEntryDetail,
+  useDamageSummary,
+} from "@/hooks/use-shop-owner-api";
+
+/** The entry's details in a modal (client, 2026-11-28). */
+function ShopDamageDetail({
+  id,
+  onClose,
+}: {
+  id: number;
+  onClose: () => void;
+}) {
+  const { data, isLoading, error } = useDamageEntryDetail(id);
+  const entry = data as any;
+  const detail: DamageDetailView | null = entry
+    ? {
+        entryNo: entry.entryNo,
+        entryDate: entry.entryDate,
+        enteredBy: entry.enteredByName,
+        damageType: entry.damageType,
+        reference: entry.description,
+        items: (entry.items ?? []).map((item: any) => ({
+          key: String(item.id),
+          productCode: item.productCode,
+          productName: item.productName,
+          variantLabel: item.unitLabel,
+          quantityText: String(item.qty),
+        })),
+        totalText: String(entry.totalQty),
+        proofImages: (entry.proofImages ?? []).filter(Boolean),
+      }
+    : null;
+  return (
+    <DamageDetailDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      loading={isLoading}
+      error={error?.message}
+      detail={detail}
+    />
+  );
+}
 
 // ─── Helpers ───────────────────────────────────────────────────
 
@@ -64,7 +110,10 @@ function KPICard({
   icon: React.ElementType;
   color: string;
 }) {
-  const colors: Record<string, { bg: string; icon: string; val: string; lbl: string }> = {
+  const colors: Record<
+    string,
+    { bg: string; icon: string; val: string; lbl: string }
+  > = {
     red: {
       bg: "bg-red-50/50 border-red-200",
       icon: "bg-red-100 text-red-600",
@@ -87,13 +136,17 @@ function KPICard({
   const c = colors[color] ?? colors.blue!;
 
   return (
-    <div className={`border rounded-xl p-4 transition-shadow hover:shadow-sm ${c.bg}`}>
+    <div
+      className={`border rounded-xl p-4 transition-shadow hover:shadow-sm ${c.bg}`}
+    >
       <div className="flex items-center gap-3">
         <div className={`p-2.5 rounded-lg ${c.icon}`}>
           <Icon size={20} />
         </div>
         <div className="min-w-0">
-          <div className={`text-2xl font-bold ${c.val} tabular-nums`}>{value}</div>
+          <div className={`text-2xl font-bold ${c.val} tabular-nums`}>
+            {value}
+          </div>
           <div className={`text-xs font-medium ${c.lbl}`}>{label}</div>
         </div>
       </div>
@@ -108,6 +161,7 @@ export default function DamageListPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [page, setPage] = useState(1);
+  const [viewId, setViewId] = useState<number | null>(null);
 
   const { data: summaryData } = useDamageSummary();
   const summary = summaryData as any;
@@ -215,7 +269,9 @@ export default function DamageListPage() {
       {isLoading ? (
         <div className="flex flex-col items-center justify-center py-20 border rounded-lg bg-gray-50/50">
           <div className="w-8 h-8 border-3 border-red-200 border-t-red-600 rounded-full animate-spin mb-4" />
-          <p className="text-sm text-muted-foreground">Loading damage records…</p>
+          <p className="text-sm text-muted-foreground">
+            Loading damage records…
+          </p>
         </div>
       ) : items.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-24 border border-dashed rounded-lg bg-gray-50/50">
@@ -242,69 +298,34 @@ export default function DamageListPage() {
           <Table>
             <TableHeader>
               <TableRow className="bg-gray-50 border-b border-gray-200">
-                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto w-10">
-                  #
-                </TableHead>
                 <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto">
                   Entry ID
                 </TableHead>
                 <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto">
-                  Type
+                  Entry Type
                 </TableHead>
-                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto">
-                  Qty
+                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto text-right">
+                  Quantity
                 </TableHead>
-                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto">
-                  Loss Value
+                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto text-right">
+                  Value
                 </TableHead>
-                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto">
-                  Entry By
-                </TableHead>
-                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto">
-                  Date
-                </TableHead>
-                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto text-center">
+                <TableHead className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider py-2.5 h-auto text-right">
                   Action
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((item: any, idx: number) => (
+              {items.map((item: any) => (
                 <TableRow
                   key={item.id}
                   className="transition-colors hover:bg-gray-50/50"
                 >
                   <TableCell className="py-2.5">
-                    <span className="text-xs text-gray-400 tabular-nums">
-                      {(page - 1) * 20 + idx + 1}
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-2.5">
-                    <span className="text-sm font-mono font-semibold text-gray-900">
+                    <span className="block text-sm font-mono font-semibold text-gray-900">
                       {item.entryNo}
                     </span>
-                  </TableCell>
-                  <TableCell className="py-2.5">
-                    <TypeBadge type={item.damageType} />
-                  </TableCell>
-                  <TableCell className="py-2.5">
-                    <span className="text-sm font-bold text-gray-700 tabular-nums">
-                      {item.totalQty}
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-2.5">
-                    <span className="text-sm font-bold text-red-600 tabular-nums">
-                      ৳ {parseFloat(item.totalLossValue).toLocaleString("en-IN")}
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-2.5">
-                    <span className="text-xs text-gray-600">
-                      {item.enteredByName || "—"}
-                    </span>
-                  </TableCell>
-                  <TableCell className="py-2.5">
-                    <span className="text-xs text-gray-500 whitespace-nowrap flex items-center gap-1">
-                      <CalendarIcon size={11} />
+                    <span className="text-[11px] text-gray-500 whitespace-nowrap">
                       {new Date(item.entryDate).toLocaleDateString("en-GB", {
                         day: "2-digit",
                         month: "short",
@@ -312,16 +333,29 @@ export default function DamageListPage() {
                       })}
                     </span>
                   </TableCell>
-                  <TableCell className="py-2.5 text-center">
-                    <Link href={`/dashboard/damage/${item.id}`}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-xs text-blue-600 hover:text-blue-800 font-medium"
-                      >
-                        View
-                      </Button>
-                    </Link>
+                  <TableCell className="py-2.5">
+                    <TypeBadge type={item.damageType} />
+                  </TableCell>
+                  <TableCell className="py-2.5 text-right">
+                    <span className="text-sm font-bold text-gray-700 tabular-nums">
+                      {item.totalQty}
+                    </span>
+                  </TableCell>
+                  <TableCell className="py-2.5 text-right">
+                    <span className="text-sm font-bold text-red-600 tabular-nums whitespace-nowrap">
+                      ৳{" "}
+                      {parseFloat(item.totalLossValue).toLocaleString("en-IN")}
+                    </span>
+                  </TableCell>
+                  <TableCell className="py-2.5 text-right">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-xs text-blue-600 hover:text-blue-800 font-medium"
+                      onClick={() => setViewId(item.id)}
+                    >
+                      View
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -339,16 +373,53 @@ export default function DamageListPage() {
                 <span className="font-medium text-gray-900">{totalCount}</span>
               </p>
               <div className="flex items-center gap-1">
-                <Button variant="outline" size="sm" onClick={() => setPage(1)} disabled={page === 1} className="h-7 w-7 p-0 text-xs">«</Button>
-                <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={page === 1} className="h-7 w-7 p-0 text-xs">‹</Button>
-                <span className="text-xs font-medium text-gray-600 px-2">Page {page} of {totalPages}</span>
-                <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={page === totalPages} className="h-7 w-7 p-0 text-xs">›</Button>
-                <Button variant="outline" size="sm" onClick={() => setPage(totalPages)} disabled={page === totalPages} className="h-7 w-7 p-0 text-xs">»</Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(1)}
+                  disabled={page === 1}
+                  className="h-7 w-7 p-0 text-xs"
+                >
+                  «
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(page - 1)}
+                  disabled={page === 1}
+                  className="h-7 w-7 p-0 text-xs"
+                >
+                  ‹
+                </Button>
+                <span className="text-xs font-medium text-gray-600 px-2">
+                  Page {page} of {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(page + 1)}
+                  disabled={page === totalPages}
+                  className="h-7 w-7 p-0 text-xs"
+                >
+                  ›
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(totalPages)}
+                  disabled={page === totalPages}
+                  className="h-7 w-7 p-0 text-xs"
+                >
+                  »
+                </Button>
               </div>
             </div>
           )}
         </div>
       )}
+      {viewId != null ? (
+        <ShopDamageDetail id={viewId} onClose={() => setViewId(null)} />
+      ) : null}
     </div>
   );
 }

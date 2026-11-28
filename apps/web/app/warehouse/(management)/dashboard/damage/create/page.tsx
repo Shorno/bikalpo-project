@@ -5,22 +5,23 @@ import {
   AlertTriangle,
   ArrowLeft,
   Boxes,
-  CalendarDays,
   CircleDollarSign,
   ClipboardCheck,
   Loader2,
-  Package,
-  Plus,
-  Search,
   ShieldCheck,
-  Trash2,
   X,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import {
+  DamageInfoRow,
+  DamageItemsTable,
+  type DamagePickerOption,
+  DamageProductPicker,
+  type DamageTableRow,
+} from "@/components/features/damage/damage-entry-parts";
 import ImageUploader from "@/components/ImageUploader";
 import {
   AlertDialog,
@@ -32,9 +33,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "@/utils/orpc";
@@ -52,6 +51,7 @@ type DamageSource = {
   batchNo: string | null;
   expiryDate: string | null;
   sku: string | null;
+  productCode: string | null;
   productName: string;
   productImage: string | null;
   brandName: string | null;
@@ -144,7 +144,9 @@ export default function CreateWarehouseDamagePage() {
   const [damageType, setDamageType] = useState<DamageType | null>(null);
   const [damageMode, setDamageMode] = useState<DamageMode | null>(null);
   const [entryDate, setEntryDate] = useState(localDate);
-  const [description, setDescription] = useState("");
+  const [reference, setReference] = useState("");
+  const [details, setDetails] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [proofImages, setProofImages] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -200,7 +202,12 @@ export default function CreateWarehouseDamagePage() {
     setDamageType(draft.draftPayload.damageType);
     setDamageMode(draft.draftPayload.damageMode);
     setEntryDate(draft.draftPayload.entryDate);
-    setDescription(draft.draftPayload.description ?? "");
+    // Reference is the first line, details the rest (both save as description).
+    const [firstLine = "", ...rest] = (
+      draft.draftPayload.description ?? ""
+    ).split("\n");
+    setReference(firstLine);
+    setDetails(rest.join("\n"));
     setProofImages(draft.draftPayload.proofImages);
     setDraftItems(draft.draftPayload.items);
     setDraftLoaded(true);
@@ -237,7 +244,8 @@ export default function CreateWarehouseDamagePage() {
     orpc.warehouseDamage.post.mutationOptions({
       onSuccess: (result) => {
         toast.success(`${result.entryNo} posted successfully`);
-        router.push(`/warehouse/dashboard/damage/${result.entryId}`);
+        // Back to the damage list, not the entry (client, 2026-11-28).
+        router.push("/warehouse/dashboard/damage");
       },
       onError: (error) =>
         toast.error(error.message || "Could not post damage entry"),
@@ -247,7 +255,7 @@ export default function CreateWarehouseDamagePage() {
     orpc.warehouseDamage.saveDraft.mutationOptions({
       onSuccess: (result) => {
         toast.success(`${result.entryNo} saved as draft`);
-        router.push(`/warehouse/dashboard/damage/${result.entryId}`);
+        router.push("/warehouse/dashboard/damage");
       },
       onError: (error) =>
         toast.error(error.message || "Could not save damage draft"),
@@ -257,7 +265,7 @@ export default function CreateWarehouseDamagePage() {
     orpc.warehouseDamage.updateDraft.mutationOptions({
       onSuccess: (result) => {
         toast.success("Damage draft updated");
-        router.push(`/warehouse/dashboard/damage/${result.entryId}`);
+        router.push("/warehouse/dashboard/damage");
       },
       onError: (error) =>
         toast.error(error.message || "Could not update damage draft"),
@@ -342,7 +350,7 @@ export default function CreateWarehouseDamagePage() {
   );
   const selectedCartonCount =
     damageMode === "carton" ? selectedItems.length : 0;
-  const groupedQuantities = useMemo(() => {
+  const _groupedQuantities = useMemo(() => {
     const groups = new Map<string, number>();
     for (const item of calculatedItems) {
       groups.set(
@@ -366,6 +374,8 @@ export default function CreateWarehouseDamagePage() {
   );
 
   const addSource = (source: DamageSource) => {
+    setPickerOpen(false);
+    setSearch("");
     setSelectedItems((current) => [
       ...current,
       {
@@ -405,12 +415,47 @@ export default function CreateWarehouseDamagePage() {
     );
   };
 
+  const tableRows: DamageTableRow[] = calculatedItems.map((item) => ({
+    key: item.sourceKey,
+    productCode: item.productCode,
+    productName: item.productName,
+    variantLabel: item.variantLabel,
+    detail: item.cartonCode ?? (item.batchNo ? `Batch ${item.batchNo}` : null),
+    quantity: item.quantity,
+    fixedQuantity:
+      damageMode === "carton"
+        ? `1 carton (${formatQuantity(item.availableQty)} ${item.quantityUnit})`
+        : undefined,
+    unit: item.quantityUnit,
+    max: item.availableQty,
+    allowsDecimal: item.allowsDecimal,
+  }));
+
+  const pickerOptions: DamagePickerOption[] = availableSources.map(
+    (source) => ({
+      key: source.sourceKey,
+      productCode: source.productCode,
+      productName: source.productName,
+      variantLabel: source.variantLabel,
+      detail: [
+        source.brandName,
+        source.cartonCode ??
+          (source.batchNo ? `Batch ${source.batchNo}` : null),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      availableText: `${formatQuantity(source.availableQty)} ${source.quantityUnit}`,
+    }),
+  );
+
   const buildPayload = () => {
     if (!canSubmit || !damageType || !damageMode) return null;
     return {
       damageType,
       damageMode,
-      description: description.trim() || undefined,
+      description:
+        [reference.trim(), details.trim()].filter(Boolean).join("\n") ||
+        undefined,
       proofImages,
       entryDate,
       items: calculatedItems.map((item) => ({
@@ -475,387 +520,67 @@ export default function CreateWarehouseDamagePage() {
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <main className="space-y-5">
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-5 flex items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-950 text-xs font-black text-white">
-                1
-              </span>
-              <div>
-                <h2 className="font-bold text-slate-950">Damage information</h2>
-                <p className="text-xs text-slate-500">
-                  Choose why and how this stock is recorded.
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-5">
-              <div>
-                <Label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Damage type
-                </Label>
-                <div className="grid gap-2 md:grid-cols-3">
-                  {DAMAGE_TYPES.map((item) => (
+          <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div>
+              <Label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">
+                Entry mode <span className="text-red-600">*</span>
+              </Label>
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                {DAMAGE_MODES.map((item) => {
+                  const blocked =
+                    damageType === "expired" && item.value === "carton";
+                  return (
                     <button
                       key={item.value}
                       type="button"
-                      onClick={() => selectDamageType(item.value)}
-                      className={`rounded-xl border p-3 text-left transition-all ${
-                        damageType === item.value
-                          ? "border-red-500 bg-red-50 shadow-sm ring-2 ring-red-100"
-                          : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span className="text-sm font-bold text-slate-900">
-                        {item.label}
-                      </span>
-                      <span className="mt-1 block text-xs leading-5 text-slate-500">
-                        {item.description}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <Label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Entry mode
-                </Label>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                  {DAMAGE_MODES.map((item) => (
-                    <button
-                      key={item.value}
-                      type="button"
-                      disabled={
-                        damageType === "expired" && item.value === "carton"
-                      }
+                      disabled={blocked}
                       onClick={() => selectDamageMode(item.value)}
                       title={
-                        damageType === "expired" && item.value === "carton"
+                        blocked
                           ? "Expired cartons need exact purchase-batch traceability"
-                          : undefined
+                          : item.description
                       }
-                      className={`rounded-xl border p-3 text-left transition-all disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-400 ${
+                      className={`rounded-lg border px-3 py-2 text-left text-sm font-bold transition-all disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-400 ${
                         damageMode === item.value
-                          ? "border-slate-950 bg-slate-950 text-white shadow-md"
+                          ? "border-slate-950 bg-slate-950 text-white shadow-sm"
                           : "border-slate-200 bg-white hover:border-slate-400"
                       }`}
                     >
-                      <span className="text-sm font-bold">{item.label}</span>
-                      <span
-                        className={`mt-1 block text-[11px] leading-4 ${damageMode === item.value ? "text-slate-300" : "text-slate-500"}`}
-                      >
-                        {damageType === "expired" && item.value === "carton"
-                          ? "Unavailable until cartons carry batch provenance"
-                          : item.description}
-                      </span>
+                      {item.label}
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div>
-                  <Label htmlFor="entry-date">Occurrence date</Label>
-                  <div className="relative mt-2">
-                    <CalendarDays className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <Input
-                      id="entry-date"
-                      type="date"
-                      value={entryDate}
-                      max={localDate()}
-                      onChange={(event) => setEntryDate(event.target.value)}
-                      className="pl-9"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <Label htmlFor="description">
-                    Reference / short description
-                  </Label>
-                  <Input
-                    id="description"
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                    placeholder="e.g. Rack B stacking collapse"
-                    className="mt-2"
-                  />
-                </div>
+                  );
+                })}
               </div>
             </div>
+
+            <DamageInfoRow
+              damageType={damageType}
+              onDamageTypeChange={selectDamageType}
+              entryDate={entryDate}
+              onEntryDateChange={setEntryDate}
+              reference={reference}
+              onReferenceChange={setReference}
+              maxDate={localDate()}
+            />
+
+            <DamageItemsTable
+              rows={tableRows}
+              onQuantityChange={(key, value) =>
+                updateSelected(key, "quantity", value)
+              }
+              onRemove={(key) =>
+                setSelectedItems((current) =>
+                  current.filter((selected) => selected.sourceKey !== key),
+                )
+              }
+              onAdd={() => setPickerOpen(true)}
+              addDisabled={!damageType || !damageMode}
+              addHint="Choose an entry mode and damage type first"
+            />
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="mb-5 flex items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-950 text-xs font-black text-white">
-                2
-              </span>
-              <div>
-                <h2 className="font-bold text-slate-950">
-                  Select damaged stock
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {damageMode === "carton"
-                    ? "Choose complete, active physical cartons."
-                    : damageType === "expired"
-                      ? "Choose an expired batch and enter its damaged quantity."
-                      : "Only unpacked stock is eligible for this mode."}
-                </p>
-              </div>
-            </div>
-
-            {!damageType || !damageMode ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm text-slate-500">
-                Choose a damage type and entry mode first.
-              </div>
-            ) : (
-              <>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <Input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder={
-                      damageMode === "carton"
-                        ? "Search Carton ID, SKU, or product"
-                        : damageType === "expired"
-                          ? "Search batch, SKU, or product"
-                          : "Search SKU, product, or brand"
-                    }
-                    className="pl-9"
-                  />
-                </div>
-
-                <div className="mt-3 max-h-72 overflow-y-auto rounded-xl border border-slate-200">
-                  {sourceQuery.isLoading ? (
-                    <div className="flex h-28 items-center justify-center gap-2 text-sm text-slate-500">
-                      <Loader2 className="h-4 w-4 animate-spin" /> Loading
-                      eligible stock…
-                    </div>
-                  ) : sourceQuery.isError ? (
-                    <div className="flex h-28 items-center justify-center text-sm text-red-600">
-                      Could not load eligible stock.
-                    </div>
-                  ) : availableSources.length === 0 ? (
-                    <div className="flex h-28 items-center justify-center text-sm text-slate-500">
-                      No eligible stock found for this mode.
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-slate-100">
-                      {availableSources.map((source) => (
-                        <div
-                          key={source.sourceKey}
-                          className="flex items-center gap-3 p-3 hover:bg-slate-50"
-                        >
-                          <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-slate-100">
-                            {source.productImage ? (
-                              <Image
-                                src={source.productImage}
-                                alt=""
-                                fill
-                                sizes="40px"
-                                className="object-cover"
-                              />
-                            ) : (
-                              <Package className="absolute left-2.5 top-2.5 h-5 w-5 text-slate-400" />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="truncate text-sm font-bold text-slate-900">
-                                {source.productName}
-                              </p>
-                              {source.cartonCode && (
-                                <Badge
-                                  variant="outline"
-                                  className="font-mono text-[10px]"
-                                >
-                                  {source.cartonCode}
-                                </Badge>
-                              )}
-                              {source.batchNo && (
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px]"
-                                >
-                                  Batch {source.batchNo}
-                                </Badge>
-                              )}
-                            </div>
-                            <p className="truncate text-xs text-slate-500">
-                              {[
-                                source.sku,
-                                source.brandName,
-                                source.variantLabel,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          </div>
-                          <div className="hidden text-right sm:block">
-                            <p className="text-xs font-bold text-slate-800">
-                              {source.cartonCode
-                                ? "1 carton"
-                                : `${formatQuantity(source.availableQty)} ${source.quantityUnit}`}
-                            </p>
-                            <p className="text-[10px] text-slate-500">
-                              {source.cartonCode
-                                ? `${formatQuantity(source.availableQty)} ${source.quantityUnit}${source.totalWeightKg ? ` · ${formatQuantity(source.totalWeightKg)} KG` : ""}`
-                                : `৳ ${source.unitCost.toLocaleString("en-IN")} cost/${source.quantityUnit}`}
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="gap-1 font-bold"
-                            onClick={() => addSource(source)}
-                          >
-                            <Plus className="h-3.5 w-3.5" /> Add
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-
-            {selectedItems.length > 0 && (
-              <div className="mt-5 overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full min-w-[760px] text-left text-sm">
-                  <thead className="bg-slate-950 text-[10px] uppercase tracking-wider text-slate-300">
-                    <tr>
-                      <th className="px-3 py-3">Product / Source</th>
-                      <th className="px-3 py-3">Variant</th>
-                      <th className="px-3 py-3 text-right">Available</th>
-                      <th className="px-3 py-3">Damage qty</th>
-                      <th className="px-3 py-3 text-right">Cost</th>
-                      <th className="px-3 py-3 text-right">Loss</th>
-                      <th className="w-10 px-3 py-3" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {calculatedItems.map((item) => {
-                      const invalid =
-                        item.quantityValue <= 0 ||
-                        item.quantityValue > item.availableQty;
-                      return (
-                        <tr
-                          key={item.sourceKey}
-                          className={invalid ? "bg-red-50/60" : "bg-white"}
-                        >
-                          <td className="px-3 py-3">
-                            <p className="font-bold text-slate-900">
-                              {item.productName}
-                            </p>
-                            <p className="text-[11px] text-slate-500">
-                              {item.cartonCode ??
-                                (item.batchNo
-                                  ? `Batch ${item.batchNo}`
-                                  : (item.sku ?? "—"))}
-                            </p>
-                          </td>
-                          <td className="px-3 py-3 text-xs text-slate-600">
-                            {[item.brandName, item.variantLabel]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </td>
-                          <td className="px-3 py-3 text-right font-semibold tabular-nums">
-                            {item.cartonCode ? (
-                              <>
-                                <span>1 carton</span>
-                                <span className="block text-[10px] font-medium text-slate-500">
-                                  {formatQuantity(item.availableQty)}{" "}
-                                  {item.quantityUnit}
-                                </span>
-                              </>
-                            ) : (
-                              <span>
-                                {formatQuantity(item.availableQty)}{" "}
-                                {item.quantityUnit}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-3">
-                            {damageMode === "carton" ? (
-                              <div className="font-bold tabular-nums">
-                                <span>1 carton</span>
-                                <span className="block text-[10px] font-medium text-slate-500">
-                                  {formatQuantity(item.availableQty)}{" "}
-                                  {item.quantityUnit}
-                                </span>
-                              </div>
-                            ) : (
-                              <div>
-                                <Input
-                                  type="number"
-                                  min="0"
-                                  max={item.availableQty}
-                                  step={item.allowsDecimal ? "0.01" : "1"}
-                                  value={item.quantity}
-                                  onChange={(event) =>
-                                    updateSelected(
-                                      item.sourceKey,
-                                      "quantity",
-                                      event.target.value,
-                                    )
-                                  }
-                                  className={`h-9 w-28 ${invalid ? "border-red-400" : ""}`}
-                                  placeholder="0"
-                                />
-                                {invalid && (
-                                  <p className="mt-1 text-[10px] text-red-600">
-                                    Enter 1–{formatQuantity(item.availableQty)}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-right text-xs tabular-nums text-slate-600">
-                            ৳{" "}
-                            {item.unitCost.toLocaleString("en-IN", {
-                              maximumFractionDigits: 4,
-                            })}
-                          </td>
-                          <td className="px-3 py-3 text-right font-black tabular-nums text-red-700">
-                            ৳{" "}
-                            {item.lossValue.toLocaleString("en-IN", {
-                              maximumFractionDigits: 2,
-                            })}
-                          </td>
-                          <td className="px-3 py-3 text-right">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                              onClick={() =>
-                                setSelectedItems((current) =>
-                                  current.filter(
-                                    (selected) =>
-                                      selected.sourceKey !== item.sourceKey,
-                                  ),
-                                )
-                              }
-                              aria-label={`Remove ${item.productName}`}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-5 flex items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-950 text-xs font-black text-white">
-                3
-              </span>
               <div>
                 <h2 className="font-bold text-slate-950">
                   Proof & detailed note
@@ -898,8 +623,8 @@ export default function CreateWarehouseDamagePage() {
               <Label htmlFor="details">Damage details</Label>
               <Textarea
                 id="details"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
+                value={details}
+                onChange={(event) => setDetails(event.target.value)}
                 placeholder="Describe the damage, cause, location, and handling action…"
                 className="mt-2 min-h-28"
                 maxLength={2000}
@@ -935,46 +660,6 @@ export default function CreateWarehouseDamagePage() {
                     {DAMAGE_MODES.find((item) => item.value === damageMode)
                       ?.label ?? "Not selected"}
                   </p>
-                </div>
-              </div>
-
-              <div className="border-y border-slate-100 py-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-500">
-                    Selected sources
-                  </span>
-                  <span className="font-black text-slate-950">
-                    {selectedItems.length}
-                  </span>
-                </div>
-                <div className="mt-3 space-y-2">
-                  {selectedCartonCount > 0 && (
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-slate-500">Cartons</span>
-                      <span className="font-bold tabular-nums text-red-700">
-                        {selectedCartonCount}
-                      </span>
-                    </div>
-                  )}
-                  {groupedQuantities.length ? (
-                    groupedQuantities.map((item) => (
-                      <div
-                        key={item.unit}
-                        className="flex items-center justify-between text-sm"
-                      >
-                        <span className="capitalize text-slate-500">
-                          {item.unit}
-                        </span>
-                        <span className="font-bold tabular-nums text-slate-900">
-                          {formatQuantity(item.quantity)}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-slate-400">
-                      No quantities entered yet.
-                    </p>
-                  )}
                 </div>
               </div>
 
@@ -1056,6 +741,28 @@ export default function CreateWarehouseDamagePage() {
         </aside>
       </div>
 
+      <DamageProductPicker
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        search={search}
+        onSearchChange={setSearch}
+        loading={sourceQuery.isLoading}
+        error={sourceQuery.isError ? "Could not load eligible stock." : null}
+        options={pickerOptions}
+        onPick={(key) => {
+          const source = availableSources.find(
+            (item) => item.sourceKey === key,
+          );
+          if (source) addSource(source);
+        }}
+        placeholder={
+          damageMode === "carton"
+            ? "Search Carton ID, Product ID or product"
+            : damageType === "expired"
+              ? "Search batch, Product ID or product"
+              : "Search Product ID, product or brand"
+        }
+      />
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

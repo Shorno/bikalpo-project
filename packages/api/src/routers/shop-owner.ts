@@ -11865,6 +11865,7 @@ const shopProductEndpoints = {
           ilike(product.name, term),
           ilike(productVariant.sku ?? "", term),
           ilike(brand.name ?? "", term),
+          ilike(coreProductIdentity.catalogCode, term),
         );
       }
 
@@ -11873,6 +11874,7 @@ const shopProductEndpoints = {
           variantId: productVariant.id,
           inventoryId: inventory.id,
           sku: productVariant.sku,
+          productCode: coreProductIdentity.catalogCode,
           unitLabel: productVariant.unitLabel,
           weightKg: productVariant.weightKg,
           packType: productVariant.packType,
@@ -11889,6 +11891,10 @@ const shopProductEndpoints = {
         .innerJoin(productVariant, eq(inventory.variantId, productVariant.id))
         .innerJoin(product, eq(productVariant.productId, product.id))
         .leftJoin(brand, eq(productVariant.brandId, brand.id))
+        .leftJoin(
+          coreProductIdentity,
+          eq(product.coreProductId, coreProductIdentity.id),
+        )
         .where(
           searchCondition
             ? and(baseConditions, searchCondition)
@@ -11902,6 +11908,7 @@ const shopProductEndpoints = {
           variantId: r.variantId,
           inventoryId: r.inventoryId,
           sku: r.sku,
+          productCode: r.productCode,
           unitLabel: r.unitLabel,
           quantityUnit:
             r.packType === "cylinder" || r.orderUnit === "cylinder"
@@ -12292,7 +12299,9 @@ const shopProductEndpoints = {
             proofImages: input.proofImages,
             totalQty,
             totalLossValue: String(totalLossValue),
-            enteredByName: input.enteredByName || null,
+            // Who entered it shows on the details (client, 2026-11-28).
+            enteredByName:
+              input.enteredByName || context.session.user.name || null,
             entryDate: input.entryDate,
             status: "active",
             createdById: userId,
@@ -12432,6 +12441,8 @@ const shopProductEndpoints = {
           sku: productVariant.sku,
           unitLabel: productVariant.unitLabel,
           weightKg: productVariant.weightKg,
+          productId: product.id,
+          productCode: coreProductIdentity.catalogCode,
           productName: product.name,
           productImage: product.image,
           brandName: brand.name,
@@ -12443,6 +12454,10 @@ const shopProductEndpoints = {
           eq(damageEntryItem.variantId, productVariant.id),
         )
         .innerJoin(product, eq(productVariant.productId, product.id))
+        .leftJoin(
+          coreProductIdentity,
+          eq(product.coreProductId, coreProductIdentity.id),
+        )
         .leftJoin(brand, eq(productVariant.brandId, brand.id))
         .leftJoin(category, eq(product.categoryId, category.id))
         .where(eq(damageEntryItem.damageEntryId, input.id))

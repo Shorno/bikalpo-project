@@ -174,6 +174,7 @@ type DamageSource = {
   batchNo: string | null;
   expiryDate: string | null;
   sku: string | null;
+  productCode: string | null;
   productName: string;
   productImage: string | null;
   brandName: string | null;
@@ -208,13 +209,18 @@ function damageSourceIdentity(
     unitLabel: string;
     color?: string | null;
     size?: string | null;
-    product?: { name: string; image: string | null } | null;
+    product?: {
+      name: string;
+      image: string | null;
+      coreProduct?: { catalogCode: string | null } | null;
+    } | null;
     brand?: { name: string } | null;
   },
   operations: { operationalUnit: string; allowsDecimal: boolean },
 ) {
   return {
     sku: variant.sku,
+    productCode: variant.product?.coreProduct?.catalogCode ?? null,
     productName: variant.product?.name ?? "Unknown product",
     productImage: variant.product?.image ?? null,
     brandName: variant.brand?.name ?? null,
@@ -479,6 +485,17 @@ export const warehouseDamageRouter = {
               stockEntry: {
                 columns: { batchNo: true, expiryDate: true, reference: true },
               },
+              variant: {
+                columns: { id: true },
+                with: {
+                  product: {
+                    columns: { id: true },
+                    with: {
+                      coreProduct: { columns: { catalogCode: true } },
+                    },
+                  },
+                },
+              },
             },
           },
           movements: true,
@@ -490,8 +507,9 @@ export const warehouseDamageRouter = {
       return {
         ...entry,
         totalLossValue: toNumber(entry.totalLossValue),
-        items: entry.items.map((item) => ({
+        items: entry.items.map(({ variant, ...item }) => ({
           ...item,
+          productCode: variant?.product?.coreProduct?.catalogCode ?? null,
           quantity: toNumber(item.quantity),
           unitCost: toNumber(item.unitCost),
           totalValue: toNumber(item.totalValue),
@@ -550,6 +568,16 @@ export const warehouseDamageRouter = {
                       and (
                         search_variant.sku ilike ${`%${search}%`}
                         or search_product.name ilike ${`%${search}%`}
+                    or exists (
+                      select 1 from core_product_identity search_core
+                      where search_core.id = search_product.core_product_id
+                        and search_core.catalog_code ilike ${`%${search}%`}
+                    )
+                        or exists (
+                          select 1 from core_product_identity search_core
+                          where search_core.id = search_product.core_product_id
+                            and search_core.catalog_code ilike ${`%${search}%`}
+                        )
                         or search_brand.name ilike ${`%${search}%`}
                       )
                   )`,
@@ -558,7 +586,13 @@ export const warehouseDamageRouter = {
           ),
           with: {
             variant: {
-              with: { product: true, brand: true, sourceVariantOption: true },
+              with: {
+                product: {
+                  with: { coreProduct: { columns: { catalogCode: true } } },
+                },
+                brand: true,
+                sourceVariantOption: true,
+              },
             },
           },
           orderBy: [desc(carton.createdAt)],
@@ -590,6 +624,7 @@ export const warehouseDamageRouter = {
           const haystack = [
             row.cartonId,
             row.variant.sku,
+            row.variant.product?.coreProduct?.catalogCode,
             row.variant.product?.name,
             row.variant.brand?.name,
           ]
@@ -639,6 +674,16 @@ export const warehouseDamageRouter = {
                       and (
                         search_variant.sku ilike ${`%${search}%`}
                         or search_product.name ilike ${`%${search}%`}
+                    or exists (
+                      select 1 from core_product_identity search_core
+                      where search_core.id = search_product.core_product_id
+                        and search_core.catalog_code ilike ${`%${search}%`}
+                    )
+                        or exists (
+                          select 1 from core_product_identity search_core
+                          where search_core.id = search_product.core_product_id
+                            and search_core.catalog_code ilike ${`%${search}%`}
+                        )
                         or search_brand.name ilike ${`%${search}%`}
                       )
                   )`,
@@ -647,7 +692,13 @@ export const warehouseDamageRouter = {
           ),
           with: {
             variant: {
-              with: { product: true, brand: true, sourceVariantOption: true },
+              with: {
+                product: {
+                  with: { coreProduct: { columns: { catalogCode: true } } },
+                },
+                brand: true,
+                sourceVariantOption: true,
+              },
             },
           },
           orderBy: [stockEntry.expiryDate, desc(stockEntry.id)],
@@ -702,6 +753,7 @@ export const warehouseDamageRouter = {
           const haystack = [
             row.batchNo,
             row.variant.sku,
+            row.variant.product?.coreProduct?.catalogCode,
             row.variant.product?.name,
             row.variant.brand?.name,
           ]
@@ -745,6 +797,11 @@ export const warehouseDamageRouter = {
                   and (
                     search_variant.sku ilike ${`%${search}%`}
                     or search_product.name ilike ${`%${search}%`}
+                    or exists (
+                      select 1 from core_product_identity search_core
+                      where search_core.id = search_product.core_product_id
+                        and search_core.catalog_code ilike ${`%${search}%`}
+                    )
                     or search_brand.name ilike ${`%${search}%`}
                   )
               )`
@@ -752,7 +809,13 @@ export const warehouseDamageRouter = {
         ),
         with: {
           variant: {
-            with: { product: true, brand: true, sourceVariantOption: true },
+            with: {
+                product: {
+                  with: { coreProduct: { columns: { catalogCode: true } } },
+                },
+                brand: true,
+                sourceVariantOption: true,
+              },
           },
         },
       });

@@ -3,7 +3,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
@@ -14,6 +13,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import {
+  DamageDetailDialog,
+  type DamageDetailView,
+} from "@/components/features/damage/damage-detail-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -118,6 +121,73 @@ function KpiCard({
   );
 }
 
+/** A posted or reversed entry's details in a modal (client, 2026-11-28). */
+function WarehouseDamageDetail({
+  id,
+  onClose,
+}: {
+  id: number;
+  onClose: () => void;
+}) {
+  const query = useQuery(
+    orpc.warehouseDamage.getById.queryOptions({ input: { id } }),
+  );
+  const entry = query.data;
+  const totals = new Map<string, number>();
+  for (const item of entry?.items ?? []) {
+    totals.set(
+      item.quantityUnit,
+      (totals.get(item.quantityUnit) ?? 0) + item.quantity,
+    );
+  }
+  const detail: DamageDetailView | null = entry
+    ? {
+        entryNo: entry.entryNo,
+        entryDate: entry.entryDate,
+        enteredBy: entry.createdByName,
+        damageType: entry.damageType,
+        entryMode: MODE_LABELS[entry.damageMode] ?? entry.damageMode,
+        status:
+          entry.status === "reversed"
+            ? `Reversed${entry.reversalReason ? `: ${entry.reversalReason}` : ""}`
+            : null,
+        reference: entry.description,
+        items: entry.items.map((item) => ({
+          key: String(item.id),
+          productCode: item.productCode,
+          productName: item.productNameSnapshot,
+          variantLabel: item.variantLabelSnapshot,
+          quantityText: item.cartonId
+            ? `1 carton (${formatNumber(item.quantity)} ${item.quantityUnit})`
+            : `${formatNumber(item.quantity)} ${item.quantityUnit}`,
+        })),
+        totalText: Array.from(
+          totals,
+          ([unit, quantity]) => `${formatNumber(quantity)} ${unit}`,
+        ).join(" + "),
+        proofImages: entry.proofImages.filter(Boolean),
+      }
+    : null;
+  return (
+    <DamageDetailDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      loading={query.isLoading}
+      error={query.error?.message}
+      detail={detail}
+      footer={
+        entry?.status === "posted" ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/warehouse/dashboard/damage/${id}`}>
+              Reverse entry…
+            </Link>
+          </Button>
+        ) : null
+      }
+    />
+  );
+}
+
 export default function WarehouseDamagePage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -127,6 +197,7 @@ export default function WarehouseDamagePage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
+  const [viewId, setViewId] = useState<number | null>(null);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -387,13 +458,9 @@ export default function WarehouseDamagePage() {
                 <TableHeader>
                   <TableRow className="bg-slate-50/80">
                     <TableHead>Entry ID</TableHead>
-                    <TableHead>Products</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Mode</TableHead>
+                    <TableHead>Entry Type</TableHead>
                     <TableHead>Quantity</TableHead>
-                    <TableHead className="text-right">Loss value</TableHead>
-                    <TableHead>Entry by</TableHead>
-                    <TableHead>Date</TableHead>
+                    <TableHead className="text-right">Value</TableHead>
                     <TableHead className="text-right">Action</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -404,35 +471,29 @@ export default function WarehouseDamagePage() {
                         <div className="font-mono text-sm font-bold text-slate-950">
                           {entry.entryNo}
                         </div>
-                        {entry.status !== "posted" && (
-                          <Badge
-                            variant="outline"
-                            className={`mt-1 text-[10px] ${
-                              entry.status === "draft"
-                                ? "border-blue-200 bg-blue-50 text-blue-700"
-                                : "border-slate-300 text-slate-500"
-                            }`}
-                          >
-                            {entry.status === "draft" ? "Draft" : "Reversed"}
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <p className="max-w-52 truncate text-sm font-semibold text-slate-800">
-                          {entry.productNames.slice(0, 2).join(", ") ||
-                            "Unposted draft"}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {entry.status === "draft"
-                            ? `${entry.draftSourceCount} selected source${entry.draftSourceCount === 1 ? "" : "s"}`
-                            : `${entry.productCount} product${entry.productCount === 1 ? "" : "s"}`}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                          <span className="whitespace-nowrap">
+                            {formatDate(entry.entryDate)}
+                          </span>
+                          {entry.status !== "posted" && (
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] ${
+                                entry.status === "draft"
+                                  ? "border-blue-200 bg-blue-50 text-blue-700"
+                                  : "border-slate-300 text-slate-500"
+                              }`}
+                            >
+                              {entry.status === "draft" ? "Draft" : "Reversed"}
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell>
                         <TypeBadge type={entry.damageType} />
-                      </TableCell>
-                      <TableCell className="text-sm font-medium text-slate-700">
-                        {MODE_LABELS[entry.damageMode] ?? entry.damageMode}
+                        <span className="mt-1 block text-xs text-slate-500">
+                          {MODE_LABELS[entry.damageMode] ?? entry.damageMode}
+                        </span>
                       </TableCell>
                       <TableCell>
                         <div className="flex max-w-56 flex-wrap gap-1">
@@ -450,6 +511,12 @@ export default function WarehouseDamagePage() {
                               {formatNumber(item.quantity)} {item.unit}
                             </span>
                           ))}
+                          {entry.status === "draft" &&
+                          entry.quantityGroups.length === 0 ? (
+                            <span className="text-xs text-slate-500">
+                              {entry.draftSourceCount} selected
+                            </span>
+                          ) : null}
                         </div>
                       </TableCell>
                       <TableCell className="text-right font-bold tabular-nums text-red-700">
@@ -458,28 +525,30 @@ export default function WarehouseDamagePage() {
                           maximumFractionDigits: 2,
                         })}
                       </TableCell>
-                      <TableCell className="text-sm text-slate-600">
-                        {entry.createdByName}
-                      </TableCell>
-                      <TableCell>
-                        <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-slate-600">
-                          <CalendarDays className="h-3.5 w-3.5" />{" "}
-                          {formatDate(entry.entryDate)}
-                        </span>
-                      </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          asChild
-                          variant="ghost"
-                          size="sm"
-                          className="font-bold text-red-700 hover:bg-red-50 hover:text-red-800"
-                        >
-                          <Link
-                            href={`/warehouse/dashboard/damage/${entry.id}`}
+                        {entry.status === "draft" ? (
+                          <Button
+                            asChild
+                            variant="ghost"
+                            size="sm"
+                            className="font-bold text-red-700 hover:bg-red-50 hover:text-red-800"
+                          >
+                            <Link
+                              href={`/warehouse/dashboard/damage/${entry.id}`}
+                            >
+                              Open draft
+                            </Link>
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="font-bold text-red-700 hover:bg-red-50 hover:text-red-800"
+                            onClick={() => setViewId(entry.id)}
                           >
                             View
-                          </Link>
-                        </Button>
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -518,6 +587,9 @@ export default function WarehouseDamagePage() {
           </>
         )}
       </section>
+      {viewId != null ? (
+        <WarehouseDamageDetail id={viewId} onClose={() => setViewId(null)} />
+      ) : null}
     </div>
   );
 }
