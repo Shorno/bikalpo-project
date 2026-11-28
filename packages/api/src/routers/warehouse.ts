@@ -221,6 +221,7 @@ const storefrontQueries = {
           warehouseSlug: user.warehouseSlug,
           warehouseAddress: user.warehouseAddress,
           image: user.image,
+          phoneNumber: user.phoneNumber,
         })
         .from(user)
         .where(

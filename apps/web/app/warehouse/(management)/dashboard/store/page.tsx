@@ -2,21 +2,23 @@
 
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertCircle,
+  CreditCard,
   ExternalLink,
   Eye,
-  Layers,
   Loader2,
   MapPin,
-  Package,
+  Phone,
   Search,
-  Tags,
+  Truck,
   Warehouse,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { WarehouseInfoFooter } from "@/components/features/warehouse/warehouse-info-footer";
 import { WarehouseProductGrid } from "@/components/features/warehouse/warehouse-product-grid";
 import { HorizontalScrollRow } from "@/components/storefront/horizontal-scroll-row";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import { withCustomerStorefrontPreview } from "@/lib/customer-storefront-preview";
@@ -122,23 +124,10 @@ export default function WarehouseMyStorePage() {
   const warehouseName =
     warehouse?.warehouseName || warehouse?.name || "My Store";
 
-  const metrics = [
-    {
-      icon: Package,
-      label: "Products",
-      value: totalProducts.toLocaleString("en-BD"),
-    },
-    {
-      icon: Tags,
-      label: "Categories",
-      value: categories.length.toLocaleString("en-BD"),
-    },
-    {
-      icon: Layers,
-      label: "Storefront",
-      value: storefrontPath,
-    },
-  ];
+  const phoneNumber = (warehouse as { phoneNumber?: string | null } | undefined)
+    ?.phoneNumber;
+  const headerButtonClass =
+    "h-9 border-0 bg-white/15 text-white hover:bg-white/25 max-sm:px-2 max-sm:text-xs";
 
   return (
     <div className="space-y-6">
@@ -198,22 +187,46 @@ export default function WarehouseMyStorePage() {
                   {warehouse.warehouseAddress}
                 </p>
               )}
+              {phoneNumber && (
+                <p className="mt-0.5 flex items-center gap-1 text-sm text-zinc-300">
+                  <Phone className="h-3.5 w-3.5" /> {phoneNumber}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-3 gap-3 max-sm:mt-4 max-sm:gap-2">
-            {metrics.map(({ icon: Icon, label, value }) => (
-              <div
-                key={label}
-                className="min-w-0 rounded-lg bg-white/10 p-2.5 text-center"
+          {/* Client review 2026-11-28: no count boxes here; the header
+              matches the retailer's My Store. */}
+          <div className="mt-4 flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2">
+            {phoneNumber ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                className={headerButtonClass}
+                asChild
               >
-                <Icon className="mx-auto mb-1 h-4 w-4 text-zinc-300" />
-                <p className="truncate text-sm font-bold tabular-nums">
-                  {value}
-                </p>
-                <p className="text-[10px] text-zinc-400">{label}</p>
-              </div>
-            ))}
+                <a href={`tel:${phoneNumber}`}>
+                  <Phone className="h-3.5 w-3.5" /> Contact Store
+                </a>
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                className={headerButtonClass}
+                disabled
+              >
+                <Phone className="h-3.5 w-3.5" /> Contact Store
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              className={headerButtonClass}
+              disabled
+            >
+              <AlertCircle className="h-3.5 w-3.5" /> Report Issue
+            </Button>
           </div>
         </div>
       </Card>
@@ -275,6 +288,46 @@ export default function WarehouseMyStorePage() {
         mode="preview"
         embedded
       />
+
+      {/* ── Trust & Service Info (same block as the retailer My Store) ── */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Card>
+          <CardContent className="flex items-center gap-3 py-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50">
+              <Truck className="h-5 w-5 text-blue-600" />
+            </div>
+            <div>
+              <p className="text-sm font-medium">Delivery to your shop</p>
+              <p className="text-xs text-muted-foreground">
+                Courier or self pickup from the warehouse
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="flex items-center gap-3 py-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-50">
+              <CreditCard className="h-5 w-5 text-green-600" />
+            </div>
+            <div>
+              <p className="text-sm font-medium">Cash / Online Payment</p>
+              <p className="text-xs text-muted-foreground">
+                bKash / Nagad supported
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* ── Store footer: the warehouse information retailers see ── */}
+      <div className="overflow-hidden rounded-xl">
+        <WarehouseInfoFooter
+          name={warehouseName}
+          location={warehouse?.warehouseAddress || ""}
+          totalProducts={totalProducts}
+          deliveryCoverage="Nearby Areas"
+        />
+      </div>
     </div>
   );
 }

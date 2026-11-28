@@ -11,7 +11,6 @@ import {
   ClipboardListIcon,
   CreditCardIcon,
   DollarSignIcon,
-  ExternalLinkIcon,
   FileTextIcon,
   GiftIcon,
   HeadphonesIcon,
@@ -33,7 +32,6 @@ import {
   WalletIcon,
   Warehouse as WarehouseIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { type NavGroup, NavGrouped } from "@/components/dashboard/nav-grouped";
 import { NavUser } from "@/components/dashboard/nav-user";
 import UserNavSkeleton from "@/components/dashboard/user-nav-skeleton";
@@ -43,6 +41,7 @@ import {
   SidebarFooter,
   SidebarHeader,
 } from "@/components/ui/sidebar";
+import { SidebarBrand } from "@/components/dashboard/sidebar-brand";
 import { useShopMyAccess } from "@/hooks/use-shop-staff-api";
 import { authClient } from "@/lib/auth-client";
 
@@ -80,7 +79,6 @@ const shopOwnerNavGroups: NavGroup[] = [
         items: [
           { title: "Stock Overview", url: `${D}/stock` },
           { title: "Stock (Real-time)", url: `${D}/stock/live` },
-          { title: "Low Stock", url: `${D}/stock/low` },
           { title: "Expired Products", url: `${D}/stock/expired` },
           { title: "Batch", url: `${D}/stock/batch` },
           { title: "Empty Pack", url: `${D}/stock/empty-pack` },
@@ -363,25 +361,12 @@ export function ShopOwnerSidebar(props: React.ComponentProps<typeof Sidebar>) {
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
-      <SidebarHeader className="p-4">
-        <Link href="/dashboard" className="flex items-center gap-3 group">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center shadow-sm">
-            <StoreIcon className="w-5 h-5 text-white" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold truncate group-hover:text-emerald-600 transition-colors">
-              My Shop
-            </p>
-            <p className="text-xs text-muted-foreground">Shop Dashboard</p>
-          </div>
-        </Link>
-        <a
-          href="http://bikalpo.localhost:3001"
-          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors mt-1 pl-12"
-        >
-          <ExternalLinkIcon className="w-3 h-3" />
-          bikalpo.com
-        </a>
+      <SidebarHeader className="p-3">
+        <SidebarBrand
+          href="/dashboard"
+          name={(data?.user as any)?.shopName || "My Shop"}
+          logo={(data?.user as any)?.shopLogo || data?.user?.image}
+        />
       </SidebarHeader>
       <SidebarContent className="mt-4 thin-scrollbar">
         <NavGrouped groups={groups} />

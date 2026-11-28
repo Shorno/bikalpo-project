@@ -56,6 +56,7 @@ function mapApiProduct(item: any): WarehouseProduct {
         weightKg: Number(rowVariant?.weightKg) || 0,
         innerPackSizeKg:
           Number(rowVariant?.innerPackSizeKg || rowVariant?.pieceWeightKg) || 0,
+        packCountInside: Number(rowVariant?.packCountInside) || 0,
         packType: rowVariant?.packType || rowUnit,
         fulfillmentMode: row.fulfillmentMode,
         targetVariantId: row.targetVariantId,

@@ -33,7 +33,6 @@ import {
   WalletIcon,
   WarehouseIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { type NavGroup, NavGrouped } from "@/components/dashboard/nav-grouped";
 import { NavUser } from "@/components/dashboard/nav-user";
@@ -43,10 +42,8 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { SidebarBrand } from "@/components/dashboard/sidebar-brand";
 import { authClient } from "@/lib/auth-client";
 import { orpc } from "@/utils/orpc";
 
@@ -87,7 +84,6 @@ const warehouseNavGroups: NavGroup[] = [
         items: [
           { title: "Stock Overview", url: `${WH}/stock` },
           { title: "Stock (Real-time)", url: `${WH}/stock/live` },
-          { title: "Low Stock", url: `${WH}/stock/low` },
           { title: "Empty Pack", url: `${WH}/stock/empty-pack` },
           { title: "Brands", url: `${WH}/stock/brands` },
           { title: "Carton Tracking", url: `${WH}/carton-tracking` },
@@ -389,23 +385,19 @@ export function WarehouseSidebar(props: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              className="data-[slot=sidebar-menu-button]:p-1.5!"
-            >
-              <Link href="/" className="flex items-center gap-2">
-                <WarehouseIcon className="w-5 h-5 text-amber-600" />
-                <p className="text-lg font-bold">
-                  {hasMounted
-                    ? (data?.user as any)?.warehouseName || "My Warehouse"
-                    : "My Warehouse"}
-                </p>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <SidebarBrand
+          href="/"
+          name={
+            hasMounted
+              ? (data?.user as any)?.warehouseName || "My Warehouse"
+              : "My Warehouse"
+          }
+          logo={
+            hasMounted
+              ? (data?.user as any)?.shopLogo || data?.user?.image
+              : null
+          }
+        />
       </SidebarHeader>
       <SidebarContent className="mt-4 thin-scrollbar">
         <NavGrouped groups={warehouseNavGroupsWithBadges} />
