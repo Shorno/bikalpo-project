@@ -156,19 +156,12 @@ export function RealtimeStockPage({
     setStatusFilter(ALL);
   };
 
-  const count = (status: StockStatus) =>
-    products.filter((product) => product.status === status).length;
 
   return (
     <div className="@container/catalog min-w-0 space-y-4 md:space-y-5">
       <CatalogPageHeader
         title="Real-time Stock"
         description="Current stock of every product you hold, with empties and status."
-        stats={[
-          { label: "Products", value: products.length },
-          { label: "Low Stock", value: count("low_stock") },
-          { label: "Out of Stock", value: count("out_of_stock") },
-        ]}
       />
 
       <CatalogFilterPanel

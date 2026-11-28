@@ -29,7 +29,8 @@ export function CatalogPageHeader({
 }: {
   title?: string;
   description: string;
-  stats: Array<{ label: string; value: number }>;
+  /** Leave out for pages without the count strip (stock pages, client 2026-11-28). */
+  stats?: Array<{ label: string; value: number }>;
 }) {
   return (
     <header className="overflow-hidden rounded-xl border bg-card shadow-sm">
@@ -46,6 +47,7 @@ export function CatalogPageHeader({
           </p>
         </div>
       </div>
+      {stats?.length ? (
       <div className="grid grid-cols-3 divide-x border-t bg-muted/30">
         {stats.map((stat) => (
           <div
@@ -61,6 +63,7 @@ export function CatalogPageHeader({
           </div>
         ))}
       </div>
+      ) : null}
     </header>
   );
 }

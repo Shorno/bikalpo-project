@@ -113,19 +113,12 @@ export function ExpiryStockPage({
     setSubCategoryFilter(ALL);
   };
 
-  const count = (status: ExpiryProduct["status"]) =>
-    products.filter((product) => product.status === status).length;
 
   return (
     <div className="@container/catalog min-w-0 space-y-4 md:space-y-5">
       <CatalogPageHeader
         title="Expired Products"
         description="Stock in batches that are past, or close to, their expiry date."
-        stats={[
-          { label: "Products", value: products.length },
-          { label: "Expired", value: count("expired") },
-          { label: "Expiring Soon", value: count("expiring") },
-        ]}
       />
 
       <CatalogFilterPanel
