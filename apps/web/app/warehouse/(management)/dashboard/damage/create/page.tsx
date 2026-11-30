@@ -4,8 +4,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
-  Boxes,
-  CircleDollarSign,
   ClipboardCheck,
   Loader2,
   ShieldCheck,
@@ -36,6 +34,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
 type DamageType = "physical" | "expired" | "lost";
@@ -490,7 +489,7 @@ export default function CreateWarehouseDamagePage() {
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 pb-12">
-      <header className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
+      <header className="flex flex-col justify-between gap-4 border-b pb-5 sm:flex-row sm:items-end">
         <div className="flex items-start gap-3">
           <Button asChild variant="ghost" size="icon" className="mt-0.5">
             <Link
@@ -501,29 +500,23 @@ export default function CreateWarehouseDamagePage() {
             </Link>
           </Button>
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-600">
-              Warehouse write-off
-            </p>
-            <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950">
+            <h1 className="text-xl font-semibold tracking-tight">
               {draftId ? "Edit Damage Draft" : "Add Damage Entry"}
             </h1>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-muted-foreground">
               Select the exact stock source, capture proof, and post the loss
               once.
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-          <ShieldCheck className="h-4 w-4" /> Atomic inventory update
-        </div>
       </header>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <main className="space-y-5">
-          <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <section className="space-y-5 rounded-lg border bg-card p-5">
             <div>
-              <Label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-500">
-                Entry mode <span className="text-red-600">*</span>
+              <Label className="mb-2 block">
+                Entry mode <span className="text-destructive">*</span>
               </Label>
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 {DAMAGE_MODES.map((item) => {
@@ -540,11 +533,13 @@ export default function CreateWarehouseDamagePage() {
                           ? "Expired cartons need exact purchase-batch traceability"
                           : item.description
                       }
-                      className={`rounded-lg border px-3 py-2 text-left text-sm font-bold transition-all disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-400 ${
+                      aria-pressed={damageMode === item.value}
+                      className={cn(
+                        "rounded-md border bg-background px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted/50 disabled:text-muted-foreground",
                         damageMode === item.value
-                          ? "border-slate-950 bg-slate-950 text-white shadow-sm"
-                          : "border-slate-200 bg-white hover:border-slate-400"
-                      }`}
+                          ? "border-foreground ring-1 ring-foreground"
+                          : "hover:border-foreground/30",
+                      )}
                     >
                       {item.label}
                     </button>
@@ -579,13 +574,11 @@ export default function CreateWarehouseDamagePage() {
             />
           </section>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-5 flex items-center gap-3">
+          <section className="rounded-lg border bg-card p-5">
+            <div className="mb-4 flex items-center gap-3">
               <div>
-                <h2 className="font-bold text-slate-950">
-                  Proof & detailed note
-                </h2>
-                <p className="text-xs text-slate-500">
+                <h2 className="text-base font-medium">Proof & detailed note</h2>
+                <p className="text-sm text-muted-foreground">
                   Add up to eight warehouse incident photos.
                 </p>
               </div>
@@ -634,51 +627,42 @@ export default function CreateWarehouseDamagePage() {
         </main>
 
         <aside className="space-y-4 xl:sticky xl:top-5">
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg shadow-slate-200/60">
-            <div className="bg-slate-950 px-5 py-4 text-white">
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-red-300">
-                Live entry summary
-              </p>
-              <h2 className="mt-1 text-lg font-black">Damage posting</h2>
+          <section className="rounded-lg border bg-card">
+            <div className="border-b px-5 py-4">
+              <h2 className="text-base font-medium">Entry summary</h2>
             </div>
             <div className="space-y-4 p-5">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-slate-50 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Type
-                  </p>
-                  <p className="mt-1 text-sm font-bold text-slate-800">
+              <dl className="space-y-2.5 text-sm">
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted-foreground">Type</dt>
+                  <dd className="font-medium">
                     {DAMAGE_TYPES.find((item) => item.value === damageType)
                       ?.label ?? "Not selected"}
-                  </p>
+                  </dd>
                 </div>
-                <div className="rounded-xl bg-slate-50 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Mode
-                  </p>
-                  <p className="mt-1 text-sm font-bold text-slate-800">
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted-foreground">Mode</dt>
+                  <dd className="font-medium">
                     {DAMAGE_MODES.find((item) => item.value === damageMode)
                       ?.label ?? "Not selected"}
-                  </p>
+                  </dd>
                 </div>
-              </div>
-
-              <div className="rounded-xl border border-red-200 bg-red-50 p-4">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-600">
-                  <CircleDollarSign className="h-4 w-4" /> Total acquisition
-                  loss
+                <div className="flex items-baseline justify-between gap-4 border-t pt-2.5">
+                  <dt className="text-muted-foreground">
+                    Total acquisition loss
+                  </dt>
+                  <dd className="text-lg font-semibold tabular-nums">
+                    ৳{" "}
+                    {totalLoss.toLocaleString("en-IN", {
+                      maximumFractionDigits: 2,
+                    })}
+                  </dd>
                 </div>
-                <p className="mt-2 text-3xl font-black tracking-tight text-red-800">
-                  ৳{" "}
-                  {totalLoss.toLocaleString("en-IN", {
-                    maximumFractionDigits: 2,
-                  })}
-                </p>
-              </div>
+              </dl>
 
               {calculatedItems.some((item) => item.unitCost === 0) && (
-                <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="flex gap-2 rounded-md border p-3 text-xs leading-5 text-muted-foreground">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   Some legacy stock has no acquisition cost. Its loss will be
                   recorded as zero instead of using a selling price.
                 </div>
@@ -686,7 +670,7 @@ export default function CreateWarehouseDamagePage() {
 
               <Button
                 type="button"
-                className="h-11 w-full gap-2 bg-red-600 font-black text-white hover:bg-red-700"
+                className="w-full gap-2"
                 disabled={!canSubmit}
                 onClick={() => setConfirmOpen(true)}
               >
@@ -700,7 +684,7 @@ export default function CreateWarehouseDamagePage() {
               <Button
                 type="button"
                 variant="outline"
-                className="w-full gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
+                className="w-full gap-2"
                 disabled={
                   !canSubmit ||
                   createDraftMutation.isPending ||
@@ -730,10 +714,8 @@ export default function CreateWarehouseDamagePage() {
             </div>
           </section>
 
-          <div className="rounded-2xl border border-slate-200 bg-[linear-gradient(145deg,#f8fafc,#fff)] p-4 text-xs leading-5 text-slate-600">
-            <div className="mb-2 flex items-center gap-2 font-bold text-slate-900">
-              <Boxes className="h-4 w-4" /> Stock behavior
-            </div>
+          <div className="px-1 text-xs leading-5 text-muted-foreground">
+            <p className="mb-1 font-medium text-foreground">Stock behavior</p>
             Carton entries remove the complete physical carton. Loose, pack, and
             direct entries only use unpacked stock and never silently consume
             carton contents.
@@ -773,24 +755,24 @@ export default function CreateWarehouseDamagePage() {
               reversal.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+          <div className="rounded-md border bg-muted/40 p-4 text-sm">
             <div className="flex justify-between gap-4">
-              <span className="text-slate-500">Selected sources</span>
-              <span className="font-bold text-slate-900">
+              <span className="text-muted-foreground">Selected sources</span>
+              <span className="font-medium tabular-nums">
                 {selectedItems.length}
               </span>
             </div>
             {selectedCartonCount > 0 && (
               <div className="mt-2 flex justify-between gap-4">
-                <span className="text-slate-500">Physical cartons</span>
-                <span className="font-bold text-slate-900">
+                <span className="text-muted-foreground">Physical cartons</span>
+                <span className="font-medium tabular-nums">
                   {selectedCartonCount}
                 </span>
               </div>
             )}
-            <div className="mt-2 flex justify-between gap-4 border-t border-slate-200 pt-2">
-              <span className="text-slate-500">Acquisition loss</span>
-              <span className="font-black text-red-700">
+            <div className="mt-2 flex justify-between gap-4 border-t pt-2">
+              <span className="text-muted-foreground">Acquisition loss</span>
+              <span className="font-semibold tabular-nums">
                 ৳{" "}
                 {totalLoss.toLocaleString("en-IN", {
                   maximumFractionDigits: 2,
@@ -803,7 +785,7 @@ export default function CreateWarehouseDamagePage() {
               Review entry
             </AlertDialogCancel>
             <AlertDialogAction
-              className="bg-red-600 hover:bg-red-700"
+              className="bg-destructive text-white hover:bg-destructive/90"
               disabled={postMutation.isPending}
               onClick={(event) => {
                 event.preventDefault();

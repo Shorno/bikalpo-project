@@ -13,7 +13,6 @@ import {
   Plus,
   Search,
   Trash2,
-  Wallet,
   Weight,
 } from "lucide-react";
 import Image from "next/image";
@@ -137,6 +136,39 @@ const OPERATIONAL_UNIT_LABELS: Record<
   bundle: { singular: "Bundle", plural: "Bundles" },
   drum: { singular: "Drum", plural: "Drums" },
 };
+
+const ENTRY_MODES: Array<{
+  value: EntryType;
+  label: string;
+  description: string;
+  icon: typeof Package;
+}> = [
+  {
+    value: "direct",
+    label: "Direct Entry",
+    description: "Count configured direct units without conversion",
+    icon: Package,
+  },
+  {
+    value: "loose",
+    label: "Loose Entry",
+    description:
+      "Choose a configured loose variant and enter its canonical quantity",
+    icon: Weight,
+  },
+  {
+    value: "pack",
+    label: "Pack Entry",
+    description: "Enter the number of configured variant units",
+    icon: Package,
+  },
+  {
+    value: "carton",
+    label: "Carton Entry",
+    description: "New supplier cartons",
+    icon: BoxSelect,
+  },
+];
 
 function getOperationalUnitLabels(unit?: string | null) {
   const normalized = String(unit || "unit").toLowerCase();
@@ -933,15 +965,10 @@ export default function AddStockPage() {
       </div>
 
       <div className="container mx-auto px-4 py-6">
-        {/* ------ Step 1: Entry Mode ------ */}
+        {/* ------ Entry Mode ------ */}
         <Card className="mb-6">
-          <CardHeader className="pb-4">
-            <div className="flex items-center gap-2">
-              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">
-                1
-              </div>
-              <CardTitle className="text-base">Entry Mode</CardTitle>
-            </div>
+          <CardHeader>
+            <CardTitle className="text-base">Entry Mode</CardTitle>
             <CardDescription>
               Select how the supplier counted this stock. Product units still
               come from Admin Variant Setup.
@@ -949,166 +976,47 @@ export default function AddStockPage() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-              {/* Direct configured-unit entry */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (tableRows.length > 0 && entryType !== "direct") {
-                    if (
-                      !confirm(
-                        "Switching mode will clear your current items. Continue?",
-                      )
-                    )
-                      return;
-                    clearRows();
-                  }
-                  setEntryType("direct");
-                }}
-                className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 p-4 text-left transition-all ${
-                  entryType === "direct"
-                    ? "border-violet-500 bg-violet-50 shadow-sm"
-                    : "border-gray-200 hover:border-violet-200 hover:bg-violet-50/30"
-                }`}
-              >
-                <div
-                  className={`rounded-lg p-2.5 ${entryType === "direct" ? "bg-violet-100" : "bg-gray-100"}`}
-                >
-                  <Package
-                    className={`h-5 w-5 ${entryType === "direct" ? "text-violet-600" : "text-gray-400"}`}
-                  />
-                </div>
-                <div>
-                  <p
-                    className={`text-sm font-semibold ${entryType === "direct" ? "text-violet-800" : "text-gray-700"}`}
+              {ENTRY_MODES.map((mode) => {
+                const selected = entryType === mode.value;
+                return (
+                  <button
+                    key={mode.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      if (tableRows.length > 0 && entryType !== mode.value) {
+                        if (
+                          !confirm(
+                            "Switching mode will clear your current items. Continue?",
+                          )
+                        )
+                          return;
+                        clearRows();
+                      }
+                      setEntryType(mode.value);
+                    }}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-3 rounded-lg border bg-background p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      selected
+                        ? "border-foreground ring-1 ring-foreground"
+                        : "hover:border-foreground/30",
+                    )}
                   >
-                    Direct Entry
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Count configured direct units without conversion
-                  </p>
-                </div>
-              </button>
-
-              {/* Loose Entry */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (tableRows.length > 0 && entryType !== "loose") {
-                    if (
-                      !confirm(
-                        "Switching mode will clear your current items. Continue?",
-                      )
-                    )
-                      return;
-                    clearRows();
-                  }
-                  setEntryType("loose");
-                }}
-                className={`flex items-center gap-3 p-4 rounded-xl border-2 transition-all text-left cursor-pointer ${
-                  entryType === "loose"
-                    ? "border-amber-500 bg-amber-50 shadow-sm"
-                    : "border-gray-200 hover:border-amber-200 hover:bg-amber-50/30"
-                }`}
-              >
-                <div
-                  className={`p-2.5 rounded-lg ${entryType === "loose" ? "bg-amber-100" : "bg-gray-100"}`}
-                >
-                  <Weight
-                    className={`h-5 w-5 ${entryType === "loose" ? "text-amber-600" : "text-gray-400"}`}
-                  />
-                </div>
-                <div>
-                  <p
-                    className={`text-sm font-semibold ${entryType === "loose" ? "text-amber-800" : "text-gray-700"}`}
-                  >
-                    Loose Entry
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Choose a configured loose variant and enter its canonical
-                    quantity
-                  </p>
-                </div>
-              </button>
-
-              {/* Pack Entry */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (tableRows.length > 0 && entryType !== "pack") {
-                    if (
-                      !confirm(
-                        "Switching mode will clear your current items. Continue?",
-                      )
-                    )
-                      return;
-                    clearRows();
-                  }
-                  setEntryType("pack");
-                }}
-                className={`flex items-center gap-3 p-4 rounded-xl border-2 transition-all text-left cursor-pointer ${
-                  entryType === "pack"
-                    ? "border-blue-500 bg-blue-50 shadow-sm"
-                    : "border-gray-200 hover:border-blue-200 hover:bg-blue-50/30"
-                }`}
-              >
-                <div
-                  className={`p-2.5 rounded-lg ${entryType === "pack" ? "bg-blue-100" : "bg-gray-100"}`}
-                >
-                  <Package
-                    className={`h-5 w-5 ${entryType === "pack" ? "text-blue-600" : "text-gray-400"}`}
-                  />
-                </div>
-                <div>
-                  <p
-                    className={`text-sm font-semibold ${entryType === "pack" ? "text-blue-800" : "text-gray-700"}`}
-                  >
-                    Pack Entry
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Enter the number of configured variant units
-                  </p>
-                </div>
-              </button>
-
-              {/* Carton Entry */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (tableRows.length > 0 && entryType !== "carton") {
-                    if (
-                      !confirm(
-                        "Switching mode will clear your current items. Continue?",
-                      )
-                    )
-                      return;
-                    clearRows();
-                  }
-                  setEntryType("carton");
-                }}
-                className={`flex items-center gap-3 p-4 rounded-xl border-2 transition-all text-left cursor-pointer ${
-                  entryType === "carton"
-                    ? "border-emerald-500 bg-emerald-50 shadow-sm"
-                    : "border-gray-200 hover:border-emerald-200 hover:bg-emerald-50/30"
-                }`}
-              >
-                <div
-                  className={`p-2.5 rounded-lg ${entryType === "carton" ? "bg-emerald-100" : "bg-gray-100"}`}
-                >
-                  <BoxSelect
-                    className={`h-5 w-5 ${entryType === "carton" ? "text-emerald-600" : "text-gray-400"}`}
-                  />
-                </div>
-                <div>
-                  <p
-                    className={`text-sm font-semibold ${entryType === "carton" ? "text-emerald-800" : "text-gray-700"}`}
-                  >
-                    Carton Entry
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    New supplier cartons
-                  </p>
-                </div>
-              </button>
+                    <mode.icon
+                      className={cn(
+                        "mt-0.5 h-4 w-4 shrink-0",
+                        selected ? "text-foreground" : "text-muted-foreground",
+                      )}
+                    />
+                    <div>
+                      <p className="text-sm font-medium">{mode.label}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {mode.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </CardContent>
         </Card>
@@ -1118,30 +1026,27 @@ export default function AddStockPage() {
           <div className="lg:col-span-2 space-y-6">
             {/* ------ Stock Items Table ------ */}
             <Card>
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Package className="h-5 w-5 text-primary" />
-                    <CardTitle className="text-base">
-                      Stock Items{" "}
-                      {tableRows.length > 0 && `(${tableRows.length})`}
-                    </CardTitle>
-                  </div>
-
-                </div>
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Stock Items{" "}
+                  {tableRows.length > 0 && (
+                    <span className="font-normal text-muted-foreground tabular-nums">
+                      ({tableRows.length})
+                    </span>
+                  )}
+                </CardTitle>
                 <CardDescription>
                   Record incoming stock and its purchase cost. Selling prices
                   are not changed here.
                 </CardDescription>
                 {hasTrackingRows && (
-                  <div className="mt-1 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-                    <div className="mb-3 flex items-start gap-2">
-                      <CalendarIcon className="mt-0.5 h-4 w-4 text-amber-700" />
+                  <div className="mt-2 rounded-md border bg-muted/40 p-3">
+                    <div className="mb-3">
                       <div>
-                        <p className="text-xs font-semibold text-amber-950">
+                        <p className="text-xs font-medium">
                           Apply shared tracking details
                         </p>
-                        <p className="text-[11px] text-amber-800/80">
+                        <p className="text-xs text-muted-foreground">
                           Only eligible rows are updated. Every value remains
                           editable in the table.
                         </p>
@@ -1150,7 +1055,7 @@ export default function AddStockPage() {
                     <div className="grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_auto]">
                       {hasBatchTrackedRows && (
                         <Field>
-                          <FieldLabel className="text-[11px]">
+                          <FieldLabel className="text-xs">
                             Batch / Lot
                           </FieldLabel>
                           <Input
@@ -1160,31 +1065,31 @@ export default function AddStockPage() {
                             }
                             placeholder="e.g. LOT-2026-08-A"
                             maxLength={100}
-                            className="h-8 bg-white font-mono text-xs"
+                            className="h-8 bg-background font-mono text-xs"
                           />
                         </Field>
                       )}
                       {hasExpiryTrackedRows && (
                         <Field>
-                            <FieldLabel className="text-[11px]">
-                              Expiry date
-                            </FieldLabel>
-                            <Input
-                              type="date"
-                              value={sharedExpiryDate}
-                              min={minimumExpiryDate(sharedManufactureDate)}
-                              onChange={(event) =>
-                                setSharedExpiryDate(event.target.value)
-                              }
-                              className="h-8 bg-white text-xs"
-                            />
-                          </Field>
+                          <FieldLabel className="text-xs">
+                            Expiry date
+                          </FieldLabel>
+                          <Input
+                            type="date"
+                            value={sharedExpiryDate}
+                            min={minimumExpiryDate(sharedManufactureDate)}
+                            onChange={(event) =>
+                              setSharedExpiryDate(event.target.value)
+                            }
+                            className="h-8 bg-background text-xs"
+                          />
+                        </Field>
                       )}
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-8 bg-white"
+                        className="h-8 bg-background"
                         onClick={applySharedTracking}
                         disabled={
                           !sharedBatchNo.trim() &&
@@ -1202,7 +1107,7 @@ export default function AddStockPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-t border-b bg-muted/40">
+                      <tr className="border-y bg-muted/40 text-xs">
                         <th className="text-left px-4 py-2.5 font-medium text-muted-foreground">
                           {entryType === "carton" ? "Carton ID" : "ID"}
                         </th>
@@ -1251,7 +1156,7 @@ export default function AddStockPage() {
                             <button
                               type="button"
                               onClick={handleOpenProductModal}
-                              className="inline-flex items-center gap-2 rounded-md border border-dashed px-4 py-2.5 text-sm font-medium text-primary hover:bg-muted/50"
+                              className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <Plus className="h-4 w-4" />
                               Select product
@@ -1344,7 +1249,7 @@ export default function AddStockPage() {
                                 <td className="min-w-[220px] px-3 py-2.5 align-top">
                                   {row.product.trackingType === "batch" && (
                                     <div className="mb-2">
-                                      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                      <span className="mb-1 block text-xs text-muted-foreground">
                                         Batch / Lot *
                                       </span>
                                       <Input
@@ -1360,14 +1265,12 @@ export default function AddStockPage() {
                                         aria-label={`Batch or lot number for ${row.product.name}`}
                                         className="h-8 font-mono text-xs"
                                       />
-
                                     </div>
                                   )}
                                   {row.product.expiryEnabled ? (
                                     <div className="grid gap-2">
-
                                       <label className="space-y-1">
-                                        <span className="block text-[10px] font-semibold uppercase tracking-wide text-red-600">
+                                        <span className="block text-xs text-muted-foreground">
                                           Expires *
                                         </span>
                                         <Input
@@ -1383,7 +1286,7 @@ export default function AddStockPage() {
                                           }
                                           required
                                           aria-label={`Expiry date for ${row.product.name}`}
-                                          className="h-8 border-red-200 px-2 text-[11px] focus-visible:ring-red-200"
+                                          className="h-8 px-2 text-xs"
                                         />
                                       </label>
                                     </div>
@@ -1523,7 +1426,7 @@ export default function AddStockPage() {
                     Add Product
                   </Button>
                   {!allRowsComplete && (
-                    <p className="text-xs text-amber-600 mt-2 text-center">
+                    <p className="mt-2 text-center text-xs text-muted-foreground">
                       Please complete all required values before adding more
                       products
                     </p>
@@ -1537,11 +1440,8 @@ export default function AddStockPage() {
           <div className="space-y-4">
             {/* ------ Payment & Supplier Info ------ */}
             <Card>
-              <CardHeader className="pb-3">
-                <div className="flex items-center gap-2">
-                  <Wallet className="h-4 w-4 text-blue-600" />
-                  <CardTitle className="text-sm">Payment & Supplier</CardTitle>
-                </div>
+              <CardHeader>
+                <CardTitle className="text-base">Payment & Supplier</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <Field>
@@ -1555,7 +1455,6 @@ export default function AddStockPage() {
                 </Field>
 
                 <div className="grid gap-2">
-
                   <Field>
                     <FieldLabel className="text-xs">Date</FieldLabel>
                     <Popover>
@@ -1660,7 +1559,7 @@ export default function AddStockPage() {
 
             {/* ------ Entry Summary ------ */}
             <Card className="sticky top-20">
-              <CardHeader className="pb-3">
+              <CardHeader>
                 <CardTitle className="text-base">Entry Summary</CardTitle>
                 {tableRows.length > 0 && (
                   <CardDescription>
@@ -1669,43 +1568,42 @@ export default function AddStockPage() {
                   </CardDescription>
                 )}
               </CardHeader>
-              <CardContent className="space-y-5">
-                {/* Quick Stats */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900">
-                    <p className="text-[11px] text-blue-600 dark:text-blue-400 font-medium mb-0.5">
-                      Total Items
-                    </p>
-                    <p className="text-xl font-bold text-blue-700 dark:text-blue-300 tabular-nums">
+              <CardContent className="space-y-4">
+                <dl className="divide-y rounded-md border text-sm">
+                  <div className="flex items-baseline justify-between gap-4 px-3 py-2.5">
+                    <dt className="text-muted-foreground">Total Items</dt>
+                    <dd className="font-medium tabular-nums">
                       {tableRows.length}
-                    </p>
+                    </dd>
                   </div>
-                  <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900">
-                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mb-0.5">
+                  <div className="flex items-baseline justify-between gap-4 px-3 py-2.5">
+                    <dt className="text-muted-foreground">
                       {totalSummary.label}
-                    </p>
-                    <p className="text-xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                      {totalSummary.value}
-                      {totalSummary.unit && (
-                        <span className="text-xs font-medium ml-0.5">
-                          {totalSummary.unit}
+                    </dt>
+                    <dd className="text-right">
+                      <span className="font-medium tabular-nums">
+                        {totalSummary.value}
+                        {totalSummary.unit && (
+                          <span className="ml-1 text-xs font-normal text-muted-foreground">
+                            {totalSummary.unit}
+                          </span>
+                        )}
+                      </span>
+                      {entryType === "direct" && totalReferenceMassKg > 0 && (
+                        <span className="block text-xs text-muted-foreground">
+                          {totalReferenceMassKg.toFixed(0)} KG reference
                         </span>
                       )}
-                    </p>
-                    {entryType === "direct" && totalReferenceMassKg > 0 && (
-                      <p className="mt-1 text-[11px] text-emerald-700/70 dark:text-emerald-300/70">
-                        {totalReferenceMassKg.toFixed(0)} KG reference
-                      </p>
-                    )}
+                    </dd>
                   </div>
-                </div>
+                </dl>
 
                 {/* Items Mini List */}
                 {tableRows.length > 0 && (
                   <>
                     <Separator />
                     <div className="space-y-2">
-                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                      <p className="text-xs font-medium text-muted-foreground">
                         Items
                       </p>
                       {tableRows.map((row, idx) => (
@@ -1731,7 +1629,6 @@ export default function AddStockPage() {
                 {/* Action */}
                 <Button
                   className="w-full"
-                  size="lg"
                   onClick={handleSubmit}
                   disabled={
                     isSubmitting || tableRows.length === 0 || !allRowsComplete
