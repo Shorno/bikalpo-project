@@ -43,20 +43,17 @@ import { orpc } from "@/utils/orpc";
 
 function getAdminNavGroups(pendingApplications = 0): NavGroup[] {
   return [
+    // Client's order (2026-11-30): plain links, no section label; a group
+    // opens to its pages. The sections below are re-ordered later.
     {
-      label: "Overview",
+      label: "Main",
+      hideLabel: true,
       items: [
         {
-          title: "Dashboard",
+          title: "Overview",
           url: ADMIN_BASE,
           icon: LayoutDashboardIcon,
         },
-      ],
-    },
-    {
-      label: "User Management",
-      hideLabel: true,
-      items: [
         {
           title: "User Management",
           url: `${ADMIN_BASE}/user-overview/wholesalers`,
@@ -64,42 +61,41 @@ function getAdminNavGroups(pendingApplications = 0): NavGroup[] {
           activePrefixes: [`${ADMIN_BASE}/user-overview/`],
           items: [
             {
-              title: "Warehouse Users",
+              title: "Wholesaler",
               url: `${ADMIN_BASE}/user-overview/wholesalers`,
               activePrefixes: [`${ADMIN_BASE}/user-overview/wholesalers`],
             },
             {
-              title: "Retailer Users",
+              title: "Retailer",
               url: `${ADMIN_BASE}/user-overview/retailers`,
               activePrefixes: [`${ADMIN_BASE}/user-overview/retailers`],
             },
             {
-              title: "Consumers",
+              title: "Consumer",
               url: `${ADMIN_BASE}/user-overview/consumers`,
               activePrefixes: [`${ADMIN_BASE}/user-overview/consumers`],
             },
             {
-              title: "Approval",
+              title: "Request",
               url: `${ADMIN_BASE}/user-overview/approval`,
               badge: pendingApplications,
               activePrefixes: [`${ADMIN_BASE}/user-overview/approval`],
             },
           ],
         },
-      ],
-    },
-    {
-      label: "Product System",
-      items: [
         {
-          title: "Catalog",
-          url: `${ADMIN_BASE}/products`,
-          icon: PackageIcon,
-        },
-        {
-          title: "Web View",
-          url: `${ADMIN_BASE}/web-view`,
-          icon: MonitorIcon,
+          title: "Product Setup",
+          url: `${ADMIN_BASE}/types`,
+          icon: Boxes,
+          items: [
+            { title: "Type", url: `${ADMIN_BASE}/types` },
+            { title: "Category", url: `${ADMIN_BASE}/categories` },
+            { title: "Sub-Category", url: `${ADMIN_BASE}/subcategories` },
+            { title: "Product", url: `${ADMIN_BASE}/core-products` },
+            { title: "Brand", url: `${ADMIN_BASE}/brands` },
+            { title: "Variant", url: `${ADMIN_BASE}/variant-options` },
+            { title: "Setup Request", url: `${ADMIN_BASE}/setup-requests` },
+          ],
         },
         {
           title: "Create Product",
@@ -107,24 +103,25 @@ function getAdminNavGroups(pendingApplications = 0): NavGroup[] {
           icon: PackagePlusIcon,
         },
         {
-          title: "Price",
+          title: "Products Catalog",
+          url: `${ADMIN_BASE}/products`,
+          icon: PackageIcon,
+        },
+        {
+          title: "Product Preview",
+          url: `${ADMIN_BASE}/web-view`,
+          icon: MonitorIcon,
+        },
+        {
+          title: "Pricing",
           url: `${ADMIN_BASE}/product-price`,
           icon: DollarSignIcon,
         },
-        {
-          title: "Setup",
-          url: `${ADMIN_BASE}/types`,
-          icon: Boxes,
-          items: [
-            { title: "Types", url: `${ADMIN_BASE}/types` },
-            { title: "Categories", url: `${ADMIN_BASE}/categories` },
-            { title: "Sub Categories", url: `${ADMIN_BASE}/subcategories` },
-            { title: "Products", url: `${ADMIN_BASE}/core-products` },
-            { title: "Brands", url: `${ADMIN_BASE}/brands` },
-            { title: "Variants", url: `${ADMIN_BASE}/variant-options` },
-            { title: "Setup Requests", url: `${ADMIN_BASE}/setup-requests` },
-          ],
-        },
+      ],
+    },
+    {
+      label: "Product System",
+      items: [
         {
           title: "Advanced Product Rules",
           url: `${ADMIN_BASE}/product-rule-settings`,

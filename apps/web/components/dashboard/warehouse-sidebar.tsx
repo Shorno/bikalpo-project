@@ -50,49 +50,67 @@ import { orpc } from "@/utils/orpc";
 const WH = "/warehouse/dashboard";
 
 const warehouseNavGroups: NavGroup[] = [
+  // Client's order (2026-11-30): plain links, no section label; a group
+  // opens to its pages. The sections below are re-ordered later.
   {
-    label: "Overview",
+    label: "Main",
+    hideLabel: true,
     items: [
+      { title: "Dashboard", url: WH, icon: LayoutDashboardIcon },
+      { title: "Product Catalog", url: `${WH}/catalog`, icon: TagIcon },
+      { title: "Products", url: `${WH}/products`, icon: PackageIcon },
       {
-        title: "Dashboard",
-        url: WH,
-        icon: LayoutDashboardIcon,
+        title: "Create Product",
+        url: `${WH}/catalog/add/new`,
+        icon: PackagePlusIcon,
+      },
+      { title: "Pricing", url: `${WH}/pricing`, icon: WalletIcon },
+      {
+        title: "Inventory",
+        url: `${WH}/stock/live`,
+        icon: WarehouseIcon,
+        items: [
+          { title: "Stock", url: `${WH}/stock/live` },
+          { title: "Expired Products", url: `${WH}/stock/expired` },
+          { title: "Empty Pack", url: `${WH}/stock/empty-pack` },
+        ],
+      },
+      {
+        title: "Stock Control",
+        url: `${WH}/stock/add`,
+        icon: BoxesIcon,
+        items: [
+          { title: "Add Stock", url: `${WH}/stock/add` },
+          { title: "Damage", url: `${WH}/damage` },
+        ],
       },
     ],
   },
   {
-    label: "Inventory",
+    label: "More Inventory",
     items: [
       { title: "My Store", url: `${WH}/store`, icon: StoreIcon },
-      { title: "Products", url: `${WH}/products`, icon: PackageIcon },
-      { title: "Product Catalog", url: `${WH}/catalog`, icon: TagIcon },
       {
         title: "Catalog Requests",
         url: `${WH}/catalog/requests`,
         icon: ClipboardListIcon,
       },
-      { title: "Pricing", url: `${WH}/pricing`, icon: WalletIcon },
       {
         title: "Inventory Management",
         url: `${WH}/inventory`,
         icon: ClipboardIcon,
       },
       {
-        title: "Stock Control",
+        title: "Stock Tools",
         url: `${WH}/stock`,
         icon: BoxesIcon,
         items: [
           { title: "Stock Overview", url: `${WH}/stock` },
-          { title: "Stock (Real-time)", url: `${WH}/stock/live` },
-          { title: "Empty Pack", url: `${WH}/stock/empty-pack` },
+          { title: "Batch", url: `${WH}/stock/batch` },
           { title: "Brands", url: `${WH}/stock/brands` },
           { title: "Carton Tracking", url: `${WH}/carton-tracking` },
-          { title: "Expired Products", url: `${WH}/stock/expired` },
-          { title: "Batch", url: `${WH}/stock/batch` },
-          { title: "Damage", url: `${WH}/damage` },
           { title: "Stock Adjustment", url: `${WH}/stock-adjustment` },
           { title: "Unit/Carton Inventory", url: `${WH}/stock/unit-carton` },
-          { title: "Add Stock", url: `${WH}/stock/add` },
         ],
       },
     ],

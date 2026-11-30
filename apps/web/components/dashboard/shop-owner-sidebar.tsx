@@ -3,7 +3,6 @@
 import type { ShopPermissionMap } from "@bikalpo-project/auth/shop-permissions";
 import { canPermissionMapAccessPath } from "@bikalpo-project/auth/shop-permissions";
 import {
-  AlertTriangleIcon,
   ArrowRightLeftIcon,
   BarChart3Icon,
   BookOpenIcon,
@@ -48,56 +47,72 @@ import { authClient } from "@/lib/auth-client";
 const D = "/dashboard";
 
 const shopOwnerNavGroups: NavGroup[] = [
+  // Client's order (2026-11-30): plain links, no section label; a group
+  // opens to its pages. The sections below are re-ordered later.
   {
-    label: "Overview",
-    items: [{ title: "Dashboard", url: D, icon: LayoutDashboardIcon }],
-  },
-  {
-    label: "Inventory Management",
+    label: "Main",
+    hideLabel: true,
     items: [
-      { title: "Products", url: `${D}/products`, icon: BoxesIcon },
+      { title: "Dashboard", url: D, icon: LayoutDashboardIcon },
       {
         title: "Product Catalog",
         url: `${D}/product-catalog`,
         icon: BookOpenIcon,
       },
+      { title: "Products", url: `${D}/products`, icon: BoxesIcon },
+      {
+        title: "Create Product",
+        url: `${D}/products/create`,
+        icon: PlusCircleIcon,
+      },
+      { title: "Pricing", url: `${D}/pricing`, icon: TagIcon },
+      {
+        title: "Inventory",
+        url: `${D}/stock/live`,
+        icon: PackageIcon,
+        items: [
+          { title: "Stock", url: `${D}/stock/live` },
+          { title: "Expired Products", url: `${D}/stock/expired` },
+          { title: "Empty Pack", url: `${D}/stock/empty-pack` },
+        ],
+      },
+      {
+        title: "Stock Control",
+        url: `${D}/stock/add`,
+        icon: ClipboardListIcon,
+        items: [
+          { title: "Add Stock", url: `${D}/stock/add` },
+          { title: "Batch", url: `${D}/stock/batch` },
+          { title: "Damage", url: `${D}/damage` },
+        ],
+      },
+    ],
+  },
+  {
+    label: "Inventory Management",
+    items: [
       {
         title: "Catalog Requests",
         url: `${D}/product-catalog/requests`,
         icon: ClipboardListIcon,
       },
       { title: "My Store", url: `${D}/stores`, icon: StoreIcon },
-    ],
-  },
-  {
-    label: "Supply & Purchasing",
-    items: [
+      { title: "Stock Overview", url: `${D}/stock`, icon: BoxesIcon },
       {
-        title: "Stock Control",
-        url: `${D}/stock`,
-        icon: BoxesIcon,
-        items: [
-          { title: "Stock Overview", url: `${D}/stock` },
-          { title: "Stock (Real-time)", url: `${D}/stock/live` },
-          { title: "Expired Products", url: `${D}/stock/expired` },
-          { title: "Batch", url: `${D}/stock/batch` },
-          { title: "Empty Pack", url: `${D}/stock/empty-pack` },
-          { title: "Conversions", url: `${D}/stock/conversions` },
-        ],
+        title: "Conversions",
+        url: `${D}/stock/conversions`,
+        icon: ArrowRightLeftIcon,
       },
-      { title: "Add Stock", url: `${D}/stock/add`, icon: PlusCircleIcon },
       {
         title: "Stock Adjustment",
         url: `${D}/stock-adjustment`,
         icon: ArrowRightLeftIcon,
       },
-      { title: "Damage", url: `${D}/damage`, icon: AlertTriangleIcon },
       {
         title: "Setup",
-        url: `${D}/pricing`,
+        url: `${D}/products/brands`,
         icon: SettingsIcon,
         items: [
-          { title: "Price", url: `${D}/pricing` },
           { title: "Brands", url: `${D}/products/brands` },
           {
             title: "Variant Attributes",
@@ -105,6 +120,11 @@ const shopOwnerNavGroups: NavGroup[] = [
           },
         ],
       },
+    ],
+  },
+  {
+    label: "Supply & Purchasing",
+    items: [
       { title: "Warehouses", url: `${D}/warehouses`, icon: WarehouseIcon },
       {
         title: "Purchase Management",

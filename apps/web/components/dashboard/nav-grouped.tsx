@@ -44,10 +44,21 @@ export type NavGroup = {
   items: NavItem[];
 };
 
+/**
+ * On the warehouse subdomain the browser shows `/dashboard/...` while the
+ * links are written as `/warehouse/dashboard/...`; match both forms.
+ */
+function withoutHostPrefix(url: string) {
+  return url.replace(/^\/warehouse(?=\/dashboard(?:\/|$))/, "");
+}
+
 function isNavItemActive(pathname: string, item: NavItem) {
-  if (pathname === item.url) return true;
+  const path = withoutHostPrefix(pathname);
+  if (path === withoutHostPrefix(item.url)) return true;
   return (
-    item.activePrefixes?.some((prefix) => pathname.startsWith(prefix)) ?? false
+    item.activePrefixes?.some((prefix) =>
+      path.startsWith(withoutHostPrefix(prefix)),
+    ) ?? false
   );
 }
 
