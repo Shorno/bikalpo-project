@@ -232,6 +232,12 @@ type TableRow = {
   totalPurchaseCost: string;
 };
 
+/** A row whose product has not been picked yet. */
+type EmptyRow = { id: number; product: null };
+type EntryRow = TableRow | EmptyRow;
+
+const isFilledRow = (row: EntryRow): row is TableRow => row.product !== null;
+
 // ============================================================
 // Main Component
 // ============================================================
@@ -246,8 +252,14 @@ export default function AddStockPage() {
     `stock-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
   // === Table rows (new table-first approach) ===
+  // The table starts with one empty row; its product cell opens the
+  // picker (same as the retailer's Add Stock, client 2026-11-28).
   const rowIdRef = useRef(0);
-  const [tableRows, setTableRows] = useState<TableRow[]>([]);
+  const [rows, setRows] = useState<EntryRow[]>(() => [
+    { id: 0, product: null },
+  ]);
+  const tableRows = useMemo(() => rows.filter(isFilledRow), [rows]);
+  const [pickerRowId, setPickerRowId] = useState<number | null>(null);
   const [sharedBatchNo, setSharedBatchNo] = useState("");
   const [sharedManufactureDate, setSharedManufactureDate] = useState("");
   const [sharedExpiryDate, setSharedExpiryDate] = useState("");
@@ -660,7 +672,8 @@ export default function AddStockPage() {
 
   // === Handlers ===
 
-  const handleOpenProductModal = useCallback(() => {
+  const handleOpenProductModal = useCallback((rowId: number) => {
+    setPickerRowId(rowId);
     setModalSearch("");
     setModalTypeId(undefined);
     setModalCategoryId(undefined);
@@ -718,26 +731,47 @@ export default function AddStockPage() {
         purchaseUnitPrice: "",
         totalPurchaseCost: "",
       };
-      setTableRows((prev) => [...prev, newRow]);
+      setRows((prev) =>
+        prev.some((row) => row.id === pickerRowId)
+          ? prev.map((row) => (row.id === pickerRowId ? newRow : row))
+          : [...prev, newRow],
+      );
       setShowProductModal(false);
-      toast.success(`Added ${selectedProduct.name} to the table`);
+      setPickerRowId(null);
       return true;
     },
-    [entryType, sharedBatchNo, sharedExpiryDate, sharedManufactureDate],
+    [
+      entryType,
+      pickerRowId,
+      sharedBatchNo,
+      sharedExpiryDate,
+      sharedManufactureDate,
+    ],
   );
 
   const updateRow = useCallback((rowId: number, updates: Partial<TableRow>) => {
-    setTableRows((prev) =>
-      prev.map((r) => (r.id === rowId ? { ...r, ...updates } : r)),
+    setRows((prev) =>
+      prev.map((r) =>
+        r.id === rowId && isFilledRow(r) ? { ...r, ...updates } : r,
+      ),
     );
   }, []);
 
   const removeRow = useCallback((rowId: number) => {
-    setTableRows((prev) => prev.filter((r) => r.id !== rowId));
+    setRows((prev) => {
+      const next = prev.filter((r) => r.id !== rowId);
+      return next.length > 0
+        ? next
+        : [{ id: ++rowIdRef.current, product: null }];
+    });
+  }, []);
+
+  const addEmptyRow = useCallback(() => {
+    setRows((prev) => [...prev, { id: ++rowIdRef.current, product: null }]);
   }, []);
 
   const clearRows = useCallback(() => {
-    setTableRows([]);
+    setRows([{ id: ++rowIdRef.current, product: null }]);
     setSharedBatchNo("");
     setSharedManufactureDate("");
     setSharedExpiryDate("");
@@ -745,19 +779,22 @@ export default function AddStockPage() {
 
   const applySharedTracking = useCallback(() => {
     const normalizedBatchNo = sharedBatchNo.trim();
-    setTableRows((rows) =>
-      rows.map((row) => ({
-        ...row,
-        ...(row.product.trackingType === "batch" && normalizedBatchNo
-          ? { batchNo: normalizedBatchNo }
-          : {}),
-        ...(row.product.expiryEnabled && sharedManufactureDate
-          ? { manufactureDate: sharedManufactureDate }
-          : {}),
-        ...(row.product.expiryEnabled && sharedExpiryDate
-          ? { expiryDate: sharedExpiryDate }
-          : {}),
-      })),
+    setRows((current) =>
+      current.map((row) => {
+        if (!isFilledRow(row)) return row;
+        return {
+          ...row,
+          ...(row.product.trackingType === "batch" && normalizedBatchNo
+            ? { batchNo: normalizedBatchNo }
+            : {}),
+          ...(row.product.expiryEnabled && sharedManufactureDate
+            ? { manufactureDate: sharedManufactureDate }
+            : {}),
+          ...(row.product.expiryEnabled && sharedExpiryDate
+            ? { expiryDate: sharedExpiryDate }
+            : {}),
+        };
+      }),
     );
     toast.success("Tracking details applied to eligible items");
   }, [sharedBatchNo, sharedExpiryDate, sharedManufactureDate]);
@@ -1147,237 +1184,268 @@ export default function AddStockPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {tableRows.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={hasTrackingRows ? 8 : 7}
-                            className="text-center py-6 text-muted-foreground"
-                          >
-                            <button
-                              type="button"
-                              onClick={handleOpenProductModal}
-                              className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <Plus className="h-4 w-4" />
-                              Select product
-                            </button>
-                          </td>
-                        </tr>
-                      ) : (
-                        tableRows.map((row, rowIndex) => {
-                          const variants = getVariantsForRow(row);
-                          const variant = getRowVariant(row);
-                          const supplierPricePerKg =
-                            getLooseSupplierPricePerKg(row);
-                          const cartonRowTotalPrice =
-                            getCartonCount(row) *
-                            (parseFloat(row.purchaseUnitPrice) || 0);
+                      {rows.map((entryRow) => {
+                        if (!isFilledRow(entryRow)) {
                           return (
                             <tr
-                              key={row.id}
-                              className="border-b last:border-b-0 hover:bg-muted/20 transition-colors"
+                              key={entryRow.id}
+                              className="border-b last:border-b-0"
                             >
                               <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
-                                {entryType === "carton"
-                                  ? getCartonCodeRange(rowIndex)
-                                  : row.product.coreProduct?.catalogCode ||
-                                    variant?.sku ||
-                                    "—"}
+                                —
                               </td>
                               <td className="px-3 py-2.5">
-                                <p className="font-medium text-sm">
-                                  {entryType === "carton"
-                                    ? row.product.coreProduct?.name ||
-                                      row.product.name
-                                    : row.product.name}
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                  {row.brandName}
-                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleOpenProductModal(entryRow.id)
+                                  }
+                                  className="flex min-h-8 w-full items-center rounded-md border px-2 py-1 text-left text-sm text-muted-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  Select product
+                                </button>
                               </td>
-                              <td className="px-3 py-2.5">
-                                {entryType === "loose" ? (
-                                  <span className="text-xs font-medium">
-                                    {variant?.displayLabel ||
-                                      variant?.unitLabel ||
-                                      "—"}
-                                  </span>
-                                ) : entryType === "carton" ? (
-                                  <Input
-                                    type="text"
-                                    inputMode="decimal"
-                                    value={row.cartonUnitSize}
-                                    onChange={(e) =>
-                                      updateRow(row.id, {
-                                        cartonUnitSize: e.target.value.replace(
-                                          /[^0-9.]/g,
-                                          "",
-                                        ),
-                                      })
-                                    }
-                                    placeholder="Units"
-                                    className="h-8 w-[90px] text-right text-sm"
-                                  />
-                                ) : (
-                                  <Select
-                                    value={
-                                      row.variantId ? String(row.variantId) : ""
-                                    }
-                                    onValueChange={(v) =>
-                                      updateRow(row.id, {
-                                        variantId: Number(v),
-                                      })
-                                    }
-                                  >
-                                    <SelectTrigger className="h-8 w-[130px] text-xs">
-                                      <SelectValue placeholder="Select..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {variants.map((v) => (
-                                        <SelectItem
-                                          key={v.id}
-                                          value={String(v.id)}
-                                        >
-                                          {getVariantMeasure(v).displayLabel}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                )}
+                              <td className="px-3 py-2.5 text-muted-foreground">
+                                —
                               </td>
                               {hasTrackingRows && (
-                                <td className="min-w-[220px] px-3 py-2.5 align-top">
-                                  {row.product.trackingType === "batch" && (
-                                    <div className="mb-2">
-                                      <span className="mb-1 block text-xs text-muted-foreground">
-                                        Batch / Lot *
-                                      </span>
-                                      <Input
-                                        value={row.batchNo ?? ""}
-                                        onChange={(event) =>
-                                          updateRow(row.id, {
-                                            batchNo: event.target.value,
-                                          })
-                                        }
-                                        placeholder="Required"
-                                        maxLength={100}
-                                        required
-                                        aria-label={`Batch or lot number for ${row.product.name}`}
-                                        className="h-8 font-mono text-xs"
-                                      />
-                                    </div>
-                                  )}
-                                  {row.product.expiryEnabled ? (
-                                    <div className="grid gap-2">
-                                      <label className="space-y-1">
-                                        <span className="block text-xs text-muted-foreground">
-                                          Expires *
-                                        </span>
-                                        <Input
-                                          type="date"
-                                          value={row.expiryDate}
-                                          min={minimumExpiryDate(
-                                            row.manufactureDate,
-                                          )}
-                                          onChange={(event) =>
-                                            updateRow(row.id, {
-                                              expiryDate: event.target.value,
-                                            })
-                                          }
-                                          required
-                                          aria-label={`Expiry date for ${row.product.name}`}
-                                          className="h-8 px-2 text-xs"
-                                        />
-                                      </label>
-                                    </div>
-                                  ) : row.product.trackingType !== "batch" ? (
-                                    <span className="text-xs text-muted-foreground">
-                                      Not tracked
-                                    </span>
-                                  ) : null}
+                                <td className="px-3 py-2.5 text-muted-foreground">
+                                  —
                                 </td>
                               )}
                               <td className="px-3 py-2.5 text-center">
                                 <Input
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={row.quantity}
-                                  onChange={(e) =>
-                                    updateRow(row.id, {
-                                      quantity:
-                                        entryType === "carton" ||
-                                        entryType === "direct"
-                                          ? e.target.value.replace(
-                                              /[^0-9]/g,
-                                              "",
-                                            )
-                                          : e.target.value.replace(
-                                              /[^0-9.]/g,
-                                              "",
-                                            ),
-                                    })
-                                  }
-                                  placeholder={
-                                    entryType === "loose" ||
-                                    entryType === "carton" ||
-                                    entryType === "direct"
-                                      ? "1"
-                                      : "0"
-                                  }
-                                  className="h-8 w-[80px] text-center text-sm mx-auto"
+                                  disabled
+                                  aria-label="Quantity"
+                                  placeholder="0"
+                                  className="mx-auto h-8 w-[80px] text-center text-sm"
                                 />
                               </td>
-                              <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground text-sm">
-                                {getRowTotalQty(row)}
+                              <td className="px-3 py-2.5 text-right text-muted-foreground">
+                                —
                               </td>
                               <td className="px-3 py-2.5 text-right">
-                                {entryType === "loose" ? (
-                                  <div className="ml-auto w-[120px]">
+                                <Input
+                                  disabled
+                                  aria-label="Cost"
+                                  placeholder="৳ 0"
+                                  className="ml-auto h-8 w-[90px] text-right text-sm"
+                                />
+                              </td>
+                              <td className="px-2 py-2.5">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="Remove row"
+                                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                  disabled={rows.length === 1}
+                                  onClick={() => removeRow(entryRow.id)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        }
+                        const row = entryRow;
+                        const rowIndex = tableRows.indexOf(row);
+                        const variants = getVariantsForRow(row);
+                        const variant = getRowVariant(row);
+                        const supplierPricePerKg =
+                          getLooseSupplierPricePerKg(row);
+                        const cartonRowTotalPrice =
+                          getCartonCount(row) *
+                          (parseFloat(row.purchaseUnitPrice) || 0);
+                        return (
+                          <tr
+                            key={row.id}
+                            className="border-b last:border-b-0 hover:bg-muted/20 transition-colors"
+                          >
+                            <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
+                              {entryType === "carton"
+                                ? getCartonCodeRange(rowIndex)
+                                : row.product.coreProduct?.catalogCode ||
+                                  variant?.sku ||
+                                  "—"}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenProductModal(row.id)}
+                                title="Change product"
+                                className="w-full rounded-md px-1 py-0.5 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <span className="block font-medium text-sm">
+                                  {entryType === "carton"
+                                    ? row.product.coreProduct?.name ||
+                                      row.product.name
+                                    : row.product.name}
+                                </span>
+                                <span className="block text-xs text-muted-foreground">
+                                  {row.brandName}
+                                </span>
+                              </button>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              {entryType === "loose" ? (
+                                <span className="text-xs font-medium">
+                                  {variant?.displayLabel ||
+                                    variant?.unitLabel ||
+                                    "—"}
+                                </span>
+                              ) : entryType === "carton" ? (
+                                <Input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={row.cartonUnitSize}
+                                  onChange={(e) =>
+                                    updateRow(row.id, {
+                                      cartonUnitSize: e.target.value.replace(
+                                        /[^0-9.]/g,
+                                        "",
+                                      ),
+                                    })
+                                  }
+                                  placeholder="Units"
+                                  className="h-8 w-[90px] text-right text-sm"
+                                />
+                              ) : (
+                                <Select
+                                  value={
+                                    row.variantId ? String(row.variantId) : ""
+                                  }
+                                  onValueChange={(v) =>
+                                    updateRow(row.id, {
+                                      variantId: Number(v),
+                                    })
+                                  }
+                                >
+                                  <SelectTrigger className="h-8 w-[130px] text-xs">
+                                    <SelectValue placeholder="Select..." />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {variants.map((v) => (
+                                      <SelectItem
+                                        key={v.id}
+                                        value={String(v.id)}
+                                      >
+                                        {getVariantMeasure(v).displayLabel}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            </td>
+                            {hasTrackingRows && (
+                              <td className="min-w-[220px] px-3 py-2.5 align-top">
+                                {row.product.trackingType === "batch" && (
+                                  <div className="mb-2">
+                                    <span className="mb-1 block text-xs text-muted-foreground">
+                                      Batch / Lot *
+                                    </span>
                                     <Input
-                                      type="text"
-                                      inputMode="numeric"
-                                      value={row.totalPurchaseCost}
-                                      onChange={(e) =>
+                                      value={row.batchNo ?? ""}
+                                      onChange={(event) =>
                                         updateRow(row.id, {
-                                          totalPurchaseCost:
-                                            e.target.value.replace(
-                                              /[^0-9.]/g,
-                                              "",
-                                            ),
+                                          batchNo: event.target.value,
                                         })
                                       }
-                                      placeholder="৳ 0"
-                                      className="h-8 text-right text-sm"
+                                      placeholder="Required"
+                                      maxLength={100}
+                                      required
+                                      aria-label={`Batch or lot number for ${row.product.name}`}
+                                      className="h-8 font-mono text-xs"
                                     />
-                                    <p className="mt-1 text-[11px] leading-none text-muted-foreground">
-                                      {supplierPricePerKg > 0
-                                        ? `৳ ${supplierPricePerKg.toFixed(2)}/${variant?.stockSemantics.operationalUnit || "unit"}`
-                                        : `৳ 0.00/${variant?.stockSemantics.operationalUnit || "unit"}`}
-                                    </p>
                                   </div>
-                                ) : entryType === "carton" ? (
-                                  <div className="ml-auto w-[120px]">
-                                    <Input
-                                      type="text"
-                                      inputMode="numeric"
-                                      value={row.purchaseUnitPrice}
-                                      onChange={(e) =>
-                                        updateRow(row.id, {
-                                          purchaseUnitPrice:
-                                            e.target.value.replace(
-                                              /[^0-9.]/g,
-                                              "",
-                                            ),
-                                        })
-                                      }
-                                      placeholder="৳ 0"
-                                      className="h-8 text-right text-sm"
-                                    />
-                                    <p className="mt-1 text-[11px] leading-none text-muted-foreground">
-                                      ৳ {cartonRowTotalPrice.toFixed(2)} total
-                                    </p>
+                                )}
+                                {row.product.expiryEnabled ? (
+                                  <div className="grid gap-2">
+                                    <label className="space-y-1">
+                                      <span className="block text-xs text-muted-foreground">
+                                        Expires *
+                                      </span>
+                                      <Input
+                                        type="date"
+                                        value={row.expiryDate}
+                                        min={minimumExpiryDate(
+                                          row.manufactureDate,
+                                        )}
+                                        onChange={(event) =>
+                                          updateRow(row.id, {
+                                            expiryDate: event.target.value,
+                                          })
+                                        }
+                                        required
+                                        aria-label={`Expiry date for ${row.product.name}`}
+                                        className="h-8 px-2 text-xs"
+                                      />
+                                    </label>
                                   </div>
-                                ) : (
+                                ) : row.product.trackingType !== "batch" ? (
+                                  <span className="text-xs text-muted-foreground">
+                                    Not tracked
+                                  </span>
+                                ) : null}
+                              </td>
+                            )}
+                            <td className="px-3 py-2.5 text-center">
+                              <Input
+                                type="text"
+                                inputMode="numeric"
+                                value={row.quantity}
+                                onChange={(e) =>
+                                  updateRow(row.id, {
+                                    quantity:
+                                      entryType === "carton" ||
+                                      entryType === "direct"
+                                        ? e.target.value.replace(/[^0-9]/g, "")
+                                        : e.target.value.replace(
+                                            /[^0-9.]/g,
+                                            "",
+                                          ),
+                                  })
+                                }
+                                placeholder={
+                                  entryType === "loose" ||
+                                  entryType === "carton" ||
+                                  entryType === "direct"
+                                    ? "1"
+                                    : "0"
+                                }
+                                className="h-8 w-[80px] text-center text-sm mx-auto"
+                              />
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground text-sm">
+                              {getRowTotalQty(row)}
+                            </td>
+                            <td className="px-3 py-2.5 text-right">
+                              {entryType === "loose" ? (
+                                <div className="ml-auto w-[120px]">
+                                  <Input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={row.totalPurchaseCost}
+                                    onChange={(e) =>
+                                      updateRow(row.id, {
+                                        totalPurchaseCost:
+                                          e.target.value.replace(
+                                            /[^0-9.]/g,
+                                            "",
+                                          ),
+                                      })
+                                    }
+                                    placeholder="৳ 0"
+                                    className="h-8 text-right text-sm"
+                                  />
+                                  <p className="mt-1 text-[11px] leading-none text-muted-foreground">
+                                    {supplierPricePerKg > 0
+                                      ? `৳ ${supplierPricePerKg.toFixed(2)}/${variant?.stockSemantics.operationalUnit || "unit"}`
+                                      : `৳ 0.00/${variant?.stockSemantics.operationalUnit || "unit"}`}
+                                  </p>
+                                </div>
+                              ) : entryType === "carton" ? (
+                                <div className="ml-auto w-[120px]">
                                   <Input
                                     type="text"
                                     inputMode="numeric"
@@ -1392,25 +1460,44 @@ export default function AddStockPage() {
                                       })
                                     }
                                     placeholder="৳ 0"
-                                    className="h-8 w-[90px] text-right text-sm ml-auto"
+                                    className="h-8 text-right text-sm"
                                   />
-                                )}
-                              </td>
-                              <td className="px-2 py-2.5">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                  onClick={() => removeRow(row.id)}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
+                                  <p className="mt-1 text-[11px] leading-none text-muted-foreground">
+                                    ৳ {cartonRowTotalPrice.toFixed(2)} total
+                                  </p>
+                                </div>
+                              ) : (
+                                <Input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={row.purchaseUnitPrice}
+                                  onChange={(e) =>
+                                    updateRow(row.id, {
+                                      purchaseUnitPrice: e.target.value.replace(
+                                        /[^0-9.]/g,
+                                        "",
+                                      ),
+                                    })
+                                  }
+                                  placeholder="৳ 0"
+                                  className="h-8 w-[90px] text-right text-sm ml-auto"
+                                />
+                              )}
+                            </td>
+                            <td className="px-2 py-2.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                onClick={() => removeRow(row.id)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1419,11 +1506,11 @@ export default function AddStockPage() {
                     type="button"
                     variant="outline"
                     className="w-full"
-                    onClick={handleOpenProductModal}
+                    onClick={addEmptyRow}
                     disabled={!allRowsComplete}
                   >
                     <Plus className="mr-2 h-4 w-4" />
-                    Add Product
+                    Add Row
                   </Button>
                   {!allRowsComplete && (
                     <p className="mt-2 text-center text-xs text-muted-foreground">
@@ -1649,7 +1736,13 @@ export default function AddStockPage() {
       </div>
 
       {/* ------ Product Selection Modal ------ */}
-      <Dialog open={showProductModal} onOpenChange={setShowProductModal}>
+      <Dialog
+        open={showProductModal}
+        onOpenChange={(open) => {
+          setShowProductModal(open);
+          if (!open) setPickerRowId(null);
+        }}
+      >
         <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col">
           <DialogHeader>
             <DialogTitle>Select Product</DialogTitle>
