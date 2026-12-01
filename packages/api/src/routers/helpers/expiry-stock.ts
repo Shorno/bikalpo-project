@@ -7,6 +7,7 @@ import {
   stockEntry,
   supplier,
   user,
+  warehouseStorageArea,
 } from "@bikalpo-project/db/schema";
 import { resolveVariantStockSemantics } from "@bikalpo-project/db/variant-definition";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -34,6 +35,8 @@ export type ExpiryBatch = {
   batchNo: string | null;
   supplierName: string | null;
   invoiceNo: string | null;
+  /** Location / Reference typed at Add Stock. */
+  location: string | null;
   receivedAt: string;
   variants: string[];
   /** Each variant's stock left in this batch (Variant Stock, Create Damage). */
@@ -93,8 +96,14 @@ export type SourcedStockIn = StockIn & {
   source: string;
   supplierName: string | null;
   invoiceNo: string | null;
+  /** Where the stock was put: the purchase's Location / Reference, or the
+   * warehouse storage area and shelf. */
+  location: string | null;
   stockEntryId: number | null;
 };
+
+const joinLocation = (...parts: Array<string | null | undefined>) =>
+  parts.map((part) => part?.trim()).filter(Boolean).join(" · ") || null;
 
 const supplierLabel = (name: string | null, company: string | null) =>
   [...new Set([name, company].filter(Boolean))].join(" - ") || null;
@@ -147,6 +156,7 @@ export async function loadShopStockIns(
             id: purchase.id,
             invoiceNo: purchase.supplierInvoiceNo,
             purchaseNumber: purchase.purchaseNumber,
+            location: purchase.locationReference,
             supplierName: supplier.name,
             supplierCompany: supplier.company,
           })
@@ -194,6 +204,7 @@ export async function loadShopStockIns(
       invoiceNo: bought
         ? (bought.invoiceNo ?? bought.purchaseNumber ?? null)
         : (ordered?.orderNumber ?? null),
+      location: joinLocation(bought?.location),
       stockEntryId: null,
     };
   });
@@ -219,12 +230,18 @@ export async function loadWarehouseStockIns(
       manufactureDate: stockEntry.manufactureDate,
       expiryDate: stockEntry.expiryDate,
       reference: stockEntry.reference,
+      areaName: warehouseStorageArea.name,
+      shelfRack: stockEntry.shelfRack,
       createdAt: stockEntry.createdAt,
       supplierName: supplier.name,
       supplierCompany: supplier.company,
     })
     .from(stockEntry)
     .leftJoin(supplier, eq(stockEntry.supplierId, supplier.id))
+    .leftJoin(
+      warehouseStorageArea,
+      eq(stockEntry.storageAreaId, warehouseStorageArea.id),
+    )
     .where(
       and(
         eq(stockEntry.warehouseId, warehouseId),
@@ -248,6 +265,7 @@ export async function loadWarehouseStockIns(
       source: row.receiptId ? `r${row.receiptId}` : `e${row.id}`,
       supplierName: supplierLabel(row.supplierName, row.supplierCompany),
       invoiceNo: row.reference,
+      location: joinLocation(row.areaName, row.shelfRack),
       stockEntryId: row.id,
     };
   });
@@ -330,6 +348,7 @@ export async function loadExpiryStock(
       batchNo: row.batchNo,
       supplierName: row.supplierName,
       invoiceNo: row.invoiceNo,
+      location: row.location,
       receivedAt: row.receivedAt.toISOString(),
       variants: [],
       parts: [],

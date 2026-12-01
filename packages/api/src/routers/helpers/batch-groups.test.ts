@@ -29,6 +29,19 @@ function stockIn(overrides: Partial<BatchStockIn>): BatchStockIn {
 }
 
 describe("buildBatchGroups", () => {
+  it("keeps the Location / Reference typed at Add Stock", () => {
+    const [withLocation, without] = [
+      stockIn({ id: 1, location: "Rack B, shelf 3" }),
+      stockIn({ id: 2, batchNo: "BT-250215", source: "p2" }),
+    ].map(
+      (row) =>
+        buildBatchGroups([row], new Map([[row.id, 10]]), new Map([[1, size]]))[0]!
+          .batches[0]!,
+    );
+    expect(withLocation!.location).toBe("Rack B, shelf 3");
+    expect(without!.location).toBeNull();
+  });
+
   it("lists batches with stock per size, soonest expiry first", () => {
     const groups = buildBatchGroups(
       [

@@ -12,6 +12,8 @@ export type ExpiryBatch = {
   batchNo: string | null;
   supplierName: string | null;
   invoiceNo: string | null;
+  /** Location / Reference typed at Add Stock (older API: absent). */
+  location?: string | null;
   receivedAt: string;
   variants: string[];
   /** Each variant's stock left in this batch, with its brand. */

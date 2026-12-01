@@ -125,6 +125,9 @@ export function ExpiryRowDetail({
                   {receivedDate(batch, thisYear) ?? "—"}
                 </span>
               </InfoRow>
+              {batch.location ? (
+                <InfoRow label="Location">{batch.location}</InfoRow>
+              ) : null}
             </InfoBlock>
           </div>
 

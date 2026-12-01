@@ -95,11 +95,12 @@ export default function ManualPurchaseDetailPage() {
         <div className="flex gap-2 text-sm"><Status label={purchase.verificationStatus} /><Status label={purchase.status} /><Status label={purchase.paymentStatus} /></div>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Metric label="Purchase Total" value={money(purchase.total)} />
         <Metric label="Paid" value={money(purchase.paidAmount)} />
         <Metric label="Due" value={money(purchase.dueAmount)} />
         <Metric label="Bill Reference" value={purchase.supplierInvoiceNo || "-"} />
+        <Metric label="Location / Reference" value={purchase.locationReference || "-"} />
       </section>
 
       <section className="grid gap-4 border-y py-5 lg:grid-cols-[minmax(0,1fr)_auto]">
@@ -134,6 +135,6 @@ export default function ManualPurchaseDetailPage() {
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) { return <div className="rounded-md border p-4"><p className="text-xs font-semibold uppercase text-muted-foreground">{label}</p><p className="mt-2 text-lg font-bold">{value}</p></div>; }
+function Metric({ label, value }: { label: string; value: string }) { return <div className="rounded-md border p-4"><p className="text-xs font-semibold uppercase text-muted-foreground">{label}</p><p className="mt-2 break-words text-lg font-bold">{value}</p></div>; }
 function Status({ label }: { label: string }) { return <span className="rounded-full border bg-muted/40 px-3 py-1 font-medium capitalize">{label.replaceAll("_", " ")}</span>; }
 function History({ rows, title }: { rows: Array<{ detail: string; id: string; meta: string; time: string }>; title: string }) { return <section><h2 className="mb-3 font-semibold">{title}</h2><div className="divide-y rounded-md border">{rows.length ? rows.map((row) => <div className="grid gap-1 p-3 text-sm" key={row.id}><div className="flex justify-between gap-3"><span className="font-medium">{row.detail}</span><time className="shrink-0 text-xs text-muted-foreground">{row.time}</time></div><p className="break-words text-xs text-muted-foreground">{row.meta}</p></div>) : <p className="p-4 text-sm text-muted-foreground">No records yet.</p>}</div></section>; }

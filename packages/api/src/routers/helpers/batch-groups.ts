@@ -28,6 +28,7 @@ export type BatchStockIn = {
   source: string;
   supplierName: string | null;
   invoiceNo: string | null;
+  location?: string | null;
 };
 
 export type BatchRow = {
@@ -38,6 +39,8 @@ export type BatchRow = {
   manufacturedCode: string | null;
   supplierName: string | null;
   invoiceNo: string | null;
+  /** Location / Reference typed at Add Stock. */
+  location: string | null;
   receivedQty: number;
   soldQty: number;
   stockQty: number;
@@ -91,6 +94,7 @@ export function buildBatchGroups(
         manufacturedCode: row.manufacturedCode,
         supplierName: row.supplierName,
         invoiceNo: row.invoiceNo,
+        location: row.location ?? null,
         receivedQty: 0,
         soldQty: 0,
         stockQty: 0,

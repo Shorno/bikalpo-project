@@ -188,6 +188,7 @@ function BatchDetails({
     ["Brand/Color", brandColor(size)],
     ["Variant/Size", size.sizeLabel],
     ["Manufacture Date", formatBatchDate(batch.manufactureDate, true)],
+    ["Location / Reference", batch.location || EMPTY],
   ];
   const right: Array<[string, string]> = [
     ["Received Quantity", formatBatchQty(batch.receivedQty, size.unit)],

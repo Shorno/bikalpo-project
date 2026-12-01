@@ -12,6 +12,8 @@ export type BatchRow = {
   manufacturedCode: string | null;
   supplierName: string | null;
   invoiceNo: string | null;
+  /** Location / Reference typed at Add Stock (older API: absent). */
+  location?: string | null;
   receivedQty: number;
   soldQty: number;
   stockQty: number;
