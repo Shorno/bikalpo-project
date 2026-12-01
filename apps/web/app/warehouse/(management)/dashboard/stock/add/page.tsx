@@ -1,8 +1,8 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SupplierSearchSelect } from "@/components/features/purchase/supplier-search-select";
-import { addDays, format, parseISO } from "date-fns";
+import { addDays, format } from "date-fns";
 import {
   ArrowLeft,
   BoxSelect,
@@ -33,7 +33,6 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -180,12 +179,6 @@ function getOperationalUnitLabels(unit?: string | null) {
   );
 }
 
-function minimumExpiryDate(manufactureDate: string) {
-  return manufactureDate
-    ? format(addDays(parseISO(manufactureDate), 1), "yyyy-MM-dd")
-    : undefined;
-}
-
 function variantMatchesEntryType(
   variant: ProductResult["variants"][number],
   entryType: EntryType,
@@ -222,10 +215,6 @@ type TableRow = {
   brandId: number;
   brandName: string;
   variantId: number | null;
-  batchNo: string;
-  manufacturedCode: string;
-  manufactureDate: string;
-  expiryDate: string;
   cartonUnitSize: string;
   quantity: string;
   purchaseUnitPrice: string;
@@ -260,8 +249,9 @@ export default function AddStockPage() {
   ]);
   const tableRows = useMemo(() => rows.filter(isFilledRow), [rows]);
   const [pickerRowId, setPickerRowId] = useState<number | null>(null);
+  // Header Batch ID and Expiry Date apply to every row that tracks them
+  // (client 2026-11-28: the same header for everyone).
   const [sharedBatchNo, setSharedBatchNo] = useState("");
-  const [sharedManufactureDate, setSharedManufactureDate] = useState("");
   const [sharedExpiryDate, setSharedExpiryDate] = useState("");
 
   // === Product selection modal state ===
@@ -273,16 +263,11 @@ export default function AddStockPage() {
     number | undefined
   >();
 
-  // Payment & Supplier
+  // Header: Payee, ID / Bill No, Date, Location / Reference
   const [supplierId, setSupplierId] = useState<number | null>(null);
-  const [paymentAccount, setPaymentAccount] = useState<"cash" | "bank">("cash");
   const [paymentDate, setPaymentDate] = useState<Date>(new Date());
   const [reference, setReference] = useState("");
-  const [storageAreaId, setStorageAreaId] = useState<number | null>(null);
-  const [shelfRack, setShelfRack] = useState("");
-  const [showCreateAreaDialog, setShowCreateAreaDialog] = useState(false);
-  const [newAreaName, setNewAreaName] = useState("");
-  const [newAreaDescription, setNewAreaDescription] = useState("");
+  const [locationReference, setLocationReference] = useState("");
 
   const [note] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -391,12 +376,12 @@ export default function AddStockPage() {
     return result.supplier.id as number;
   };
 
-  const { data: storageAreasData } = useQuery({
-    queryKey: ["warehouse", "getStorageAreas"],
-    queryFn: () => (orpc.warehouse as any).getStorageAreas.call({}),
+  // Shown as the ID / Bill No placeholder and used when it is left blank.
+  const { data: nextBillNoData } = useQuery({
+    queryKey: ["warehouse", "getNextBillNo"],
+    queryFn: () => (orpc.warehouse as any).getNextBillNo.call({}),
   });
-
-  const storageAreas: any[] = storageAreasData?.areas ?? [];
+  const nextBillNo: string = nextBillNoData?.nextBillNo ?? "";
 
   const { data: nextCartonIdData } = useQuery({
     queryKey: ["warehouse", "getNextCartonIdPreview"],
@@ -433,7 +418,9 @@ export default function AddStockPage() {
   const hasExpiryTrackedRows = tableRows.some(
     (row) => row.product.expiryEnabled,
   );
-  const hasTrackingRows = hasBatchTrackedRows || hasExpiryTrackedRows;
+  const headerComplete =
+    (!hasBatchTrackedRows || sharedBatchNo.trim() !== "") &&
+    (!hasExpiryTrackedRows || sharedExpiryDate !== "");
 
   // Check if all rows are complete
   const allRowsComplete = useMemo(() => {
@@ -445,15 +432,6 @@ export default function AddStockPage() {
         (entryType === "carton"
           ? getCartonCount(row) <= 0
           : parseFloat(row.quantity) <= 0)
-      )
-        return false;
-      if (row.product.trackingType === "batch" && !row.batchNo?.trim())
-        return false;
-      if (row.product.expiryEnabled && !row.expiryDate) return false;
-      if (
-        row.manufactureDate &&
-        row.expiryDate &&
-        row.expiryDate <= row.manufactureDate
       )
         return false;
       if (entryType === "direct" && !Number.isInteger(Number(row.quantity))) {
@@ -652,24 +630,6 @@ export default function AddStockPage() {
 
   // === Mutations ===
 
-  const createAreaMutation = useMutation({
-    mutationFn: (data: { name: string; description?: string }) =>
-      (orpc.warehouse as any).createStorageArea.call(data),
-    onSuccess: (result: any) => {
-      queryClient.invalidateQueries({
-        queryKey: ["warehouse", "getStorageAreas"],
-      });
-      setStorageAreaId(result.area.id);
-      setShowCreateAreaDialog(false);
-      setNewAreaName("");
-      setNewAreaDescription("");
-      toast.success("Storage area created!");
-    },
-    onError: (err: any) => {
-      toast.error(err?.message || "Failed to create storage area");
-    },
-  });
-
   // === Handlers ===
 
   const handleOpenProductModal = useCallback((rowId: number) => {
@@ -719,13 +679,6 @@ export default function AddStockPage() {
           availableVariants.length === 1
             ? availableVariants[0]!.id
             : null,
-        batchNo:
-          selectedProduct.trackingType === "batch" ? sharedBatchNo.trim() : "",
-        manufacturedCode: "",
-        manufactureDate: selectedProduct.expiryEnabled
-          ? sharedManufactureDate
-          : "",
-        expiryDate: selectedProduct.expiryEnabled ? sharedExpiryDate : "",
         cartonUnitSize: "",
         quantity: "",
         purchaseUnitPrice: "",
@@ -740,13 +693,7 @@ export default function AddStockPage() {
       setPickerRowId(null);
       return true;
     },
-    [
-      entryType,
-      pickerRowId,
-      sharedBatchNo,
-      sharedExpiryDate,
-      sharedManufactureDate,
-    ],
+    [entryType, pickerRowId],
   );
 
   const updateRow = useCallback((rowId: number, updates: Partial<TableRow>) => {
@@ -772,64 +719,19 @@ export default function AddStockPage() {
 
   const clearRows = useCallback(() => {
     setRows([{ id: ++rowIdRef.current, product: null }]);
-    setSharedBatchNo("");
-    setSharedManufactureDate("");
-    setSharedExpiryDate("");
   }, []);
-
-  const applySharedTracking = useCallback(() => {
-    const normalizedBatchNo = sharedBatchNo.trim();
-    setRows((current) =>
-      current.map((row) => {
-        if (!isFilledRow(row)) return row;
-        return {
-          ...row,
-          ...(row.product.trackingType === "batch" && normalizedBatchNo
-            ? { batchNo: normalizedBatchNo }
-            : {}),
-          ...(row.product.expiryEnabled && sharedManufactureDate
-            ? { manufactureDate: sharedManufactureDate }
-            : {}),
-          ...(row.product.expiryEnabled && sharedExpiryDate
-            ? { expiryDate: sharedExpiryDate }
-            : {}),
-        };
-      }),
-    );
-    toast.success("Tracking details applied to eligible items");
-  }, [sharedBatchNo, sharedExpiryDate, sharedManufactureDate]);
 
   const handleSubmit = async () => {
     if (tableRows.length === 0) {
       toast.error("Please add at least one product");
       return;
     }
-    const missingBatch = tableRows.find(
-      (row) => row.product.trackingType === "batch" && !row.batchNo?.trim(),
-    );
-    if (missingBatch) {
-      toast.error(
-        `Enter a batch / lot number for ${missingBatch.product.name}`,
-      );
+    if (hasBatchTrackedRows && !sharedBatchNo.trim()) {
+      toast.error("Enter the Batch ID");
       return;
     }
-    const missingExpiry = tableRows.find(
-      (row) => row.product.expiryEnabled && !row.expiryDate,
-    );
-    if (missingExpiry) {
-      toast.error(`Enter an expiry date for ${missingExpiry.product.name}`);
-      return;
-    }
-    const invalidDateRange = tableRows.find(
-      (row) =>
-        row.manufactureDate &&
-        row.expiryDate &&
-        row.expiryDate <= row.manufactureDate,
-    );
-    if (invalidDateRange) {
-      toast.error(
-        `Expiry date must be after manufacture date for ${invalidDateRange.product.name}`,
-      );
+    if (hasExpiryTrackedRows && !sharedExpiryDate) {
+      toast.error("Enter the Expiry Date");
       return;
     }
     const incomplete = tableRows.find((r) => {
@@ -860,6 +762,12 @@ export default function AddStockPage() {
       return;
     }
 
+    const billNo = reference.trim() || nextBillNo || undefined;
+    const batchNo = sharedBatchNo.trim();
+    const location = locationReference.trim() || undefined;
+    const rowExpiry = (row: TableRow) =>
+      row.product.expiryEnabled ? sharedExpiryDate : undefined;
+
     setIsSubmitting(true);
     try {
       if (entryType === "direct") {
@@ -867,25 +775,16 @@ export default function AddStockPage() {
           idempotencyKey: receiptIdempotencyKeyRef.current,
           receiptDate: format(paymentDate, "yyyy-MM-dd"),
           supplierId: supplierId || undefined,
-          paymentMethod: paymentAccount,
-          reference: reference || undefined,
-          storageAreaId: storageAreaId || undefined,
-          shelfRack: shelfRack || undefined,
+          paymentMethod: "cash",
+          reference: billNo,
+          shelfRack: location,
           note: note || undefined,
           lines: tableRows.map((row) => ({
             variantId: row.variantId,
             quantity: Number(row.quantity),
             purchaseUnitCost: row.purchaseUnitPrice,
-            batchNo:
-              row.product.trackingType === "batch"
-                ? row.batchNo?.trim()
-                : undefined,
-            manufacturedCode:
-              row.product.trackingType === "batch"
-                ? row.manufacturedCode.trim() || undefined
-                : undefined,
-            expiryDate: row.expiryDate || undefined,
-            manufactureDate: row.manufactureDate || undefined,
+            batchNo: row.product.trackingType === "batch" ? batchNo : undefined,
+            expiryDate: rowExpiry(row),
           })),
         });
       } else {
@@ -917,13 +816,10 @@ export default function AddStockPage() {
                   ? "per_carton"
                   : "per_unit",
             purchasePrice: String(price),
-            reference: reference || undefined,
-            batchNo: row.batchNo?.trim() || undefined,
-            manufacturedCode: row.manufacturedCode.trim() || undefined,
-            expiryDate: row.expiryDate || undefined,
-            manufactureDate: row.manufactureDate || undefined,
-            storageAreaId: storageAreaId || undefined,
-            shelfRack: shelfRack || undefined,
+            reference: billNo,
+            batchNo: batchNo || undefined,
+            expiryDate: rowExpiry(row),
+            shelfRack: location,
             note: note || undefined,
             ...(entryType === "carton"
               ? {
@@ -987,7 +883,10 @@ export default function AddStockPage() {
               <Button
                 onClick={handleSubmit}
                 disabled={
-                  isSubmitting || tableRows.length === 0 || !allRowsComplete
+                  isSubmitting ||
+                  tableRows.length === 0 ||
+                  !allRowsComplete ||
+                  !headerComplete
                 }
               >
                 {isSubmitting && (
@@ -1002,6 +901,100 @@ export default function AddStockPage() {
       </div>
 
       <div className="container mx-auto px-4 py-6">
+        {/* ------ Header: three fields to a row, as for the retailer ------ */}
+        <Card className="mb-6">
+          <CardContent>
+            <div className="grid gap-4 md:grid-cols-3">
+              <Field>
+                <FieldLabel className="text-xs">Payee Name</FieldLabel>
+                <SupplierSearchSelect
+                  suppliers={suppliers}
+                  value={supplierId ? String(supplierId) : ""}
+                  onChange={(value) => setSupplierId(Number(value))}
+                  onCreate={createSupplier}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="stock-bill-no" className="text-xs">
+                  ID / Bill No
+                </FieldLabel>
+                <Input
+                  id="stock-bill-no"
+                  className="h-8 text-sm"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder={nextBillNo || "Made automatically if blank"}
+                  maxLength={100}
+                />
+              </Field>
+              <Field>
+                <FieldLabel className="text-xs">Date *</FieldLabel>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-8 w-full justify-start text-left text-sm font-normal"
+                    >
+                      {format(paymentDate, "MMM d, yyyy")}
+                      <CalendarIcon className="ml-auto h-3.5 w-3.5 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={paymentDate}
+                      onSelect={(date) => setPaymentDate(date ?? new Date())}
+                      initialFocus
+                    />
+                  </PopoverContent>
+                </Popover>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="stock-expiry-date" className="text-xs">
+                  Expiry Date{hasExpiryTrackedRows ? " *" : ""}
+                </FieldLabel>
+                <Input
+                  id="stock-expiry-date"
+                  type="date"
+                  className="h-8 text-sm"
+                  value={sharedExpiryDate}
+                  min={format(addDays(paymentDate, 1), "yyyy-MM-dd")}
+                  onChange={(e) => setSharedExpiryDate(e.target.value)}
+                  required={hasExpiryTrackedRows}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="stock-batch-id" className="text-xs">
+                  Batch ID{hasBatchTrackedRows ? " *" : ""}
+                </FieldLabel>
+                <Input
+                  id="stock-batch-id"
+                  className="h-8 font-mono text-sm"
+                  value={sharedBatchNo}
+                  onChange={(e) => setSharedBatchNo(e.target.value)}
+                  placeholder="e.g. B-1021"
+                  maxLength={100}
+                  required={hasBatchTrackedRows}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="stock-location" className="text-xs">
+                  Location / Reference
+                </FieldLabel>
+                <Input
+                  id="stock-location"
+                  className="h-8 text-sm"
+                  value={locationReference}
+                  onChange={(e) => setLocationReference(e.target.value)}
+                  placeholder="e.g. Rack A-01"
+                  maxLength={100}
+                />
+              </Field>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* ------ Entry Mode ------ */}
         <Card className="mb-6">
           <CardHeader>
@@ -1076,69 +1069,6 @@ export default function AddStockPage() {
                   Record incoming stock and its purchase cost. Selling prices
                   are not changed here.
                 </CardDescription>
-                {hasTrackingRows && (
-                  <div className="mt-2 rounded-md border bg-muted/40 p-3">
-                    <div className="mb-3">
-                      <div>
-                        <p className="text-xs font-medium">
-                          Apply shared tracking details
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Only eligible rows are updated. Every value remains
-                          editable in the table.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_auto]">
-                      {hasBatchTrackedRows && (
-                        <Field>
-                          <FieldLabel className="text-xs">
-                            Batch / Lot
-                          </FieldLabel>
-                          <Input
-                            value={sharedBatchNo}
-                            onChange={(event) =>
-                              setSharedBatchNo(event.target.value)
-                            }
-                            placeholder="e.g. LOT-2026-08-A"
-                            maxLength={100}
-                            className="h-8 bg-background font-mono text-xs"
-                          />
-                        </Field>
-                      )}
-                      {hasExpiryTrackedRows && (
-                        <Field>
-                          <FieldLabel className="text-xs">
-                            Expiry date
-                          </FieldLabel>
-                          <Input
-                            type="date"
-                            value={sharedExpiryDate}
-                            min={minimumExpiryDate(sharedManufactureDate)}
-                            onChange={(event) =>
-                              setSharedExpiryDate(event.target.value)
-                            }
-                            className="h-8 bg-background text-xs"
-                          />
-                        </Field>
-                      )}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 bg-background"
-                        onClick={applySharedTracking}
-                        disabled={
-                          !sharedBatchNo.trim() &&
-                          !sharedManufactureDate &&
-                          !sharedExpiryDate
-                        }
-                      >
-                        Apply to eligible rows
-                      </Button>
-                    </div>
-                  </div>
-                )}
               </CardHeader>
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
@@ -1156,11 +1086,6 @@ export default function AddStockPage() {
                             ? "Units / Carton"
                             : "Configured Variant"}
                         </th>
-                        {hasTrackingRows && (
-                          <th className="text-left px-3 py-2.5 font-medium text-muted-foreground">
-                            Batch &amp; Expiry
-                          </th>
-                        )}
                         <th className="text-center px-3 py-2.5 font-medium text-muted-foreground">
                           {entryType === "direct" || entryType === "pack"
                             ? `Qty (${selectedOperationalUnitLabels.plural})`
@@ -1208,11 +1133,6 @@ export default function AddStockPage() {
                               <td className="px-3 py-2.5 text-muted-foreground">
                                 —
                               </td>
-                              {hasTrackingRows && (
-                                <td className="px-3 py-2.5 text-muted-foreground">
-                                  —
-                                </td>
-                              )}
                               <td className="px-3 py-2.5 text-center">
                                 <Input
                                   disabled
@@ -1337,58 +1257,6 @@ export default function AddStockPage() {
                                 </Select>
                               )}
                             </td>
-                            {hasTrackingRows && (
-                              <td className="min-w-[220px] px-3 py-2.5 align-top">
-                                {row.product.trackingType === "batch" && (
-                                  <div className="mb-2">
-                                    <span className="mb-1 block text-xs text-muted-foreground">
-                                      Batch / Lot *
-                                    </span>
-                                    <Input
-                                      value={row.batchNo ?? ""}
-                                      onChange={(event) =>
-                                        updateRow(row.id, {
-                                          batchNo: event.target.value,
-                                        })
-                                      }
-                                      placeholder="Required"
-                                      maxLength={100}
-                                      required
-                                      aria-label={`Batch or lot number for ${row.product.name}`}
-                                      className="h-8 font-mono text-xs"
-                                    />
-                                  </div>
-                                )}
-                                {row.product.expiryEnabled ? (
-                                  <div className="grid gap-2">
-                                    <label className="space-y-1">
-                                      <span className="block text-xs text-muted-foreground">
-                                        Expires *
-                                      </span>
-                                      <Input
-                                        type="date"
-                                        value={row.expiryDate}
-                                        min={minimumExpiryDate(
-                                          row.manufactureDate,
-                                        )}
-                                        onChange={(event) =>
-                                          updateRow(row.id, {
-                                            expiryDate: event.target.value,
-                                          })
-                                        }
-                                        required
-                                        aria-label={`Expiry date for ${row.product.name}`}
-                                        className="h-8 px-2 text-xs"
-                                      />
-                                    </label>
-                                  </div>
-                                ) : row.product.trackingType !== "batch" ? (
-                                  <span className="text-xs text-muted-foreground">
-                                    Not tracked
-                                  </span>
-                                ) : null}
-                              </td>
-                            )}
                             <td className="px-3 py-2.5 text-center">
                               <Input
                                 type="text"
@@ -1523,127 +1391,8 @@ export default function AddStockPage() {
             </Card>
           </div>
 
-          {/* Sidebar -- Supplier Info + Summary */}
+          {/* Sidebar -- Summary */}
           <div className="space-y-4">
-            {/* ------ Payment & Supplier Info ------ */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Payment & Supplier</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <Field>
-                  <FieldLabel className="text-xs">Supplier / Payee</FieldLabel>
-                  <SupplierSearchSelect
-                    suppliers={suppliers}
-                    value={supplierId ? String(supplierId) : ""}
-                    onChange={(value) => setSupplierId(Number(value))}
-                    onCreate={createSupplier}
-                  />
-                </Field>
-
-                <div className="grid gap-2">
-                  <Field>
-                    <FieldLabel className="text-xs">Date</FieldLabel>
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className={cn(
-                            "w-full h-8 justify-start text-left font-normal text-sm",
-                            !paymentDate && "text-muted-foreground",
-                          )}
-                        >
-                          {paymentDate ? (
-                            format(paymentDate, "MMM d, yyyy")
-                          ) : (
-                            <span>Pick date</span>
-                          )}
-                          <CalendarIcon className="ml-auto h-3.5 w-3.5 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0" align="start">
-                        <Calendar
-                          mode="single"
-                          selected={paymentDate}
-                          onSelect={(date) =>
-                            setPaymentDate(date ?? new Date())
-                          }
-                          initialFocus
-                        />
-                      </PopoverContent>
-                    </Popover>
-                  </Field>
-                </div>
-
-                <Field>
-                  <FieldLabel className="text-xs">
-                    Reference / Invoice No
-                  </FieldLabel>
-                  <Input
-                    className="h-8 text-sm"
-                    value={reference}
-                    onChange={(e) => setReference(e.target.value)}
-                    placeholder="e.g. INV-001"
-                  />
-                </Field>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <Field>
-                    <FieldLabel className="text-xs">Location</FieldLabel>
-                    {storageAreas.length > 0 ? (
-                      <Select
-                        value={storageAreaId ? String(storageAreaId) : ""}
-                        onValueChange={(v) => {
-                          if (v === "__create__") {
-                            setShowCreateAreaDialog(true);
-                            return;
-                          }
-                          setStorageAreaId(Number(v));
-                        }}
-                      >
-                        <SelectTrigger className="h-8 text-sm">
-                          <SelectValue placeholder="Location..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {storageAreas.map((a: any) => (
-                            <SelectItem key={a.id} value={String(a.id)}>
-                              {a.name}
-                            </SelectItem>
-                          ))}
-                          <SelectItem
-                            value="__create__"
-                            className="text-primary font-medium"
-                          >
-                            + Create New
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full h-8 justify-start text-muted-foreground font-normal text-sm"
-                        onClick={() => setShowCreateAreaDialog(true)}
-                      >
-                        + Create
-                      </Button>
-                    )}
-                  </Field>
-
-                  <Field>
-                    <FieldLabel className="text-xs">Shelf / Rack</FieldLabel>
-                    <Input
-                      className="h-8 text-sm"
-                      value={shelfRack}
-                      onChange={(e) => setShelfRack(e.target.value)}
-                      placeholder="e.g. A-01"
-                    />
-                  </Field>
-                </div>
-              </CardContent>
-            </Card>
-
             {/* ------ Entry Summary ------ */}
             <Card className="sticky top-20">
               <CardHeader>
@@ -1718,7 +1467,10 @@ export default function AddStockPage() {
                   className="w-full"
                   onClick={handleSubmit}
                   disabled={
-                    isSubmitting || tableRows.length === 0 || !allRowsComplete
+                    isSubmitting ||
+                    tableRows.length === 0 ||
+                    !allRowsComplete ||
+                    !headerComplete
                   }
                 >
                   {isSubmitting && (
@@ -1872,68 +1624,6 @@ export default function AddStockPage() {
               )}
             </div>
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* ------ Create Storage Area Dialog ------ */}
-      <Dialog
-        open={showCreateAreaDialog}
-        onOpenChange={setShowCreateAreaDialog}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create Storage Area</DialogTitle>
-            <DialogDescription>
-              Add a new storage area for your warehouse (e.g. Main Warehouse,
-              Cold Storage, Dry Store).
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <Field>
-              <FieldLabel>Name *</FieldLabel>
-              <Input
-                value={newAreaName}
-                onChange={(e) => setNewAreaName(e.target.value)}
-                placeholder="e.g. Main Warehouse"
-                autoFocus
-              />
-            </Field>
-            <Field>
-              <FieldLabel>Description (Optional)</FieldLabel>
-              <Input
-                value={newAreaDescription}
-                onChange={(e) => setNewAreaDescription(e.target.value)}
-                placeholder="e.g. Ground floor, 500 sqft dry storage"
-              />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowCreateAreaDialog(false)}
-              disabled={createAreaMutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                if (!newAreaName.trim()) {
-                  toast.error("Please enter a name");
-                  return;
-                }
-                createAreaMutation.mutate({
-                  name: newAreaName.trim(),
-                  description: newAreaDescription.trim() || undefined,
-                });
-              }}
-              disabled={createAreaMutation.isPending || !newAreaName.trim()}
-            >
-              {createAreaMutation.isPending && (
-                <Loader className="mr-2 h-4 w-4 animate-spin" />
-              )}
-              Create
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

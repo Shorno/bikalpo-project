@@ -11323,6 +11323,29 @@ const cartonQueries = {
   /**
    * Preview the next carton ID that will be assigned.
    */
+  /**
+   * Bill number Add Stock uses when the wholesaler leaves it blank (client,
+   * 2026-11-28): BILL-YYMMDD-NNN, counting this warehouse's auto bills of
+   * the day. Every row of one entry shares it, so the page asks once.
+   */
+  getNextBillNo: warehouseProcedure.handler(async ({ context }) => {
+    const prefix = `BILL-${localDateStamp(new Date()).slice(2)}-`;
+    const [row] = await db
+      .select({
+        count: sql<number>`count(distinct ${stockEntry.reference})::int`,
+      })
+      .from(stockEntry)
+      .where(
+        and(
+          eq(stockEntry.warehouseId, context.session.user.id),
+          sql`${stockEntry.reference} like ${`${prefix}%`}`,
+        ),
+      );
+    return {
+      nextBillNo: `${prefix}${String((row?.count ?? 0) + 1).padStart(3, "0")}`,
+    };
+  }),
+
   getNextCartonIdPreview: warehouseProcedure.handler(async () => {
     const year = new Date().getFullYear();
     const [lastCarton] = await db
