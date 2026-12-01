@@ -18,7 +18,6 @@ import {
   daysLeftText,
   type ExpiryBatch,
   type ExpiryProduct,
-  expiryProductId,
   formatExpiryDate,
 } from "./expiry-stock-model";
 import {
@@ -68,8 +67,9 @@ function variantRows(batch: ExpiryBatch) {
 }
 
 /**
- * The expanded Expired Products row, in the client's layout (2026-12-01):
- * product name (Product ID); per batch, Product Information (name, qty,
+ * The expanded Expired Products row, in the client's layout (2026-12-01).
+ * No heading: the list row above already shows the Product ID and name.
+ * Per batch, Product Information (name, qty,
  * batch / lot, expiry alert) beside Supplier (Order ID, name, receiving
  * date), then Variant Stock as Brand | Variant | Stock | Expiry Date.
  */
@@ -88,13 +88,6 @@ export function ExpiryRowDetail({
 
   return (
     <div className="sticky left-0 w-full max-w-3xl @3xl/catalog:mx-auto min-w-0 space-y-4 px-5 py-4 max-md:px-3 max-md:py-3">
-      <h3 className="text-[15px] font-semibold">
-        {product.name}{" "}
-        <span className="font-medium tabular-nums text-muted-foreground">
-          ({expiryProductId(product)})
-        </span>
-      </h3>
-
       {product.batches.map((batch, index) => (
         <section
           key={batch.key}
