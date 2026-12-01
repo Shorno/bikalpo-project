@@ -8,11 +8,15 @@ export function CatalogProductGrid({
   children: ReactNode;
   withSidebar?: boolean;
 }) {
+  // Beside a sidebar the space left depends on the page, not the screen,
+  // so columns are as many as fit a card of at least 210px. Fixed counts
+  // stretched the card on a full screen (client 2026-11-28): the image
+  // stays 185px tall, so a wider card crops the product.
   return (
     <div
       className={
         withSidebar
-          ? "grid grid-cols-2 gap-[9px] min-[801px]:grid-cols-3 min-[801px]:gap-3.5 xl:grid-cols-4 2xl:grid-cols-5"
+          ? "grid grid-cols-2 gap-[9px] min-[801px]:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] min-[801px]:gap-3.5"
           : "grid grid-cols-2 gap-[9px] min-[801px]:grid-cols-5 min-[801px]:gap-3.5"
       }
     >
