@@ -36,8 +36,13 @@ export type ExpiryBatch = {
   invoiceNo: string | null;
   receivedAt: string;
   variants: string[];
-  /** Each variant's stock left in this batch, for Create Damage. */
-  parts: { variantId: number; leftQty: number }[];
+  /** Each variant's stock left in this batch (Variant Stock, Create Damage). */
+  parts: {
+    variantId: number;
+    label: string;
+    brandName: string | null;
+    leftQty: number;
+  }[];
   /** Warehouse stock entries in this batch, for its Create Damage. */
   stockEntryIds: number[];
   unit: string;
@@ -74,6 +79,7 @@ const round = (value: number) => Math.round(value * 100) / 100;
 type VariantInfo = {
   productId: number;
   label: string;
+  brandName: string | null;
   unit: string;
 };
 
@@ -262,8 +268,10 @@ export async function loadExpiryStock(
       variant: {
         with: {
           sourceVariantOption: true,
+          brand: { columns: { name: true } },
           product: {
             with: {
+              brand: { columns: { name: true } },
               coreProduct: { columns: { catalogCode: true } },
               category: { columns: { id: true, name: true } },
               subCategory: { columns: { id: true, name: true } },
@@ -290,6 +298,7 @@ export async function loadExpiryStock(
     variants.set(row.variantId, {
       productId: item.id,
       label: semantics.displayLabel,
+      brandName: row.variant.brand?.name ?? item.brand?.name ?? null,
       unit: unitName(
         semantics.entryType === "loose"
           ? (semantics.measurementUnit ?? semantics.operationalUnit)
@@ -338,7 +347,13 @@ export async function loadExpiryStock(
     if (!batch.variants.includes(info.label)) batch.variants.push(info.label);
     const part = batch.parts.find((entry) => entry.variantId === row.variantId);
     if (part) part.leftQty = round(part.leftQty + leftQty);
-    else batch.parts.push({ variantId: row.variantId, leftQty: round(leftQty) });
+    else
+      batch.parts.push({
+        variantId: row.variantId,
+        label: info.label,
+        brandName: info.brandName,
+        leftQty: round(leftQty),
+      });
     batch.receivedQty = round(batch.receivedQty + Number(row.quantity));
     batch.leftQty = round(batch.leftQty + leftQty);
     batch.soldQty = round(batch.receivedQty - batch.leftQty);

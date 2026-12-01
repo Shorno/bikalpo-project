@@ -14,7 +14,13 @@ export type ExpiryBatch = {
   invoiceNo: string | null;
   receivedAt: string;
   variants: string[];
-  parts: { variantId: number; leftQty: number }[];
+  /** Each variant's stock left in this batch, with its brand. */
+  parts: {
+    variantId: number;
+    label: string;
+    brandName: string | null;
+    leftQty: number;
+  }[];
   /** Warehouse stock entries in this batch (empty for a shop). */
   stockEntryIds: number[];
   unit: string;

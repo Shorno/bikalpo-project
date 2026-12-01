@@ -365,7 +365,7 @@ function ExpiryTable({
                     <TableRow id={detailId} className="hover:bg-transparent">
                       <TableCell
                         colSpan={5}
-                        className="whitespace-normal border-l-2 border-primary/60 bg-muted/30 p-0"
+                        className="whitespace-normal bg-muted/30 p-0"
                       >
                         <ExpiryRowDetail
                           product={product}
