@@ -174,6 +174,20 @@ import {
   getSellerCatalogProductView,
 } from "./helpers/catalog-product-detail";
 import { getOwnerProductDetail } from "./helpers/owner-product-detail";
+import {
+  listPurchaseOrders,
+  purchaseOrderEstimateNumber,
+  purchaseOrderInvoices,
+  purchaseOrderSourceLabel,
+  purchaseOverview,
+} from "./helpers/purchase-order-board";
+import {
+  isPurchaseOrderEdited,
+  PURCHASE_ORDER_STAGES,
+  purchaseOrderAwaitsEditApproval,
+  purchaseOrderStage,
+  purchaseOrderTracking,
+} from "./helpers/purchase-order-stage";
 import { getOwnerProductKpis } from "./helpers/owner-product-kpis";
 import { convertB2bOrderToRetailInventory } from "./helpers/b2b-conversion";
 import {
@@ -3225,6 +3239,42 @@ const orderQueries = {
       };
     }),
 
+  /** Purchase Orders list, one row per order in the five client statuses. */
+  getPurchaseOrderList: permission("shop_purchase_orders", "view")
+    .route({
+      method: "POST",
+      path: "/shop-owner/purchase-order-list",
+      tags: ["Shop Owner"],
+      summary: "Purchase orders by order, with the client's five statuses",
+    })
+    .input(
+      z.object({
+        search: z.string().optional(),
+        stage: z.enum(PURCHASE_ORDER_STAGES).optional(),
+        supplier: z.string().optional(),
+        dateFrom: z.string().optional(),
+        dateTo: z.string().optional(),
+        page: z.number().int().min(1).default(1),
+        limit: z.number().int().min(1).max(100).default(20),
+      }),
+    )
+    .handler(({ context, input }) =>
+      listPurchaseOrders(shopTenantId(context.session.user), input),
+    ),
+
+  /** Purchase Performance Overview and the Last Order Status. */
+  getPurchaseOverview: permission("shop_purchase_orders", "view")
+    .route({
+      method: "POST",
+      path: "/shop-owner/purchase-overview",
+      tags: ["Shop Owner"],
+      summary: "Purchase KPIs and trend for this month or year",
+    })
+    .input(z.object({ period: z.enum(["month", "year"]).default("month") }))
+    .handler(({ context, input }) =>
+      purchaseOverview(shopTenantId(context.session.user), input.period),
+    ),
+
   /**
    * Get purchases recognized when stock was received.
    * This keeps the purchase report aligned with inventory and payable posting.
@@ -3670,6 +3720,11 @@ const orderQueries = {
         columns: {
           id: true,
           invoiceNumber: true,
+          invoiceType: true,
+          grandTotal: true,
+          paidAmount: true,
+          dueAmount: true,
+          returnAmount: true,
           createdAt: true,
           approvedAt: true,
           deliveredAt: true,
@@ -3680,6 +3735,7 @@ const orderQueries = {
           completionOtpVerifiedAt: true,
           deliverymanId: true,
         },
+        with: { items: { columns: { id: true } } },
         orderBy: [asc(invoice.createdAt)],
       });
 
@@ -3784,7 +3840,55 @@ const orderQueries = {
           item.modifiedQty !== null || item.modifiedUnitPrice !== null,
       );
 
+      // The client's Purchase Order Details (2026-12).
+      const poInvoices = purchaseOrderInvoices(result.warehouseId, invoices);
+      const orderTotal = Number(result.total) || 0;
+      const invoicePaid = poInvoices.reduce(
+        (sum, inv) => sum + Number(inv.paidAmount || 0),
+        0,
+      );
+      const paid =
+        poInvoices.length > 0 ? invoicePaid : Number(result.paidAmount) || 0;
+      const returned =
+        poInvoices.length > 0
+          ? poInvoices.reduce(
+              (sum, inv) => sum + Number(inv.returnAmount || 0),
+              0,
+            )
+          : Number(result.returnAmount) || 0;
+      const purchase = {
+        stage: purchaseOrderStage(result.status, invoices),
+        edited: isPurchaseOrderEdited(result),
+        awaitingEditApproval: purchaseOrderAwaitsEditApproval(result),
+        orderRef: await purchaseOrderEstimateNumber(result.id),
+        source: purchaseOrderSourceLabel(result.orderSource),
+        tracking: purchaseOrderTracking(result, invoices),
+        payment: {
+          total: orderTotal,
+          paid,
+          due: Math.max(0, orderTotal - paid - returned),
+          returned,
+        },
+        invoices: poInvoices.map((inv) => ({
+          id: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          location:
+            [result.shippingArea, result.shippingCity]
+              .filter(Boolean)
+              .join(", ") || "—",
+          items: inv.items.length,
+          amount: Number(inv.grandTotal) || 0,
+          stage:
+            inv.deliveryStatus === "delivered"
+              ? ("delivered" as const)
+              : inv.deliveryStatus === "out_for_delivery"
+                ? ("delivering" as const)
+                : ("invoiced" as const),
+        })),
+      };
+
       return {
+        purchase,
         order: {
           ...result,
           displayStatus,

@@ -14,6 +14,8 @@ export type OrderFlowStep = {
 type OrderFlowStepperProps = {
   steps: OrderFlowStep[];
   variant?: "card" | "inline";
+  /** Show the time beside the date (purchase order tracking). */
+  showTime?: boolean;
 };
 
 function formatShortDate(value?: string | Date | null) {
@@ -23,6 +25,16 @@ function formatShortDate(value?: string | Date | null) {
     day: "numeric",
     month: "short",
   });
+}
+
+function formatStepDate(value: string | Date, showTime?: boolean) {
+  if (!showTime) return formatShortDate(value);
+  const date = new Date(value);
+  const time = date.toLocaleTimeString("en-BD", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${formatShortDate(date)}, ${time}`;
 }
 
 function getCurrentIndex(steps: OrderFlowStep[]) {
@@ -102,7 +114,13 @@ function StepNode({
   );
 }
 
-function InlineStepper({ steps }: { steps: OrderFlowStep[] }) {
+function InlineStepper({
+  steps,
+  showTime,
+}: {
+  steps: OrderFlowStep[];
+  showTime?: boolean;
+}) {
   const currentIndex = getCurrentIndex(steps);
 
   return (
@@ -116,7 +134,7 @@ function InlineStepper({ steps }: { steps: OrderFlowStep[] }) {
             <li key={step.key} className="flex min-w-0 flex-1 items-start">
               <div className="flex min-w-0 flex-col items-center">
                 <time className="mb-1.5 h-3.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                  {step.date ? formatShortDate(step.date) : ""}
+                  {step.date ? formatStepDate(step.date, showTime) : ""}
                 </time>
                 <StepNode
                   completed={step.completed}
@@ -206,10 +224,12 @@ function InlineStepper({ steps }: { steps: OrderFlowStep[] }) {
                 </p>
                 <time className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
                   {step.date
-                    ? formatShortDate(step.date)
-                    : current
-                      ? "In progress"
-                      : "Not started"}
+                    ? formatStepDate(step.date, showTime)
+                    : step.completed
+                      ? "Completed"
+                      : current
+                        ? "In progress"
+                        : "Not started"}
                 </time>
               </div>
             </li>
@@ -223,11 +243,12 @@ function InlineStepper({ steps }: { steps: OrderFlowStep[] }) {
 export function OrderFlowStepper({
   steps,
   variant = "card",
+  showTime,
 }: OrderFlowStepperProps) {
   if (variant === "inline") {
     return (
       <div className="py-1">
-        <InlineStepper steps={steps} />
+        <InlineStepper steps={steps} showTime={showTime} />
       </div>
     );
   }
@@ -240,7 +261,7 @@ export function OrderFlowStepper({
         </h2>
       </header>
       <div className="p-5">
-        <InlineStepper steps={steps} />
+        <InlineStepper steps={steps} showTime={showTime} />
       </div>
     </section>
   );

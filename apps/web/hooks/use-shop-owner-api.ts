@@ -369,6 +369,49 @@ export function usePurchaseOrders(params?: {
   );
 }
 
+export type PurchaseOrderStage =
+  | "submitted"
+  | "accepted"
+  | "invoiced"
+  | "delivering"
+  | "delivered";
+
+/** Purchase Orders list: one row per order, in the client's five statuses. */
+export function usePurchaseOrderList(input: {
+  search?: string;
+  stage?: PurchaseOrderStage;
+  supplier?: string;
+  dateFrom?: string;
+  page?: number;
+  limit?: number;
+}) {
+  return useQuery(
+    orpc.shopOwner.getPurchaseOrderList.queryOptions({
+      input: {
+        search: input.search || undefined,
+        stage: input.stage,
+        supplier: input.supplier,
+        dateFrom: input.dateFrom,
+        page: input.page ?? 1,
+        limit: input.limit ?? 20,
+      },
+      placeholderData: (previous) => previous,
+      staleTime: 1000 * 30,
+    }),
+  );
+}
+
+/** Purchase Performance Overview and the Last Order Status. */
+export function usePurchaseOverview(period: "month" | "year") {
+  return useQuery(
+    orpc.shopOwner.getPurchaseOverview.queryOptions({
+      input: { period },
+      placeholderData: (previous) => previous,
+      staleTime: 1000 * 60,
+    }),
+  );
+}
+
 /** Purchases recognized when wholesale stock was received. */
 export function usePurchaseReport(params: {
   dateFrom: string;
@@ -434,6 +477,12 @@ export function useMarkPurchaseReceived() {
       toast.success(data.message || "Order received successfully");
       qc.invalidateQueries({ queryKey: ["shopOwner", "getPurchaseOrders"] });
       qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOrderList.key(),
+      });
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOverview.key(),
+      });
+      qc.invalidateQueries({
         queryKey: orpc.shopOwner.getPurchaseReport.key(),
       });
       qc.invalidateQueries({
@@ -471,6 +520,12 @@ export function useCancelPurchaseOrder() {
     onSuccess: (data) => {
       toast.success(data.message || "Order cancelled");
       qc.invalidateQueries({ queryKey: ["shopOwner", "getPurchaseOrders"] });
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOrderList.key(),
+      });
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOverview.key(),
+      });
       qc.invalidateQueries({
         queryKey: ["shopOwner", "getPurchaseOrderDetail"],
       });
@@ -517,6 +572,12 @@ export function useAcceptPurchaseModification() {
       qc.invalidateQueries({ queryKey: ["shopOwner", "getPurchaseTracking"] });
       qc.invalidateQueries({ queryKey: ["shopOwner", "getPurchaseOrders"] });
       qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOrderList.key(),
+      });
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOverview.key(),
+      });
+      qc.invalidateQueries({
         queryKey: ["shopOwner", "getPurchaseOrderDetail"],
       });
     },
@@ -536,6 +597,12 @@ export function useRejectPurchaseModification() {
       toast.success(data.message || "Order cancelled");
       qc.invalidateQueries({ queryKey: ["shopOwner", "getPurchaseTracking"] });
       qc.invalidateQueries({ queryKey: ["shopOwner", "getPurchaseOrders"] });
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOrderList.key(),
+      });
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOverview.key(),
+      });
       qc.invalidateQueries({
         queryKey: ["shopOwner", "getPurchaseOrderDetail"],
       });
