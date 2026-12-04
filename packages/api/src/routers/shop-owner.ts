@@ -3017,15 +3017,22 @@ const orderQueries = {
         conditions.push(lte(order.createdAt, toDate));
       }
 
-      // Search by order number or product name
+      // Search by order number, invoice (PO) number or product name
       if (search) {
         const s = `%${search}%`;
-        // Get order IDs that match product name search
-        const matchingOrderIds = await db
-          .select({ orderId: orderItem.orderId })
-          .from(orderItem)
-          .where(ilike(orderItem.productName, s));
-        const orderIds = matchingOrderIds.map((r) => r.orderId);
+        const [productMatches, invoiceMatches] = await Promise.all([
+          db
+            .select({ orderId: orderItem.orderId })
+            .from(orderItem)
+            .where(ilike(orderItem.productName, s)),
+          db
+            .select({ orderId: invoice.orderId })
+            .from(invoice)
+            .where(ilike(invoice.invoiceNumber, s)),
+        ]);
+        const orderIds = [...productMatches, ...invoiceMatches].map(
+          (r) => r.orderId,
+        );
 
         if (orderIds.length > 0) {
           conditions.push(
@@ -3136,9 +3143,57 @@ const orderQueries = {
         }
       }
 
+      // A PO number is the wholesaler's invoice number (client, 2026-12), so
+      // each order lists its invoices. A wholesaler's later dispatches of an
+      // order are "split" invoices of their own (order-dispatch). On Admin
+      // orders a split only breaks the main invoice into deliveries
+      // (createPartialInvoice), so there only the main invoice is a PO.
+      const pageOrderIds = orders.map((o) => o.id);
+      const wholesalerOrderIds = new Set(
+        orders.filter((o) => o.warehouseId).map((o) => o.id),
+      );
+      const allOrderInvoices =
+        pageOrderIds.length > 0
+          ? await db.query.invoice.findMany({
+              where: inArray(invoice.orderId, pageOrderIds),
+              columns: {
+                id: true,
+                orderId: true,
+                invoiceType: true,
+                invoiceNumber: true,
+                grandTotal: true,
+                deliveryStatus: true,
+                createdAt: true,
+              },
+              with: {
+                items: {
+                  columns: {
+                    id: true,
+                    orderItemId: true,
+                    productName: true,
+                    productImage: true,
+                    quantity: true,
+                  },
+                },
+              },
+              orderBy: [asc(invoice.createdAt), asc(invoice.id)],
+            })
+          : [];
+      const orderInvoices = allOrderInvoices.filter(
+        (inv) =>
+          inv.invoiceType === "main" || wholesalerOrderIds.has(inv.orderId),
+      );
+      const invoicesByOrder = new Map<number, typeof orderInvoices>();
+      for (const inv of orderInvoices) {
+        const list = invoicesByOrder.get(inv.orderId) ?? [];
+        list.push(inv);
+        invoicesByOrder.set(inv.orderId, list);
+      }
+
       const enrichedOrders = orders.map((o: any) => ({
         ...o,
         items: enrichPurchaseOrderItemsFulfillment(o.items),
+        invoices: invoicesByOrder.get(o.id) ?? [],
         warehouseName: o.warehouseId
           ? warehouseMap[o.warehouseId] || "Unknown"
           : "Admin",

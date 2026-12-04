@@ -11,6 +11,7 @@ import {
   KeyRound,
   Package,
   PackageCheck,
+  Receipt,
   RotateCcw,
   Search,
   ShoppingBag,
@@ -22,6 +23,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { getRetailerOrderFulfillmentSummary } from "@/components/features/orders/retailer-order-fulfillment";
+import { purchaseOrderRows } from "@/components/features/orders/purchase-order-rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -71,6 +73,13 @@ const statusConfig: Record<
     className:
       "text-blue-700 bg-blue-50 border-blue-200 dark:text-blue-300 dark:bg-blue-950/30 dark:border-blue-800",
     dotColor: "bg-blue-500",
+  },
+  invoiced: {
+    label: "Invoiced",
+    icon: <Receipt className="w-3 h-3" />,
+    className:
+      "text-violet-700 bg-violet-50 border-violet-200 dark:text-violet-300 dark:bg-violet-950/30 dark:border-violet-800",
+    dotColor: "bg-violet-500",
   },
   processing: {
     label: "In Delivery",
@@ -532,25 +541,26 @@ export default function PurchaseOrdersPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {orders.map((o: any) => {
-                  const config = statusConfig[o.status] || statusConfig.pending;
+                {purchaseOrderRows(orders as any[]).map((row) => {
+                  const o = row.order;
+                  const items = row.items;
+                  const config =
+                    statusConfig[row.status] || statusConfig.pending;
                   const hasModifications = o.items?.some(
                     (item: any) => item.modifiedQty !== null,
                   );
-                  const fulfillment = getRetailerOrderFulfillmentSummary(
-                    o.items,
-                  );
+                  const fulfillment = getRetailerOrderFulfillmentSummary(items);
 
                   return (
                     <TableRow
-                      key={o.id}
+                      key={row.key}
                       className="group hover:bg-muted/30 transition-colors"
                     >
                       {/* PO ID */}
                       <TableCell className="py-2">
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono text-xs font-semibold text-foreground">
-                            {o.orderNumber}
+                            {row.poId}
                           </span>
                           {hasModifications && (
                             <Badge
@@ -561,6 +571,11 @@ export default function PurchaseOrdersPage() {
                             </Badge>
                           )}
                         </div>
+                        {row.orderRef && (
+                          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                            Order Ref: {row.orderRef}
+                          </p>
+                        )}
                       </TableCell>
 
                       {/* Wholesaler */}
@@ -574,7 +589,7 @@ export default function PurchaseOrdersPage() {
                       <TableCell className="py-2">
                         <div className="flex items-center gap-1.5">
                           <div className="flex -space-x-1.5 shrink-0">
-                            {o.items?.slice(0, 2).map((item: any, i: number) =>
+                            {items.slice(0, 2).map((item: any, i: number) =>
                               item.productImage ? (
                                 <Image
                                   key={i}
@@ -596,11 +611,11 @@ export default function PurchaseOrdersPage() {
                           </div>
                           <div className="min-w-0">
                             <p className="text-xs truncate max-w-[120px]">
-                              {o.items?.[0]?.productName || "—"}
+                              {items[0]?.productName || "—"}
                             </p>
-                            {(o.items?.length || 0) > 1 && (
+                            {items.length > 1 && (
                               <p className="text-[10px] text-muted-foreground">
-                                +{o.items.length - 1} more
+                                +{items.length - 1} more
                               </p>
                             )}
                             {fulfillment.badges.length > 0 && (
@@ -645,7 +660,7 @@ export default function PurchaseOrdersPage() {
                       {/* Amount */}
                       <TableCell className="text-right py-2">
                         <span className="text-xs font-semibold tabular-nums">
-                          ৳ {Number(o.total).toLocaleString("en-BD")}
+                          ৳ {Number(row.amount).toLocaleString("en-BD")}
                         </span>
                       </TableCell>
 
