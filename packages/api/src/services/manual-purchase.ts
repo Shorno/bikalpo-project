@@ -10,6 +10,7 @@ import {
 } from "@bikalpo-project/db/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { localDateStamp, localDateString } from "../utils/date";
+import { billIdPrefix, formatBillId, maxBillSerial } from "./bill-id";
 import {
   type ManualPurchaseLine,
   verifyManualPurchaseInput,
@@ -60,13 +61,13 @@ function manualPurchaseNumber(scope: ManualPurchaseScope, input: ManualPurchaseI
 }
 
 /**
- * Bill number used when the seller leaves it blank (client, 2026-11-28):
- * BILL-YYMMDD-NNN, counting this seller's auto bills of the day.
+ * Bill number used when the seller leaves it blank: the client's
+ * BL-YYMMDD-Serial (2026-12-04), after this seller's highest of the day.
  */
 async function nextAutoBillNo(tx: any, scope: ManualPurchaseScope) {
-  const prefix = `BILL-${localDateStamp(new Date()).slice(2)}-`;
+  const prefix = billIdPrefix();
   const [row] = await tx
-    .select({ count: sql<number>`count(*)::int` })
+    .select({ serial: maxBillSerial(purchase.supplierInvoiceNo, prefix) })
     .from(purchase)
     .where(
       and(
@@ -75,7 +76,7 @@ async function nextAutoBillNo(tx: any, scope: ManualPurchaseScope) {
         sql`${purchase.supplierInvoiceNo} like ${`${prefix}%`}`,
       ),
     );
-  return `${prefix}${String((row?.count ?? 0) + 1).padStart(3, "0")}`;
+  return formatBillId(prefix, Number(row?.serial ?? 0) + 1);
 }
 
 export async function persistManualPurchaseDraft(

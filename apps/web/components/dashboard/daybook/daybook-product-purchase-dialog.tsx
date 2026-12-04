@@ -551,7 +551,7 @@ export function DaybookProductPurchaseDialog({
                 className="h-10"
                 id="product-purchase-bill-no"
                 onChange={(event) => setBillNo(event.target.value)}
-                placeholder="BILL-2026-001"
+                placeholder="BL-261202-00125"
                 value={billNo}
               />
             </div>
