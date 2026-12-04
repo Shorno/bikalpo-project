@@ -11,6 +11,7 @@ import {
     persistedInvoiceFulfillmentMode,
     type FulfillmentOwner,
 } from "./fulfillment-owner";
+import { nextOrderInvoiceNumber } from "../../services/invoice-id";
 import { getRetailerOrderTransition } from "./retailer-consumer-flow";
 
 function money(value: number) {
@@ -143,7 +144,10 @@ export async function createRetailerDispatchInvoiceForOrder(input: {
         const [createdInvoice] = await tx
             .insert(invoice)
             .values({
-                invoiceNumber: `INV-${existingOrder.orderNumber}`,
+                // INV-<order's YYMMDD>-1-<order serial>; older orders keep INV-<order number>.
+                invoiceNumber:
+                    (await nextOrderInvoiceNumber(existingOrder.orderNumber, tx)) ??
+                    `INV-${existingOrder.orderNumber}`,
                 orderId: existingOrder.id,
                 customerId: existingOrder.userId,
                 invoiceType: "main",

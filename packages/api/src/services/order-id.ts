@@ -20,14 +20,20 @@ export function formatOrderId(day: string, serial: number) {
   return `${day}-${String(serial).padStart(ORDER_SERIAL_WIDTH, "0")}`;
 }
 
+type SerialExecutor = Pick<typeof db, "insert">;
+
 /**
  * The next serial for `key`, starting at 1. One upsert, so concurrent
- * callers each get their own. It runs on its own rather than inside the
- * caller's transaction: a lock held for a whole checkout would make every
- * other order wait, and a checkout that fails only leaves a gap.
+ * callers each get their own. Order serials run on their own (the default
+ * `db`) rather than inside the checkout transaction: a lock held for a
+ * whole checkout would make every other order wait, and a checkout that
+ * fails only leaves a gap. A per-order count can pass its transaction.
  */
-export async function nextDailySerial(key: string) {
-  const [row] = await db
+export async function nextDailySerial(
+  key: string,
+  executor: SerialExecutor = db,
+) {
+  const [row] = await executor
     .insert(documentSequence)
     .values({ key, value: 1 })
     .onConflictDoUpdate({

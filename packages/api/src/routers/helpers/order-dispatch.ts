@@ -8,6 +8,7 @@ import {
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { nextOrderInvoiceNumber } from "../../services/invoice-id";
 import { markOrderItemCartonsDispatched } from "./b2b-inventory-movement";
 import {
 	fulfillmentInvoiceOwnerCondition,
@@ -521,7 +522,10 @@ export async function createDispatchInvoiceForOrder(input: {
 				? existingInvoices.filter((row) => row.invoiceType === "split").length +
 					1
 				: null;
-		const invoiceNumber = await generateInvoiceNumber(tx);
+		// INV-<order's YYMMDD>-<n>-<order serial>; older orders keep INV-YYYY-NNNN.
+		const invoiceNumber =
+			(await nextOrderInvoiceNumber(existingOrder.orderNumber, tx)) ??
+			(await generateInvoiceNumber(tx));
 
 		const [createdInvoice] = await tx
 			.insert(invoice)

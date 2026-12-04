@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@bikalpo-project/db";
 import { invoice, invoiceItem, order } from "@bikalpo-project/db/schema";
+import { nextOrderInvoiceNumber } from "../../services/invoice-id";
 
 type NewInvoice = typeof invoice.$inferInsert;
 type NewInvoiceItem = typeof invoiceItem.$inferInsert;
@@ -41,7 +42,10 @@ export async function generateInvoiceFromOrder(orderId: number) {
 
     if (!orderData) throw new Error("Order not found");
 
-    const invoiceNumber = await generateInvoiceNumber();
+    // INV-<order's YYMMDD>-<n>-<order serial>; older orders keep INV-YYYY-NNNN.
+    const invoiceNumber =
+        (await nextOrderInvoiceNumber(orderData.orderNumber)) ??
+        (await generateInvoiceNumber());
 
     const result = await db
         .insert(invoice)

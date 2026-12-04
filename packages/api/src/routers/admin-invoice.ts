@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@bikalpo-project/db";
 import { env } from "@bikalpo-project/env/server";
 import { invoice, invoiceItem } from "@bikalpo-project/db/schema";
+import { nextOrderInvoiceNumber } from "../services/invoice-id";
 import { adminProcedure } from "../index";
 
 type NewInvoiceItem = typeof invoiceItem.$inferInsert;
@@ -303,6 +304,7 @@ export const adminInvoiceRouter = {
             const parentInvoice = await db.query.invoice.findFirst({
                 where: eq(invoice.id, input.parentInvoiceId),
                 with: {
+                    order: { columns: { orderNumber: true } },
                     items: true,
                     splitInvoices: {
                         with: {
@@ -423,8 +425,12 @@ export const adminInvoiceRouter = {
                 });
             }
 
-            // Generate split invoice number
-            const splitInvoiceNumber = `${parentInvoice.invoiceNumber}-${nextSequence}`;
+            // A split is the order's next invoice: INV-<order's YYMMDD>-<n>-<order
+            // serial>. Older orders keep <parent invoice>-<n>.
+            const splitInvoiceNumber =
+                (parentInvoice.order
+                    ? await nextOrderInvoiceNumber(parentInvoice.order.orderNumber)
+                    : null) ?? `${parentInvoice.invoiceNumber}-${nextSequence}`;
 
             // Create split invoice
             const [newSplitInvoice] = await db
