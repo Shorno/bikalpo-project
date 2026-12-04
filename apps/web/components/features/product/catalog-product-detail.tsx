@@ -1,5 +1,6 @@
 "use client";
 
+import type { OwnerProductDetail } from "@bikalpo-project/api/routers/helpers/owner-product-detail";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -186,6 +187,7 @@ export function CatalogProductDetail({
   brandPicker,
   brandless = false,
   printLabels,
+  owner,
 }: {
   product: DetailProduct;
   brandId?: number | null;
@@ -205,6 +207,11 @@ export function CatalogProductDetail({
    */
   brandless?: boolean;
   printLabels?: CatalogPrintLabels;
+  /**
+   * A seller's own product, opened from their product list: their Pricing,
+   * Variant Stock and History under the catalog content.
+   */
+  owner?: OwnerProductSectionsData;
 }) {
   const [printOpen, setPrintOpen] = useState(false);
   // Seller panels live on the shop./warehouse. subdomains, where a relative
@@ -779,6 +786,8 @@ export function CatalogProductDetail({
               stats={stats}
               pricing={isLpg ? lpgPriceRows(activeVariants) : null}
             />
+          ) : owner ? (
+            <OwnerSections data={owner} />
           ) : null}
         </TabsContent>
 
@@ -1000,6 +1009,185 @@ function ValueList({ label, values }: { label: string; values: string[] }) {
         <span className="text-muted-foreground">None</span>
       )}
     </p>
+  );
+}
+
+type OwnerProductSectionsData = Pick<
+  OwnerProductDetail,
+  "isCylinderPricing" | "pricing" | "stock" | "history"
+>;
+
+/**
+ * A seller's Pricing (with the latest purchase price), Variant Stock and
+ * Product History, on their own product's page (client, 2026-12).
+ */
+function OwnerSections({ data }: { data: OwnerProductSectionsData }) {
+  const { isCylinderPricing, pricing, stock, history } = data;
+  const sizeHeading = isCylinderPricing ? "Capacity" : "Variant";
+  const created = formatDate(history.createdAt);
+  const stockTotals = stock.reduce(
+    (sum, row) => ({
+      stockQty: sum.stockQty + row.stockQty,
+      stockValue: sum.stockValue + row.stockValue,
+      soldQty: sum.soldQty + row.soldQty,
+    }),
+    { stockQty: 0, stockValue: 0, soldQty: 0 },
+  );
+  const sales = [
+    `${history.orderCount.toLocaleString("en-BD")} ${history.orderCount === 1 ? "Order" : "Orders"}`,
+    history.counterSaleCount > 0
+      ? `${history.counterSaleCount.toLocaleString("en-BD")} counter ${history.counterSaleCount === 1 ? "sale" : "sales"}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <>
+      <Section title="Pricing">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col" className="pl-0">
+                {sizeHeading}
+              </TableHead>
+              {isCylinderPricing ? (
+                <TableHead scope="col" className="whitespace-normal text-right">
+                  Exchange Price
+                </TableHead>
+              ) : null}
+              <TableHead scope="col" className="whitespace-normal text-right">
+                {isCylinderPricing ? "New Cylinder Price" : "Sale Price"}
+              </TableHead>
+              <TableHead
+                scope="col"
+                className="whitespace-normal pr-0 text-right"
+              >
+                Purchase Price
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {pricing.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={isCylinderPricing ? 4 : 3}
+                  className="h-20 text-center text-muted-foreground"
+                >
+                  No sizes priced for this product yet.
+                </TableCell>
+              </TableRow>
+            ) : (
+              pricing.map((row) => (
+                <TableRow key={row.variantId}>
+                  <TableCell className="pl-0 font-medium">{row.variant}</TableCell>
+                  {isCylinderPricing ? (
+                    <TableCell className="text-right tabular-nums">
+                      {formatBDT(row.exchangePrice) ?? "—"}
+                    </TableCell>
+                  ) : null}
+                  <TableCell className="text-right tabular-nums">
+                    {formatBDT(row.salePrice) ?? "Not set"}
+                  </TableCell>
+                  <TableCell className="pr-0 text-right tabular-nums text-muted-foreground">
+                    {formatBDT(row.purchasePrice) ?? "No purchase yet"}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Purchase Price is the cost of your latest purchase of each size.
+        </p>
+      </Section>
+
+      <Section title="Variant Stock">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col" className="pl-0">
+                {sizeHeading}
+              </TableHead>
+              <TableHead scope="col" className="text-right">
+                Stock
+              </TableHead>
+              <TableHead scope="col" className="text-right">
+                Value
+              </TableHead>
+              <TableHead scope="col" className="pr-0 text-right">
+                Total Sold
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {stock.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={4}
+                  className="h-20 text-center text-muted-foreground"
+                >
+                  No stock recorded for this product yet.
+                </TableCell>
+              </TableRow>
+            ) : (
+              <>
+                {stock.map((row) => (
+                  <TableRow key={row.variantId}>
+                    <TableCell className="pl-0 font-medium">{row.variant}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatQty(row.stockQty)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatBDT(row.stockValue) ?? "—"}
+                    </TableCell>
+                    <TableCell className="pr-0 text-right tabular-nums">
+                      {formatQty(row.soldQty)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {stock.length > 1 ? (
+                  <TableRow className="font-semibold hover:bg-transparent">
+                    <TableCell className="pl-0">Total</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatQty(stockTotals.stockQty)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatBDT(stockTotals.stockValue) ?? "—"}
+                    </TableCell>
+                    <TableCell className="pr-0 text-right tabular-nums">
+                      {formatQty(stockTotals.soldQty)}
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+              </>
+            )}
+          </TableBody>
+        </Table>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Value is stock at your selling price.
+        </p>
+      </Section>
+
+      <Section title="Product History">
+        <dl className="max-w-2xl text-sm">
+          <InfoRow
+            label="Added"
+            value={
+              created
+                ? `${created}${history.createdByName ? ` by ${history.createdByName}` : ""}`
+                : "—"
+            }
+          />
+          <InfoRow
+            label="Last Updated"
+            value={formatDate(history.updatedAt) ?? "—"}
+          />
+          <InfoRow label="Total Sold" value={formatQty(history.soldQty)} />
+          <InfoRow label="Sales" value={sales} />
+        </dl>
+      </Section>
+    </>
   );
 }
 

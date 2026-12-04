@@ -313,6 +313,26 @@ export function createOwnerPriceService(database: typeof db) {
     return costs;
   }
 
+  /** One product's prices for its owner, with each size's latest purchase cost. */
+  async function listOwnerProductPrices(
+    ownerType: PriceOwnerType,
+    ownerId: string,
+    productId: number,
+  ) {
+    const rows = await baseQuery()
+      .where(and(...ownerConditions(ownerType, ownerId), eq(product.id, productId)))
+      .orderBy(asc(productVariant.sortOrder), asc(inventory.id));
+    const purchaseCosts = await latestPurchaseCosts(
+      ownerType,
+      ownerId,
+      [...new Set(rows.map((row) => row.variantId))],
+    );
+    return rows.map((row) => ({
+      ...toPriceRow(row, ownerType, ownerId),
+      purchasePrice: purchaseCosts.get(row.variantId)?.cost ?? null,
+    }));
+  }
+
   /** Page by product so every variant of a product stays together. */
   async function listOwnerPrices(
     ownerType: PriceOwnerType,
@@ -580,6 +600,7 @@ export function createOwnerPriceService(database: typeof db) {
 
   return {
     listOwnerPrices,
+    listOwnerProductPrices,
     listOwnerPriceFilters,
     planOwnerProductPriceUpdate,
   };

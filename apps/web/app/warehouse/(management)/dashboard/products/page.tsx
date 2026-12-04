@@ -24,7 +24,7 @@ export default function WarehouseProductsPage() {
           orpc.warehouse as any
         ).getProductKpis.call() as Promise<OwnerProductKpis>
       }
-      detailHref={(productId) => `${WH}/stock/product-${productId}`}
+      detailHref={(productId) => `${WH}/products/${productId}`}
       addProductHref={`${WH}/catalog`}
       fetchPrintLabels={(input) =>
           (orpc.warehouse as any).getPrintLabels.call(input) as Promise<PrintLabelProduct[]>}

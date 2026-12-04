@@ -116,6 +116,7 @@ import {
   catalogProductViewInput,
   getSellerCatalogProductView,
 } from "./helpers/catalog-product-detail";
+import { getOwnerProductDetail } from "./helpers/owner-product-detail";
 import { getOwnerProductKpis } from "./helpers/owner-product-kpis";
 import {
   type CatalogOwner,
@@ -10057,6 +10058,23 @@ const pricingQueries = {
     ),
 
   /** Catalog product page: an admin brand product without prices, and the seller's own copy. */
+  /**
+   * The seller's own product page from the product list: catalog content
+   * plus their Pricing, Variant Stock and History.
+   */
+  getOwnerProductDetail: warehouseProcedure
+    .input(z.object({ productId: z.number().int().positive() }))
+    .handler(async ({ context, input }) => {
+      const detail = await getOwnerProductDetail(
+        { ownerType: "warehouse", ownerId: context.session.user.id },
+        input.productId,
+      );
+      if (!detail) {
+        throw new ORPCError("NOT_FOUND", { message: "Product not found" });
+      }
+      return detail;
+    }),
+
   getCatalogProductView: warehouseProcedure
     .input(catalogProductViewInput)
     .handler(async ({ context, input }) => {

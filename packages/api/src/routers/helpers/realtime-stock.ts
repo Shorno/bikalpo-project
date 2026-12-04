@@ -167,7 +167,7 @@ const NOT_SOLD_ORDER_STATUSES = ["cancelled", "returned"] as const;
  * Quantity of each variant the owner sold (online and at the counter) from
  * `since`, up to `until` when given.
  */
-async function loadSoldQuantities(
+export async function loadSoldQuantities(
   owner: ProductListOwner,
   variantIds: number[],
   since: Date,

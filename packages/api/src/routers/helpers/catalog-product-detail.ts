@@ -9,7 +9,7 @@ import {
   shopProductGenerationTemplate,
   warehouseProductGenerationTemplate,
 } from "@bikalpo-project/db/schema";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   ownerProductCondition,
@@ -25,8 +25,18 @@ import { attachExchangeSettingsToVariantPrices } from "./sync-generated-variants
  */
 
 export async function loadAdminCatalogProductDetail(productId: number) {
+  return loadCatalogProductDetail(
+    and(eq(product.id, productId), eq(product.creatorSource, "admin"))!,
+  );
+}
+
+/**
+ * The catalog product page data for the product `where` selects: an admin
+ * brand product, or a seller's own product admin never listed.
+ */
+export async function loadCatalogProductDetail(where: SQL) {
   const foundProduct = await db.query.product.findFirst({
-    where: and(eq(product.id, productId), eq(product.creatorSource, "admin")),
+    where,
     with: {
       // The type's family tells the page whether this is an LPG product.
       category: { with: { type: true } },
