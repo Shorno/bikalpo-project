@@ -115,6 +115,7 @@ import {
   reconcileOpenOrder,
   SELECTION_WINDOW_SECONDS,
 } from "../services/open-order-matching";
+import { nextOrderNumber } from "../services/order-id";
 import { resolveRetailerCylinderSale } from "../services/retailer-cylinder-sale";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
 import { buildStoreProductDetail } from "../services/retailer-store-product-detail";
@@ -525,15 +526,6 @@ function parseWeightFromSize(size: string | null): number {
   if (!size || typeof size !== "string") return 0;
   const m = size.match(/(\d+(?:\.\d+)?)/);
   return m ? Number(m[1]) : 0;
-}
-
-function generateOrderNumber(): string {
-  const d = new Date();
-  const yy = d.getFullYear().toString().slice(-2);
-  const mm = (d.getMonth() + 1).toString().padStart(2, "0");
-  const dd = d.getDate().toString().padStart(2, "0");
-  const rand = Math.random().toString(36).substring(2, 8).toUpperCase();
-  return `ORD-${yy}${mm}${dd}-${rand}`;
 }
 
 // Simple in-memory delivery cost calculation (re-uses delivery rules from DB)
@@ -5852,7 +5844,7 @@ const mutations = {
         const [newOrder] = await tx
           .insert(order)
           .values({
-            orderNumber: generateOrderNumber(),
+            orderNumber: await nextOrderNumber(),
             userId,
             orderType,
             shopId: b2cShopId,
@@ -6551,7 +6543,7 @@ const mutations = {
         const [newOrder] = await tx
           .insert(order)
           .values({
-            orderNumber: generateOrderNumber(),
+            orderNumber: await nextOrderNumber(),
             userId,
             subtotal: subtotal.toFixed(2),
             shippingCost: shippingCost.toFixed(2),
@@ -6911,7 +6903,7 @@ const openOrderEndpoints = {
           const [request] = await tx
             .insert(order)
             .values({
-              orderNumber: generateOrderNumber(),
+              orderNumber: await nextOrderNumber(),
               userId,
               orderType: "b2c",
               isOpenOrder: true,

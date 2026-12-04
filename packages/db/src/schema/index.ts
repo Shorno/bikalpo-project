@@ -24,6 +24,7 @@ export * from "./delivery-area";
 export * from "./delivery-kpi";
 export * from "./delivery-location-ping";
 export * from "./delivery-rule";
+export * from "./document-sequence";
 export * from "./empty-pack";
 export * from "./estimate";
 export * from "./expense";

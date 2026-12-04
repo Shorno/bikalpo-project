@@ -113,6 +113,7 @@ import {
   shopOwnerProcedure,
   shopPermissionProcedure,
 } from "../index";
+import { nextOrderNumber } from "../services/order-id";
 import { assertCheckoutPaymentSelectionAllowed } from "../services/checkout-domain";
 import { assertCheckoutQuoteMatches } from "../services/checkout-quote";
 import { resolveRetailerOfferLinePrice } from "../services/open-order-domain";
@@ -8555,7 +8556,7 @@ const warehouseOrderQueries = {
       });
 
       // 4. Generate order number
-      const orderNumber = `WO-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const orderNumber = await nextOrderNumber();
 
       // 5. Create order + items + deduct inventory in a transaction
       const result = await db.transaction(async (tx) => {

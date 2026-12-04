@@ -66,6 +66,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 import { publicProcedure, warehouseProcedure } from "../index";
+import { nextOrderNumber } from "../services/order-id";
 import { assertCheckoutPaymentSelectionAllowed } from "../services/checkout-domain";
 import { assertCheckoutQuoteMatches } from "../services/checkout-quote";
 import {
@@ -1896,7 +1897,7 @@ const warehouseSupplierConnectionQueries = {
         paymentPlan: quote.paymentPlan,
         creditDays: configuration.wholesaleCreditDays,
       });
-      const orderNumber = `W2W-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const orderNumber = await nextOrderNumber();
 
       const result = await db.transaction(async (tx) => {
         const [newOrder] = await tx

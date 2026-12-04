@@ -1,3 +1,4 @@
+import { nextOrderNumber } from "../../services/order-id";
 import { db } from "@bikalpo-project/db";
 import {
   estimate,
@@ -70,11 +71,6 @@ function endOfValidUntil(value: Date | string | null) {
 function isEstimateExpired(validUntil: Date | string | null) {
   const expiresAt = endOfValidUntil(validUntil);
   return expiresAt ? expiresAt.getTime() < Date.now() : false;
-}
-
-function generateEstimateOrderNumber(isWarehouseBuyer: boolean) {
-  const prefix = isWarehouseBuyer ? "W2W" : "WO";
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 }
 
 function cleanText(value: string | null | undefined) {
@@ -297,7 +293,7 @@ export async function convertEstimateToB2bOrder(input: {
     const [newOrder] = await tx
       .insert(order)
       .values({
-        orderNumber: generateEstimateOrderNumber(isWarehouseBuyer),
+        orderNumber: await nextOrderNumber(),
         userId: estimateData.customerId,
         orderType: "b2b",
         orderSource: "estimate",
