@@ -1,13 +1,13 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { PurchaseOrderDetailView } from "@/components/features/purchases/purchase-order-detail-view";
+import { RetailerPurchaseOrderDetail } from "@/components/features/purchases/retailer-purchase-order-detail";
 
 /** Purchase Order Details (client document, 2026-12). */
 export default function PurchaseOrderDetailPage() {
   const params = useParams();
   return (
-    <PurchaseOrderDetailView
+    <RetailerPurchaseOrderDetail
       orderId={Number(params.id)}
       backHref="/dashboard/orders"
     />

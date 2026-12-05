@@ -14,6 +14,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNotNull,
   isNull,
   lte,
   not,
@@ -27,7 +28,9 @@ import {
   isPurchaseOrderEdited,
   PURCHASE_ORDER_STAGE_STATUSES,
   type PurchaseOrderStage,
+  purchaseOrderAwaitsEditApproval,
   purchaseOrderStage,
+  purchaseOrderTracking,
 } from "./purchase-order-stage";
 
 /**
@@ -75,9 +78,28 @@ function stageCondition(stage: PurchaseOrderStage): SQL {
   }
 }
 
-function openPurchaseOrders(userId: string) {
+/**
+ * Whose purchase orders: a retailer's, or a wholesaler's orders to its own
+ * suppliers (Supplier Purchases, wholesaler-to-wholesaler B2B orders).
+ */
+export type PurchaseOrderBuyer = {
+  userId: string;
+  kind: "retailer" | "wholesaler";
+};
+
+function buyerOrders(buyer: PurchaseOrderBuyer) {
+  return buyer.kind === "wholesaler"
+    ? and(
+        eq(order.userId, buyer.userId),
+        eq(order.orderType, "b2b"),
+        isNotNull(order.warehouseId),
+      )!
+    : eq(order.userId, buyer.userId);
+}
+
+function openPurchaseOrders(buyer: PurchaseOrderBuyer) {
   return and(
-    eq(order.userId, userId),
+    buyerOrders(buyer),
     notInArray(order.status, [...CLOSED_PURCHASE_ORDER_STATUSES]),
   )!;
 }
@@ -118,11 +140,11 @@ export type PurchaseOrderListInput = {
 };
 
 export async function listPurchaseOrders(
-  userId: string,
+  buyer: PurchaseOrderBuyer,
   input: PurchaseOrderListInput,
 ) {
   const { page, limit } = input;
-  const conditions: SQL[] = [openPurchaseOrders(userId)];
+  const conditions: SQL[] = [openPurchaseOrders(buyer)];
 
   if (input.stage) conditions.push(stageCondition(input.stage));
   if (input.supplier === ADMIN_SUPPLIER) {
@@ -204,7 +226,7 @@ export async function listPurchaseOrders(
     db
       .selectDistinct({ warehouseId: order.warehouseId })
       .from(order)
-      .where(openPurchaseOrders(userId)),
+      .where(openPurchaseOrders(buyer)),
   ]);
 
   const orderIds = orders.map((row) => row.id);
@@ -305,12 +327,12 @@ function percentChange(current: number, previous: number) {
 }
 
 export async function purchaseOverview(
-  userId: string,
+  buyer: PurchaseOrderBuyer,
   period: PurchaseOverviewPeriod,
   now = new Date(),
 ) {
   const { start, previousStart, buckets } = overviewPeriods(period, now);
-  const open = openPurchaseOrders(userId);
+  const open = openPurchaseOrders(buyer);
   const notDelivered = notInArray(order.status, [
     ...CLOSED_PURCHASE_ORDER_STATUSES,
     "delivered",
@@ -337,7 +359,7 @@ export async function purchaseOverview(
         advance: sql<string>`coalesce(sum(${order.paidAmount}) filter (where ${beforeInvoice}), 0)`,
       })
       .from(order)
-      .where(and(eq(order.userId, userId), notDelivered)),
+      .where(and(buyerOrders(buyer), notDelivered)),
     db
       .select({
         id: order.id,
@@ -443,4 +465,87 @@ export async function purchaseOrderEstimateNumber(orderId: number) {
     .where(eq(estimate.convertedOrderId, orderId))
     .limit(1);
   return row?.estimateNumber ?? null;
+}
+
+type SummaryOrder = Parameters<typeof purchaseOrderTracking>[0] & {
+  id: number;
+  status: string;
+  warehouseId: string | null;
+  orderSource?: string | null;
+  total: string | number;
+  paidAmount?: string | number | null;
+  returnAmount?: string | number | null;
+  shippingArea?: string | null;
+  shippingCity?: string | null;
+};
+
+type SummaryInvoice = {
+  id: number;
+  invoiceNumber: string;
+  invoiceType: string | null;
+  grandTotal: string | number;
+  paidAmount: string | number | null;
+  returnAmount: string | number | null;
+  createdAt: Date | string;
+  deliveryStatus: string | null;
+  deliveredAt?: Date | string | null;
+  receivedAt?: Date | string | null;
+  items: unknown[];
+};
+
+/**
+ * The client's Purchase Order Details (2026-12), the same for a retailer and
+ * a wholesaler: status, tracking, payment summary and the order's invoices.
+ * A wholesaler receives each delivered invoice (shipment) on its own.
+ */
+export async function purchaseOrderSummary(
+  result: SummaryOrder,
+  invoices: SummaryInvoice[],
+  options: { receiveByShipment: boolean },
+) {
+  const poInvoices = purchaseOrderInvoices(result.warehouseId, invoices);
+  const total = Number(result.total) || 0;
+  const fromInvoices = poInvoices.length > 0;
+  const paid = fromInvoices
+    ? poInvoices.reduce((sum, inv) => sum + Number(inv.paidAmount || 0), 0)
+    : Number(result.paidAmount) || 0;
+  const returned = fromInvoices
+    ? poInvoices.reduce((sum, inv) => sum + Number(inv.returnAmount || 0), 0)
+    : Number(result.returnAmount) || 0;
+  const location =
+    [result.shippingArea, result.shippingCity].filter(Boolean).join(", ") ||
+    "—";
+
+  return {
+    stage: purchaseOrderStage(result.status, invoices),
+    edited: isPurchaseOrderEdited(result),
+    awaitingEditApproval: purchaseOrderAwaitsEditApproval(result),
+    orderRef: await purchaseOrderEstimateNumber(result.id),
+    source: purchaseOrderSourceLabel(result.orderSource),
+    tracking: purchaseOrderTracking(result, invoices),
+    payment: {
+      total,
+      paid,
+      due: Math.max(0, total - paid - returned),
+      returned,
+    },
+    invoices: poInvoices.map((inv) => ({
+      id: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      location,
+      items: inv.items.length,
+      amount: Number(inv.grandTotal) || 0,
+      stage:
+        inv.deliveryStatus === "delivered"
+          ? ("delivered" as const)
+          : inv.deliveryStatus === "out_for_delivery"
+            ? ("delivering" as const)
+            : ("invoiced" as const),
+      received: !!inv.receivedAt,
+      canReceive:
+        options.receiveByShipment &&
+        inv.deliveryStatus === "delivered" &&
+        !inv.receivedAt,
+    })),
+  };
 }

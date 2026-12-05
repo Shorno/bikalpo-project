@@ -156,6 +156,12 @@ import {
   deriveBuyerPurchaseDisplayStatus,
   getShipmentLifecycleLabel,
 } from "./helpers/buyer-purchase-display";
+import {
+  listPurchaseOrders,
+  purchaseOrderSummary,
+  purchaseOverview,
+} from "./helpers/purchase-order-board";
+import { PURCHASE_ORDER_STAGES } from "./helpers/purchase-order-stage";
 import { getCartonInventoryUnits } from "./helpers/carton-units";
 import {
   getDeliveryAssignmentKpiBucket,
@@ -5248,6 +5254,48 @@ const orderQueries = {
   /**
    * Get warehouse's own purchase orders (buying from other warehouses).
    */
+  /** Supplier Purchases, one row per order in the client's five statuses. */
+  getPurchaseOrderList: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/purchase-order-list",
+      tags: ["Warehouse"],
+      summary: "Supplier purchase orders with the client's five statuses",
+    })
+    .input(
+      z.object({
+        search: z.string().optional(),
+        stage: z.enum(PURCHASE_ORDER_STAGES).optional(),
+        supplier: z.string().optional(),
+        dateFrom: z.string().optional(),
+        dateTo: z.string().optional(),
+        page: z.number().int().min(1).default(1),
+        limit: z.number().int().min(1).max(100).default(20),
+      }),
+    )
+    .handler(({ context, input }) =>
+      listPurchaseOrders(
+        { userId: context.session.user.id, kind: "wholesaler" },
+        input,
+      ),
+    ),
+
+  /** Purchase Performance Overview and the Last Order Status. */
+  getPurchaseOverview: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/purchase-overview",
+      tags: ["Warehouse"],
+      summary: "Supplier purchase KPIs and trend for this month or year",
+    })
+    .input(z.object({ period: z.enum(["month", "year"]).default("month") }))
+    .handler(({ context, input }) =>
+      purchaseOverview(
+        { userId: context.session.user.id, kind: "wholesaler" },
+        input.period,
+      ),
+    ),
+
   getMyOrders: warehouseProcedure
     .route({
       method: "GET",
@@ -5618,6 +5666,10 @@ const orderQueries = {
       });
 
       return {
+        // The client's Purchase Order Details (2026-12).
+        purchase: await purchaseOrderSummary(result, invoices, {
+          receiveByShipment: true,
+        }),
         order: {
           ...result,
           items: enrichedItems,

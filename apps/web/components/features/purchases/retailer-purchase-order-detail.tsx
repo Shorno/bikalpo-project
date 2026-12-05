@@ -1,0 +1,160 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+import {
+  useAcceptPurchaseModification,
+  useCancelPurchaseOrder,
+  useMarkPurchaseReceived,
+  usePurchaseOrderDetail,
+  useRejectPurchaseModification,
+} from "@/hooks/use-shop-owner-api";
+import {
+  type BatchDetails,
+  CancelOrderDialog,
+  ReceiveOrderDialog,
+} from "./purchase-order-dialogs";
+import {
+  PurchaseOrderDetailSkeleton,
+  PurchaseOrderDetailView,
+  type PurchaseOrderHandoffOtp,
+  PurchaseOrderNotFound,
+} from "./purchase-order-detail-view";
+
+const CANCELLABLE_STATUSES = [
+  "pending",
+  "approved",
+  "confirmed",
+  "ready_for_dispatch",
+];
+
+/** A retailer's purchase order: receives the whole order at once. */
+export function RetailerPurchaseOrderDetail({
+  orderId,
+  backHref,
+}: {
+  orderId: number;
+  backHref: string;
+}) {
+  const router = useRouter();
+  const { data, isLoading, isError } = usePurchaseOrderDetail(orderId || null);
+  const receiveMutation = useMarkPurchaseReceived();
+  const cancelMutation = useCancelPurchaseOrder();
+  const acceptEdit = useAcceptPurchaseModification();
+  const rejectEdit = useRejectPurchaseModification();
+  const [showReceive, setShowReceive] = useState(false);
+  const [showCancel, setShowCancel] = useState(false);
+  const [receivedItems, setReceivedItems] = useState<Record<number, number>>(
+    {},
+  );
+  const [batchDetails, setBatchDetails] = useState<
+    Record<number, BatchDetails>
+  >({});
+
+  if (isLoading) return <PurchaseOrderDetailSkeleton />;
+  if (isError || !data) return <PurchaseOrderNotFound backHref={backHref} />;
+
+  const { order, purchase, delivery } = data;
+  const items = (order.items ?? []) as any[];
+  const isCancellable = CANCELLABLE_STATUSES.includes(order.status);
+  const isReceivable = order.status === "delivered" && !order.receivedAt;
+
+  const openReceive = () => {
+    const initial: Record<number, number> = {};
+    for (const item of items) {
+      initial[item.id] = item.modifiedQty ?? item.quantity;
+    }
+    setReceivedItems(initial);
+    setBatchDetails({});
+    setShowReceive(true);
+  };
+
+  const confirmReceive = () => {
+    // Products with expiry tracking are received by batch.
+    for (const item of items) {
+      if (!item.product?.expiryEnabled) continue;
+      const batch = batchDetails[item.id];
+      if (!batch?.batchNo?.trim() || !batch.expiryDate) {
+        toast.error(
+          `${item.productName}: enter the batch number and expiry date`,
+        );
+        return;
+      }
+    }
+    receiveMutation.mutate(
+      {
+        orderId: order.id,
+        receivedItems: Object.entries(receivedItems).map(([id, quantity]) => ({
+          itemId: Number(id),
+          receivedQty: quantity,
+          ...batchDetails[Number(id)],
+        })),
+      },
+      { onSuccess: () => setShowReceive(false) },
+    );
+  };
+
+  return (
+    <PurchaseOrderDetailView
+      backHref={backHref}
+      order={{
+        orderNumber: order.orderNumber,
+        supplierName: order.warehouseName,
+        supplierPhone: order.warehousePhone,
+        createdAt: order.createdAt,
+        paymentMethod: order.paymentMethod,
+        status: order.status,
+        items,
+        subtotal: order.subtotal,
+        discount: order.discount,
+        taxAmount: order.taxAmount,
+        shippingCost: order.shippingCost,
+        deliveryFee: order.deliveryFee,
+        shippingFee: order.shippingFee,
+        total: order.total,
+        customerNote: order.customerNote,
+        adminNote: order.adminNote,
+        purchase,
+        handoffOtps: (delivery.handoffOtps ?? []) as PurchaseOrderHandoffOtp[],
+      }}
+      actions={{
+        paymentHref: "/dashboard/finance/payable",
+        onCancel: isCancellable ? () => setShowCancel(true) : undefined,
+        onReceive: isReceivable ? openReceive : undefined,
+        onAcceptEdit: () => acceptEdit.mutate({ orderId: order.id }),
+        onRejectEdit: () => rejectEdit.mutate({ orderId: order.id }),
+        editPending: acceptEdit.isPending || rejectEdit.isPending,
+      }}
+    >
+      <ReceiveOrderDialog
+        open={showReceive}
+        onOpenChange={setShowReceive}
+        items={items}
+        receivedItems={receivedItems}
+        setReceivedItems={setReceivedItems}
+        batchDetails={batchDetails}
+        setBatchDetails={setBatchDetails}
+        pending={receiveMutation.isPending}
+        onConfirm={confirmReceive}
+      />
+      <CancelOrderDialog
+        open={showCancel}
+        onOpenChange={setShowCancel}
+        orderNumber={order.orderNumber}
+        pending={cancelMutation.isPending}
+        onConfirm={() =>
+          cancelMutation.mutate(
+            { orderId: order.id },
+            {
+              onSuccess: () => {
+                setShowCancel(false);
+                router.push(backHref);
+              },
+            },
+          )
+        }
+      />
+    </PurchaseOrderDetailView>
+  );
+}

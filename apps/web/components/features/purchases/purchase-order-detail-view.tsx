@@ -14,9 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
-import { toast } from "sonner";
+import type { ReactNode } from "react";
 import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
 import {
   formatRetailerOrderItemQuantity,
@@ -34,30 +32,57 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
-import {
-  useAcceptPurchaseModification,
-  useCancelPurchaseOrder,
-  useMarkPurchaseReceived,
-  usePurchaseOrderDetail,
-  useRejectPurchaseModification,
-} from "@/hooks/use-shop-owner-api";
+import type { orpc } from "@/utils/orpc";
 import { cn } from "@/lib/utils";
-import {
-  type BatchDetails,
-  CancelOrderDialog,
-  ReceiveOrderDialog,
-} from "./purchase-order-dialogs";
 import { PurchaseOrderStatusBadge } from "./purchase-order-status";
+
+/** The same for a retailer and a wholesaler (one server helper builds it). */
+export type PurchaseOrderSummary = Awaited<
+  ReturnType<typeof orpc.shopOwner.getPurchaseOrderDetail.call>
+>["purchase"];
+
+export type PurchaseOrderHandoffOtp = {
+  invoiceId: number;
+  invoiceNumber: string;
+  label: string;
+  otp: string;
+};
+
+/** What the detail page shows, whichever side of the platform bought. */
+export type PurchaseOrderDetailModel = {
+  orderNumber: string;
+  supplierName: string;
+  supplierPhone: string | null;
+  createdAt: string | Date;
+  paymentMethod: string | null;
+  status: string;
+  items: any[];
+  subtotal: unknown;
+  discount: unknown;
+  taxAmount: unknown;
+  shippingCost: unknown;
+  deliveryFee: unknown;
+  shippingFee: unknown;
+  total: unknown;
+  customerNote: string | null;
+  adminNote: string | null;
+  purchase: PurchaseOrderSummary;
+  handoffOtps: PurchaseOrderHandoffOtp[];
+};
+
+export type PurchaseOrderDetailActions = {
+  paymentHref: string;
+  onCancel?: () => void;
+  onReceive?: () => void;
+  onAcceptEdit?: () => void;
+  onRejectEdit?: () => void;
+  editPending?: boolean;
+  /** A wholesaler receives each delivered invoice (shipment) on its own. */
+  onReceiveInvoice?: (invoiceId: number) => void;
+};
 
 const money = (value: number) =>
   `৳${(Math.round(value * 100) / 100).toLocaleString("en-IN")}`;
-
-const CANCELLABLE_STATUSES = [
-  "pending",
-  "approved",
-  "confirmed",
-  "ready_for_dispatch",
-];
 
 const PAYMENT_METHODS: Record<string, string> = {
   cash_on_delivery: "Cash",
@@ -78,61 +103,26 @@ function formatDateTime(value: string | Date | null | undefined) {
   });
 }
 
-type HandoffOtp = {
-  invoiceId: number;
-  invoiceNumber: string;
-  label: string;
-  otp: string;
-};
-
 /**
  * Purchase order details, per the client's document (2026-12): Purchase
  * Information, Product Details with totals, Note beside the Payment Summary,
- * Order Tracking, actions, then the order's invoices.
+ * Order Tracking, actions, then the order's invoices. Retailer and wholesaler
+ * pages wrap it with their own data and actions.
  */
 export function PurchaseOrderDetailView({
-  orderId,
+  order,
   backHref,
+  actions,
+  children,
 }: {
-  orderId: number;
+  order: PurchaseOrderDetailModel;
   backHref: string;
+  actions: PurchaseOrderDetailActions;
+  /** Dialogs of the page. */
+  children?: ReactNode;
 }) {
-  const router = useRouter();
   const isMobile = useIsMobile();
-  const { data, isLoading, isError } = usePurchaseOrderDetail(orderId || null);
-  const receiveMutation = useMarkPurchaseReceived();
-  const cancelMutation = useCancelPurchaseOrder();
-  const acceptEdit = useAcceptPurchaseModification();
-  const rejectEdit = useRejectPurchaseModification();
-  const [showReceive, setShowReceive] = useState(false);
-  const [showCancel, setShowCancel] = useState(false);
-  const [receivedItems, setReceivedItems] = useState<Record<number, number>>(
-    {},
-  );
-  const [batchDetails, setBatchDetails] = useState<
-    Record<number, BatchDetails>
-  >({});
-
-  if (isLoading) return <DetailSkeleton />;
-
-  if (isError || !data) {
-    return (
-      <div className="mx-auto flex min-h-[50vh] max-w-sm flex-col items-center justify-center text-center">
-        <Package className="mb-3 size-10 text-muted-foreground/40" />
-        <h1 className="text-base font-semibold">Order not found</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          This purchase order does not exist or is not on your account.
-        </p>
-        <Button asChild variant="outline" size="sm" className="mt-4">
-          <Link href={backHref}>Back to purchase orders</Link>
-        </Button>
-      </div>
-    );
-  }
-
-  const { order, purchase, delivery } = data;
-  const items = (order.items ?? []) as any[];
-  const handoffOtps = (delivery.handoffOtps ?? []) as HandoffOtp[];
+  const { purchase, items, handoffOtps } = order;
   const payment = purchase.payment;
   const subtotal = Number(order.subtotal) || 0;
   const discount = Number(order.discount) || 0;
@@ -153,56 +143,9 @@ export function PurchaseOrderDetailView({
     subtotal > 0 && discount > 0
       ? ` (${Math.round((discount / subtotal) * 1000) / 10}%)`
       : "";
-  const isCancellable = CANCELLABLE_STATUSES.includes(order.status);
-  const isReceivable = order.status === "delivered" && !order.receivedAt;
-  const editPending = acceptEdit.isPending || rejectEdit.isPending;
-
-  const openReceive = () => {
-    const initial: Record<number, number> = {};
-    for (const item of items) {
-      initial[item.id] = item.modifiedQty ?? item.quantity;
-    }
-    setReceivedItems(initial);
-    setBatchDetails({});
-    setShowReceive(true);
-  };
-
-  const confirmReceive = () => {
-    // Products with expiry tracking are received by batch.
-    for (const item of items) {
-      if (!item.product?.expiryEnabled) continue;
-      const batch = batchDetails[item.id];
-      if (!batch?.batchNo?.trim() || !batch.expiryDate) {
-        toast.error(
-          `${item.productName}: enter the batch number and expiry date`,
-        );
-        return;
-      }
-    }
-    receiveMutation.mutate(
-      {
-        orderId: order.id,
-        receivedItems: Object.entries(receivedItems).map(([id, quantity]) => ({
-          itemId: Number(id),
-          receivedQty: quantity,
-          ...batchDetails[Number(id)],
-        })),
-      },
-      { onSuccess: () => setShowReceive(false) },
-    );
-  };
-
-  const confirmCancel = () => {
-    cancelMutation.mutate(
-      { orderId: order.id },
-      {
-        onSuccess: () => {
-          setShowCancel(false);
-          router.push(backHref);
-        },
-      },
-    );
-  };
+  const showInvoiceActions =
+    !!actions.onReceiveInvoice &&
+    purchase.invoices.some((invoice) => invoice.canReceive || invoice.received);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -218,30 +161,32 @@ export function PurchaseOrderDetailView({
         </h1>
       </header>
 
-      {purchase.awaitingEditApproval ? (
+      {purchase.awaitingEditApproval &&
+      actions.onAcceptEdit &&
+      actions.onRejectEdit ? (
         <section className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-start gap-2 text-sm text-amber-900">
             <AlertTriangle
               className="mt-0.5 size-4 shrink-0"
               aria-hidden="true"
             />
-            {order.warehouseName} changed this order. Check the quantities
+            {order.supplierName} changed this order. Check the quantities
             below, then accept the changes or reject them to cancel the order.
           </p>
           <div className="flex shrink-0 gap-2">
             <Button
               size="sm"
               variant="outline"
-              disabled={editPending}
-              onClick={() => rejectEdit.mutate({ orderId: order.id })}
+              disabled={actions.editPending}
+              onClick={actions.onRejectEdit}
             >
               <X className="size-4" />
               Reject
             </Button>
             <Button
               size="sm"
-              disabled={editPending}
-              onClick={() => acceptEdit.mutate({ orderId: order.id })}
+              disabled={actions.editPending}
+              onClick={actions.onAcceptEdit}
             >
               <Check className="size-4" />
               Accept changes
@@ -259,11 +204,11 @@ export function PurchaseOrderDetailView({
             {purchase.orderRef ?? "—"}
           </Field>
           <Field label="Supplier">
-            {order.warehouseName}
-            {order.warehousePhone ? (
+            {order.supplierName}
+            {order.supplierPhone ? (
               <span className="font-mono text-muted-foreground">
                 {" "}
-                ({order.warehousePhone})
+                ({order.supplierPhone})
               </span>
             ) : null}
           </Field>
@@ -464,31 +409,31 @@ export function PurchaseOrderDetailView({
         </Button>
         {payment.due > 0 && purchase.invoices.length > 0 ? (
           <Button asChild>
-            <Link href="/dashboard/finance/payable">
+            <Link href={actions.paymentHref}>
               <CreditCard className="size-4" />
               Payment
             </Link>
           </Button>
         ) : null}
-        {isCancellable ? (
+        {actions.onCancel ? (
           <Button
             variant="outline"
             className="text-red-700 hover:text-red-800"
-            onClick={() => setShowCancel(true)}
+            onClick={actions.onCancel}
           >
             <XCircle className="size-4" />
             Cancel
           </Button>
         ) : null}
-        {isReceivable ? (
-          <Button variant="outline" onClick={openReceive}>
+        {actions.onReceive ? (
+          <Button variant="outline" onClick={actions.onReceive}>
             <PackageCheck className="size-4" />
             Receive
           </Button>
         ) : null}
-        {order.warehousePhone ? (
+        {order.supplierPhone ? (
           <Button asChild variant="outline">
-            <a href={`tel:${order.warehousePhone}`}>
+            <a href={`tel:${order.supplierPhone}`}>
               <Phone className="size-4" />
               Call Supplier
             </a>
@@ -511,6 +456,11 @@ export function PurchaseOrderDetailView({
                 <TableHead className="text-right">Items</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead>Status</TableHead>
+                {showInvoiceActions ? (
+                  <TableHead>
+                    <span className="sr-only">Receive</span>
+                  </TableHead>
+                ) : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -537,6 +487,27 @@ export function PurchaseOrderDetailView({
                       iconOnly={isMobile}
                     />
                   </TableCell>
+                  {showInvoiceActions ? (
+                    <TableCell className="text-right">
+                      {invoice.canReceive ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-xs"
+                          onClick={() =>
+                            actions.onReceiveInvoice?.(invoice.id)
+                          }
+                        >
+                          <PackageCheck className="size-3.5" />
+                          Receive
+                        </Button>
+                      ) : invoice.received ? (
+                        <span className="text-xs text-muted-foreground">
+                          Received
+                        </span>
+                      ) : null}
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>
@@ -544,35 +515,33 @@ export function PurchaseOrderDetailView({
         )}
       </Panel>
 
-      <ReceiveOrderDialog
-        open={showReceive}
-        onOpenChange={setShowReceive}
-        items={items}
-        receivedItems={receivedItems}
-        setReceivedItems={setReceivedItems}
-        batchDetails={batchDetails}
-        setBatchDetails={setBatchDetails}
-        pending={receiveMutation.isPending}
-        onConfirm={confirmReceive}
-      />
-      <CancelOrderDialog
-        open={showCancel}
-        onOpenChange={setShowCancel}
-        orderNumber={order.orderNumber}
-        pending={cancelMutation.isPending}
-        onConfirm={confirmCancel}
-      />
+      {children}
     </div>
   );
 }
 
-function DetailSkeleton() {
+export function PurchaseOrderDetailSkeleton() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <Skeleton className="h-8 w-64" />
       <Skeleton className="h-36 w-full" />
       <Skeleton className="h-56 w-full" />
       <Skeleton className="h-32 w-full" />
+    </div>
+  );
+}
+
+export function PurchaseOrderNotFound({ backHref }: { backHref: string }) {
+  return (
+    <div className="mx-auto flex min-h-[50vh] max-w-sm flex-col items-center justify-center text-center">
+      <Package className="mb-3 size-10 text-muted-foreground/40" />
+      <h1 className="text-base font-semibold">Order not found</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        This purchase order does not exist or is not on your account.
+      </p>
+      <Button asChild variant="outline" size="sm" className="mt-4">
+        <Link href={backHref}>Back to purchase orders</Link>
+      </Button>
     </div>
   );
 }

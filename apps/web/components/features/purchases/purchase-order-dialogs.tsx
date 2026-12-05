@@ -220,3 +220,102 @@ export function CancelOrderDialog({
     </Dialog>
   );
 }
+
+/** A wholesaler receives one delivered invoice (shipment) into its stock. */
+export function ReceiveShipmentDialog({
+  open,
+  onOpenChange,
+  invoiceNumber,
+  items,
+  receivedItems,
+  setReceivedItems,
+  pending,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  invoiceNumber: string;
+  items: { id: number; productName: string; quantity: number }[];
+  receivedItems: Record<number, number>;
+  setReceivedItems: React.Dispatch<
+    React.SetStateAction<Record<number, number>>
+  >;
+  pending: boolean;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="overflow-hidden p-0 sm:max-w-lg">
+        <DialogHeader className="border-b px-5 py-4 text-left">
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <PackageCheck className="h-4 w-4 text-blue-700" />
+            Receive {invoiceNumber}
+          </DialogTitle>
+          <DialogDescription>
+            Confirm the quantities that arrived. They are added to your stock.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[52vh] divide-y overflow-y-auto">
+          {items.map((item) => {
+            const current = receivedItems[item.id] ?? item.quantity;
+            return (
+              <div key={item.id} className="flex items-center gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">
+                    {item.productName}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Shipped:{" "}
+                    <span className="font-mono tabular-nums">
+                      {item.quantity}
+                    </span>
+                  </p>
+                </div>
+                <label className="sr-only" htmlFor={`shipment-${item.id}`}>
+                  Received quantity for {item.productName}
+                </label>
+                <Input
+                  id={`shipment-${item.id}`}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  className={cn(
+                    "h-9 w-20 text-center font-mono text-sm tabular-nums",
+                    current !== item.quantity &&
+                      "border-amber-300 focus-visible:ring-amber-200",
+                  )}
+                  value={current}
+                  onChange={(event) => {
+                    const value = event.target.value.replace(/[^0-9]/g, "");
+                    setReceivedItems((previous) => ({
+                      ...previous,
+                      [item.id]: Number(value) || 0,
+                    }));
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <DialogFooter className="border-t bg-zinc-50/70 px-5 py-4 sm:justify-between">
+          <Button
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={pending}
+            className="shadow-none"
+          >
+            Back
+          </Button>
+          <Button onClick={onConfirm} disabled={pending}>
+            {pending ? (
+              <Loader className="h-4 w-4 animate-spin" />
+            ) : (
+              <PackageCheck className="h-4 w-4" />
+            )}
+            Confirm receipt
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

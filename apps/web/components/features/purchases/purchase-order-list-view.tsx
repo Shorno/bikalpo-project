@@ -25,11 +25,8 @@ import {
 } from "@/components/ui/table";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useIsMobile } from "@/hooks/use-mobile";
-import {
-  usePurchaseOrderList,
-  usePurchaseOverview,
-} from "@/hooks/use-shop-owner-api";
 import { cn } from "@/lib/utils";
+import type { PurchaseOrderSource } from "./purchase-order-sources";
 import { PurchaseOrderStatusBadge } from "./purchase-order-status";
 import {
   PURCHASE_ORDER_STATUSES,
@@ -37,7 +34,6 @@ import {
 } from "./purchase-order-types";
 
 const ALL = "all";
-const D = "/dashboard";
 const PAGE_SIZE = 20;
 
 const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
@@ -76,7 +72,11 @@ function shortPoId(poId: string) {
  * search and filters, Purchase Performance Overview, Quick Actions, Last
  * Order Status, then the PO list (PO ID, Name, Item, Amount, Status).
  */
-export function PurchaseOrderListView() {
+export function PurchaseOrderListView({
+  source,
+}: {
+  source: PurchaseOrderSource;
+}) {
   const router = useRouter();
   const isMobile = useIsMobile();
   const [search, setSearch] = useState("");
@@ -86,7 +86,7 @@ export function PurchaseOrderListView() {
   const [page, setPage] = useState(1);
   const debouncedSearch = useDebounce(search.trim(), 300);
 
-  const list = usePurchaseOrderList({
+  const list = source.useList({
     search: debouncedSearch,
     stage: status === ALL ? undefined : (status as PurchaseOrderStatus),
     supplier: supplier === ALL ? undefined : supplier,
@@ -98,7 +98,7 @@ export function PurchaseOrderListView() {
   const pagination = list.data?.pagination;
   const hasFilters =
     Boolean(search) || status !== ALL || supplier !== ALL || range !== ALL;
-  const detailHref = (id: number) => `${D}/orders/${id}`;
+  const detailHref = (id: number) => `${source.detailBase}/${id}`;
   const filterChange = (set: (value: string) => void) => (value: string) => {
     set(value);
     setPage(1);
@@ -107,9 +107,9 @@ export function PurchaseOrderListView() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <header>
-        <h1 className="text-xl font-bold tracking-tight">Purchase Orders</h1>
+        <h1 className="text-xl font-bold tracking-tight">{source.title}</h1>
         <p className="text-sm text-muted-foreground">
-          Orders you placed with wholesalers, and where each one stands.
+          {source.description}
         </p>
       </header>
 
@@ -155,24 +155,24 @@ export function PurchaseOrderListView() {
         />
       </CatalogFilterPanel>
 
-      <PerformanceOverview />
+      <PerformanceOverview source={source} />
 
       <section
         aria-label="Quick actions"
         className="grid grid-cols-3 gap-2 sm:gap-3"
       >
-        <QuickAction href={`${D}/order-from-warehouse`} icon={<Plus />} primary>
+        <QuickAction href={source.createPurchaseHref} icon={<Plus />} primary>
           Create Purchase
         </QuickAction>
-        <QuickAction href={`${D}/finance/payable`} icon={<CreditCard />}>
+        <QuickAction href={source.paySupplierHref} icon={<CreditCard />}>
           Pay Supplier
         </QuickAction>
-        <QuickAction href={`${D}/suppliers`} icon={<UserPlus />}>
+        <QuickAction href={source.addSupplierHref} icon={<UserPlus />}>
           Add Supplier
         </QuickAction>
       </section>
 
-      <LastOrderStatus />
+      <LastOrderStatus source={source} />
 
       <section
         aria-label="Purchase order list"
@@ -232,7 +232,7 @@ export function PurchaseOrderListView() {
                 >
                   {hasFilters
                     ? "No purchase orders match these filters."
-                    : "No purchase orders yet. Use Create Purchase to order from a wholesaler."}
+                    : "No purchase orders yet. Use Create Purchase to order from a supplier."}
                 </TableCell>
               </TableRow>
             ) : (
@@ -339,8 +339,8 @@ function QuickAction({
   );
 }
 
-function LastOrderStatus() {
-  const { data, isLoading } = usePurchaseOverview("month");
+function LastOrderStatus({ source }: { source: PurchaseOrderSource }) {
+  const { data, isLoading } = source.useOverview("month");
   const last = data?.lastOrder;
   const currentIndex = last
     ? PURCHASE_ORDER_STATUSES.findIndex((step) => step.value === last.stage)
@@ -354,7 +354,7 @@ function LastOrderStatus() {
         </h2>
         {last ? (
           <Link
-            href={`${D}/orders/${last.id}`}
+            href={`${source.detailBase}/${last.id}`}
             className="font-mono text-xs tabular-nums hover:underline"
           >
             <span className="font-semibold">{money(last.amount)}</span>
@@ -390,9 +390,9 @@ const chartConfig = {
   value: { label: "Purchase value", color: "var(--chart-1)" },
 } satisfies ChartConfig;
 
-function PerformanceOverview() {
+function PerformanceOverview({ source }: { source: PurchaseOrderSource }) {
   const [period, setPeriod] = useState<"month" | "year">("month");
-  const { data, isLoading, isError } = usePurchaseOverview(period);
+  const { data, isLoading, isError } = source.useOverview(period);
   const kpi = data?.kpi;
   const trend = data?.trend ?? [];
   const change = kpi?.dueChangePercent;

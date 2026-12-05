@@ -175,7 +175,7 @@ const warehouseNavGroups: NavGroup[] = [
       },
 
       {
-        title: "Supplier Purchases",
+        title: "Purchase Orders",
         url: `${WH}/purchases`,
         icon: ClipboardListIcon,
       },

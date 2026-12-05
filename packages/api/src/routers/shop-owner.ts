@@ -176,18 +176,10 @@ import {
 import { getOwnerProductDetail } from "./helpers/owner-product-detail";
 import {
   listPurchaseOrders,
-  purchaseOrderEstimateNumber,
-  purchaseOrderInvoices,
-  purchaseOrderSourceLabel,
+  purchaseOrderSummary,
   purchaseOverview,
 } from "./helpers/purchase-order-board";
-import {
-  isPurchaseOrderEdited,
-  PURCHASE_ORDER_STAGES,
-  purchaseOrderAwaitsEditApproval,
-  purchaseOrderStage,
-  purchaseOrderTracking,
-} from "./helpers/purchase-order-stage";
+import { PURCHASE_ORDER_STAGES } from "./helpers/purchase-order-stage";
 import { getOwnerProductKpis } from "./helpers/owner-product-kpis";
 import { convertB2bOrderToRetailInventory } from "./helpers/b2b-conversion";
 import {
@@ -3259,7 +3251,10 @@ const orderQueries = {
       }),
     )
     .handler(({ context, input }) =>
-      listPurchaseOrders(shopTenantId(context.session.user), input),
+      listPurchaseOrders(
+        { userId: shopTenantId(context.session.user), kind: "retailer" },
+        input,
+      ),
     ),
 
   /** Purchase Performance Overview and the Last Order Status. */
@@ -3272,7 +3267,10 @@ const orderQueries = {
     })
     .input(z.object({ period: z.enum(["month", "year"]).default("month") }))
     .handler(({ context, input }) =>
-      purchaseOverview(shopTenantId(context.session.user), input.period),
+      purchaseOverview(
+        { userId: shopTenantId(context.session.user), kind: "retailer" },
+        input.period,
+      ),
     ),
 
   /**
@@ -3841,51 +3839,9 @@ const orderQueries = {
       );
 
       // The client's Purchase Order Details (2026-12).
-      const poInvoices = purchaseOrderInvoices(result.warehouseId, invoices);
-      const orderTotal = Number(result.total) || 0;
-      const invoicePaid = poInvoices.reduce(
-        (sum, inv) => sum + Number(inv.paidAmount || 0),
-        0,
-      );
-      const paid =
-        poInvoices.length > 0 ? invoicePaid : Number(result.paidAmount) || 0;
-      const returned =
-        poInvoices.length > 0
-          ? poInvoices.reduce(
-              (sum, inv) => sum + Number(inv.returnAmount || 0),
-              0,
-            )
-          : Number(result.returnAmount) || 0;
-      const purchase = {
-        stage: purchaseOrderStage(result.status, invoices),
-        edited: isPurchaseOrderEdited(result),
-        awaitingEditApproval: purchaseOrderAwaitsEditApproval(result),
-        orderRef: await purchaseOrderEstimateNumber(result.id),
-        source: purchaseOrderSourceLabel(result.orderSource),
-        tracking: purchaseOrderTracking(result, invoices),
-        payment: {
-          total: orderTotal,
-          paid,
-          due: Math.max(0, orderTotal - paid - returned),
-          returned,
-        },
-        invoices: poInvoices.map((inv) => ({
-          id: inv.id,
-          invoiceNumber: inv.invoiceNumber,
-          location:
-            [result.shippingArea, result.shippingCity]
-              .filter(Boolean)
-              .join(", ") || "—",
-          items: inv.items.length,
-          amount: Number(inv.grandTotal) || 0,
-          stage:
-            inv.deliveryStatus === "delivered"
-              ? ("delivered" as const)
-              : inv.deliveryStatus === "out_for_delivery"
-                ? ("delivering" as const)
-                : ("invoiced" as const),
-        })),
-      };
+      const purchase = await purchaseOrderSummary(result, invoices, {
+        receiveByShipment: false,
+      });
 
       return {
         purchase,
