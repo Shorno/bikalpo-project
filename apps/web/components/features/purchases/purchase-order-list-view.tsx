@@ -501,7 +501,9 @@ function PerformanceOverview({ source }: { source: PurchaseOrderSource }) {
                   axisLine={false}
                   tick={{ fontSize: 11 }}
                   tickFormatter={(value: number) =>
-                    value >= 1000 ? `${Math.round(value / 1000)}k` : `${value}`
+                    value >= 1000
+                      ? `${Number((value / 1000).toFixed(1))}k`
+                      : `${value}`
                   }
                 />
                 <ChartTooltip

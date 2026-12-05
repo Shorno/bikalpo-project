@@ -130,6 +130,9 @@ export function formatRetailerOrderItemQuantity(
   value: number,
   item: RetailerOrderItemFulfillmentLike,
 ) {
+  // Supplier storefront orders carry no supply mode; show the bare number
+  // rather than the "Legacy" fallback.
+  if (!item.supplyModeLabel && !item.supplyMode) return String(value);
   return `${value} ${getRetailerOrderItemModeLabel(item)}`;
 }
 

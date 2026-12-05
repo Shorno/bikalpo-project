@@ -378,7 +378,7 @@ export default function WarehouseStorefrontPage() {
       const warehouseDashboardUrl =
         process.env.NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL ||
         "http://warehouse.bikalpo.localhost:3001";
-      window.location.href = `${warehouseDashboardUrl}/warehouse/dashboard/orders`;
+      window.location.href = `${warehouseDashboardUrl}/warehouse/dashboard/purchases`;
     },
     onError: (error: any) => {
       toast.error(error.message || "Failed to place supplier order");
