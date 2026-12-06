@@ -180,11 +180,6 @@ const warehouseNavGroups: NavGroup[] = [
         icon: ClipboardListIcon,
       },
       { title: "Suppliers", url: `${WH}/suppliers`, icon: UsersIcon },
-      {
-        title: "Purchase History",
-        url: `${WH}/purchase-history`,
-        icon: FileTextIcon,
-      },
     ],
   },
   {

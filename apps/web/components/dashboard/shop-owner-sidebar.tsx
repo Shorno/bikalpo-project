@@ -133,7 +133,6 @@ const shopOwnerNavGroups: NavGroup[] = [
         items: [
           { title: "Purchase Orders", url: `${D}/orders` },
           { title: "Order Tracking", url: `${D}/orders/tracking` },
-          { title: "Purchase History", url: `${D}/orders/history` },
         ],
       },
       { title: "Suppliers", url: `${D}/suppliers`, icon: UsersIcon },
