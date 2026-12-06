@@ -3513,6 +3513,12 @@ const orderQueries = {
               subtotal: pricingSummary.approvedSubtotal,
               discount: pricingSummary.discountAmount,
               total: pricingSummary.finalTotal,
+              // The due follows the approved total, less anything paid.
+              dueAmount: Math.max(
+                0,
+                Number(pricingSummary.finalTotal) -
+                  Number(existingOrder.paidAmount ?? 0),
+              ).toFixed(2),
               confirmedSubtotal: pricingSummary.approvedSubtotal,
               confirmedTotal: pricingSummary.finalTotal,
               confirmedAt: new Date(),

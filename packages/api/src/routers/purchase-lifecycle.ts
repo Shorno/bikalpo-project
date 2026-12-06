@@ -287,7 +287,11 @@ export const purchaseLifecycleRouter = {
           eq(order.userId, ownerId),
           eq(order.orderType, "b2b"),
         ),
-        with: { items: true },
+        with: {
+          items: {
+            with: { variant: { columns: { sku: true, unitLabel: true } } },
+          },
+        },
       });
       if (!purchaseOrder) {
         throw new ORPCError("NOT_FOUND", {
@@ -295,7 +299,18 @@ export const purchaseLifecycleRouter = {
         });
       }
 
-      const [events, payments, movements, journals] = await Promise.all([
+      const [seller, events, payments, movements, journals] = await Promise.all([
+        purchaseOrder.warehouseId
+          ? db.query.user.findFirst({
+              where: eq(user.id, purchaseOrder.warehouseId),
+              columns: {
+                name: true,
+                phoneNumber: true,
+                shopName: true,
+                warehouseName: true,
+              },
+            })
+          : null,
         db.query.purchaseEvent.findMany({
           where: eq(purchaseEvent.orderId, input.orderId),
           orderBy: [desc(purchaseEvent.occurredAt)],
@@ -365,6 +380,18 @@ export const purchaseLifecycleRouter = {
         .filter((movement) => movement.reason === "purchase_return")
         .reduce((sum, movement) => sum + Number(movement.totalCost), 0);
 
+      const expectedQty = purchaseOrder.items.reduce(
+        (sum, item) => sum + Number(item.modifiedQty ?? item.quantity),
+        0,
+      );
+      const receivedQty = purchaseOrder.items.reduce(
+        (sum, item) => sum + Number(item.receivedQty ?? 0),
+        0,
+      );
+      const refundedAmount = payments
+        .filter((row) => row.entryType === "refund" && row.status === "completed")
+        .reduce((sum, row) => sum + Number(row.amount), 0);
+
       return {
         accountingHistory: journals.map((entry) => ({
           ...entry,
@@ -374,10 +401,27 @@ export const purchaseLifecycleRouter = {
         order: purchaseOrder,
         paymentHistory: paymentHistory.reverse(),
         purchaseHistory: events,
+        supplier: {
+          name:
+            seller?.warehouseName ?? seller?.shopName ?? seller?.name ?? "Supplier",
+          phone: seller?.phoneNumber ?? null,
+        },
         summary: {
           dueAmount: purchaseOrder.dueAmount,
           netInventoryValue: (receiptValue - returnedValue).toFixed(2),
           paidAmount: purchaseOrder.paidAmount,
+          paymentStatus: derivePaymentAggregateStatus({
+            paidAmount: Number(purchaseOrder.paidAmount),
+            purchaseTotal: Number(purchaseOrder.total),
+            refundedAmount,
+            refundPending: Boolean(pendingRefundPayment),
+          }),
+          purchaseStatus: derivePurchaseStatus({
+            expectedQty,
+            orderStatus: purchaseOrder.status,
+            receivedAt: purchaseOrder.receivedAt,
+            receivedQty,
+          }),
           refundStage: latestRefundStage ?? null,
           returnAmount: purchaseOrder.returnAmount,
           total: purchaseOrder.total,

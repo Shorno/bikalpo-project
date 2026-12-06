@@ -1,31 +1,13 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  BookOpen,
-  Box,
-  ChevronLeft,
-  ChevronRight,
-  CircleDollarSign,
-  Eye,
-  Loader2,
-  PackageCheck,
-  RotateCcw,
-  Search,
-} from "lucide-react";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, Eye, Loader2, Search } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -42,19 +24,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { orpc } from "@/utils/orpc";
-
-type HistoryTab = "purchase" | "payment" | "inventory" | "accounting";
-
-const tabOptions: Array<{
-  icon: typeof BookOpen;
-  label: string;
-  value: HistoryTab;
-}> = [
-  { icon: BookOpen, label: "Purchase", value: "purchase" },
-  { icon: CircleDollarSign, label: "Payment", value: "payment" },
-  { icon: Box, label: "Inventory", value: "inventory" },
-  { icon: PackageCheck, label: "Accounting", value: "accounting" },
-];
 
 const badgeStyles: Record<string, string> = {
   accepted: "border-blue-200 bg-blue-50 text-blue-700",
@@ -75,20 +44,20 @@ const badgeStyles: Record<string, string> = {
   unpaid: "border-red-200 bg-red-50 text-red-700",
 };
 
-function money(value: string | number | null | undefined) {
-  return `Tk${Number(value ?? 0).toLocaleString("en-BD", {
+export function historyMoney(value: string | number | null | undefined) {
+  return `৳${Number(value ?? 0).toLocaleString("en-BD", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 }
 
-function label(value: string | null | undefined) {
+export function historyLabel(value: string | null | undefined) {
   return (value ?? "unknown")
     .replaceAll("_", " ")
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-function dateTime(value: string | Date | null | undefined) {
+export function historyDateTime(value: string | Date | null | undefined) {
   if (!value) return "Not recorded";
   return new Date(value).toLocaleString("en-BD", {
     dateStyle: "medium",
@@ -96,7 +65,7 @@ function dateTime(value: string | Date | null | undefined) {
   });
 }
 
-function StatusBadge({ value }: { value: string }) {
+export function StatusBadge({ value }: { value: string }) {
   return (
     <Badge
       className={
@@ -104,12 +73,12 @@ function StatusBadge({ value }: { value: string }) {
       }
       variant="outline"
     >
-      {label(value)}
+      {historyLabel(value)}
     </Badge>
   );
 }
 
-function EmptyHistory({ message }: { message: string }) {
+export function EmptyHistory({ message }: { message: string }) {
   return (
     <div className="flex min-h-48 items-center justify-center border border-dashed p-6 text-center text-sm text-muted-foreground">
       {message}
@@ -117,501 +86,20 @@ function EmptyHistory({ message }: { message: string }) {
   );
 }
 
-function DetailDialog({
-  orderId,
-  onOpenChange,
-}: {
-  orderId: number | null;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [tab, setTab] = useState<HistoryTab>("purchase");
-  const [paymentAccountId, setPaymentAccountId] = useState("");
-  const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentReference, setPaymentReference] = useState("");
-  const detailQuery = useQuery({
-    enabled: orderId !== null,
-    queryFn: () => orpc.purchaseLifecycle.getDetail.call({ orderId: orderId! }),
-    queryKey: ["purchase-lifecycle-detail", orderId],
-  });
-  const detail = detailQuery.data as any;
-  const accountsQuery = useQuery({
-    enabled: orderId !== null && tab === "payment",
-    queryFn: () => orpc.finance.getPaymentAccounts.call({}),
-    queryKey: ["purchase-payment-accounts", orderId],
-  });
-  const paymentAccounts = accountsQuery.data?.paymentAccounts ?? [];
-  const pendingPayment = detail?.paymentHistory?.find(
-    (row: any) => row.entryType === "payment" && row.status === "pending",
-  );
-  const refundPending = detail?.paymentHistory?.find(
-    (row: any) =>
-      row.entryType === "payment" && row.status === "refund_pending",
-  );
-  const dueAmount = Number(detail?.order?.dueAmount ?? 0);
-  const canPay =
-    dueAmount > 0 &&
-    !["cancelled", "returned"].includes(detail?.order?.status ?? "");
-  const refundStage = detail?.summary?.refundStage as string | null | undefined;
-  const canReturn =
-    detail?.order?.status !== "returned" &&
-    detail?.order?.status !== "cancelled" &&
-    detail?.order?.items?.some((item: any) => Number(item.receivedQty ?? 0) > 0);
-
-  useEffect(() => {
-    if (!detail?.order) return;
-    const nextAmount = pendingPayment
-      ? Number(pendingPayment.amount)
-      : Number(detail.order.dueAmount ?? 0);
-    setPaymentAmount(nextAmount > 0 ? String(nextAmount) : "");
-  }, [detail?.order, pendingPayment]);
-
-  useEffect(() => {
-    if (!paymentAccountId && paymentAccounts[0]) {
-      setPaymentAccountId(paymentAccounts[0].id);
-    }
-  }, [paymentAccountId, paymentAccounts]);
-
-  const refreshPurchase = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: ["purchase-lifecycle-detail", orderId],
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ["purchase-lifecycle-history"],
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ["purchase-payment-accounts"],
-      }),
-    ]);
-  };
-  const completePayment = useMutation({
-    mutationFn: async () => {
-      const account = paymentAccounts.find(
-        (row) => row.id === paymentAccountId,
-      );
-      if (!account) throw new Error("Select a Cash or Bank account");
-      const amount = Number(paymentAmount);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        throw new Error("Enter a payment amount greater than zero");
-      }
-      return orpc.purchaseLifecycle.completePayment.call({
-        amount,
-        idempotencyKey: crypto.randomUUID(),
-        orderId: orderId!,
-        paymentAccountId: Number(account.id),
-        paymentId: pendingPayment?.id,
-        paymentMethod: account.type === "cash" ? "cash" : "bank",
-        referenceNo: paymentReference.trim() || undefined,
-      });
-    },
-    onError: (error: Error) => toast.error(error.message),
-    onSuccess: async () => {
-      toast.success("Purchase payment completed");
-      setPaymentReference("");
-      await refreshPurchase();
-    },
-  });
-  const completeRefund = useMutation({
-    mutationFn: async () => {
-      const account = paymentAccounts.find(
-        (row) => row.id === paymentAccountId,
-      );
-      if (!account) throw new Error("Select a Cash or Bank account");
-      const amount =
-        Number(refundPending.amount) -
-        Number(refundPending.refundedAmount ?? 0);
-      return orpc.purchaseLifecycle.completeRefund.call({
-        amount,
-        idempotencyKey: crypto.randomUUID(),
-        paymentAccountId: Number(account.id),
-        paymentId: refundPending.id,
-        referenceNo: paymentReference.trim() || undefined,
-      });
-    },
-    onError: (error: Error) => toast.error(error.message),
-    onSuccess: async () => {
-      toast.success("Purchase refund completed");
-      setPaymentReference("");
-      await refreshPurchase();
-    },
-  });
-  const returnPurchase = useMutation({
-    mutationFn: () =>
-      orpc.purchaseLifecycle.returnPurchase.call({ orderId: orderId! }),
-    onError: (error: Error) => toast.error(error.message),
-    onSuccess: async () => {
-      toast.success("Purchase returned and accounting reversed");
-      await refreshPurchase();
-    },
-  });
-  const approveRefund = useMutation({
-    mutationFn: () =>
-      orpc.purchaseLifecycle.approveRefund.call({
-        paymentId: refundPending.id,
-      }),
-    onError: (error: Error) => toast.error(error.message),
-    onSuccess: async () => {
-      toast.success("Refund approved");
-      await refreshPurchase();
-    },
-  });
-  const processRefund = useMutation({
-    mutationFn: () =>
-      orpc.purchaseLifecycle.processRefund.call({
-        paymentId: refundPending.id,
-      }),
-    onError: (error: Error) => toast.error(error.message),
-    onSuccess: async () => {
-      toast.success("Refund marked as processing");
-      await refreshPurchase();
-    },
-  });
-
-  return (
-    <Dialog open={orderId !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[100dvh] w-screen max-w-none gap-0 overflow-hidden rounded-none p-0 sm:h-[92dvh] sm:w-[94vw] sm:max-w-6xl sm:rounded-md">
-        <DialogHeader className="border-b px-5 py-4 text-left">
-          <DialogTitle>Purchase lifecycle</DialogTitle>
-          <DialogDescription>
-            {detail?.order?.orderNumber ?? "Loading permanent purchase history"}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="grid grid-cols-2 border-b bg-muted/30 p-2 sm:grid-cols-4">
-          {tabOptions.map((option) => {
-            const Icon = option.icon;
-            return (
-              <Button
-                className="gap-2"
-                key={option.value}
-                onClick={() => setTab(option.value)}
-                variant={tab === option.value ? "default" : "ghost"}
-              >
-                <Icon className="size-4" />
-                {option.label}
-              </Button>
-            );
-          })}
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          {detailQuery.isLoading || !detail ? (
-            <div className="flex h-full items-center justify-center">
-              <Loader2 className="size-6 animate-spin text-primary" />
-            </div>
-          ) : detailQuery.isError ? (
-            <EmptyHistory message="The purchase history could not be loaded." />
-          ) : tab === "purchase" ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border bg-muted/20 p-4">
-                <div>
-                  <p className="font-semibold">{detail.order.orderNumber}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {detail.order.items.length} product line(s) · {money(detail.summary.total)}
-                  </p>
-                </div>
-                {canReturn ? (
-                  <Button
-                    disabled={returnPurchase.isPending}
-                    onClick={() => returnPurchase.mutate()}
-                    variant="outline"
-                  >
-                    {returnPurchase.isPending ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <RotateCcw className="size-4" />
-                    )}
-                    Return Purchase
-                  </Button>
-                ) : null}
-              </div>
-              <div className="overflow-x-auto border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Product</TableHead>
-                      <TableHead className="text-right">Ordered</TableHead>
-                      <TableHead className="text-right">Received</TableHead>
-                      <TableHead className="text-right">Unit price</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {detail.order.items.map((item: any) => (
-                      <TableRow key={item.id}>
-                        <TableCell className="font-medium">{item.productName}</TableCell>
-                        <TableCell className="text-right">
-                          {Number(item.modifiedQty ?? item.quantity).toLocaleString("en-BD")}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {Number(item.receivedQty ?? 0).toLocaleString("en-BD")}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {money(item.modifiedUnitPrice ?? item.unitPrice)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-              {detail.purchaseHistory.length ? (
-                <div className="divide-y border">
-                {detail.purchaseHistory.map((event: any) => (
-                  <div
-                    className="grid gap-2 p-4 sm:grid-cols-[170px_1fr_auto]"
-                    key={event.id}
-                  >
-                    <span className="text-xs text-muted-foreground">
-                      {dateTime(event.occurredAt)}
-                    </span>
-                    <div>
-                      <p className="font-medium">{event.description}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {label(event.category)} history
-                      </p>
-                    </div>
-                    <StatusBadge value={event.toState ?? event.eventType} />
-                  </div>
-                ))}
-                </div>
-              ) : (
-                <EmptyHistory message="No purchase events have been recorded." />
-              )}
-            </div>
-          ) : tab === "payment" ? (
-            <div className="space-y-4">
-              {canPay || refundPending ? (
-                <section className="grid gap-4 border bg-muted/20 p-4 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="purchase-payment-amount">Amount</Label>
-                    <Input
-                      disabled={Boolean(refundPending)}
-                      id="purchase-payment-amount"
-                      inputMode="decimal"
-                      max={
-                        pendingPayment
-                          ? Number(pendingPayment.amount)
-                          : dueAmount
-                      }
-                      onChange={(event) => setPaymentAmount(event.target.value)}
-                      type="number"
-                      value={
-                        refundPending
-                          ? String(
-                              Number(refundPending.amount) -
-                                Number(refundPending.refundedAmount ?? 0),
-                            )
-                          : paymentAmount
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Cash or Bank account</Label>
-                    <Select
-                      onValueChange={setPaymentAccountId}
-                      value={paymentAccountId}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select account" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {paymentAccounts.map((account) => (
-                          <SelectItem key={account.id} value={account.id}>
-                            {account.name} ({money(account.balance)})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="purchase-payment-reference">
-                      Reference
-                    </Label>
-                    <Input
-                      id="purchase-payment-reference"
-                      onChange={(event) =>
-                        setPaymentReference(event.target.value)
-                      }
-                      placeholder="Optional reference"
-                      value={paymentReference}
-                    />
-                  </div>
-                  {refundPending && refundStage === "refund_processed" ? (
-                    <Button
-                      disabled={completeRefund.isPending || !paymentAccountId}
-                      onClick={() => completeRefund.mutate()}
-                    >
-                      {completeRefund.isPending ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : null}
-                      Complete Refund
-                    </Button>
-                  ) : refundPending && refundStage === "refund_approved" ? (
-                    <Button
-                      disabled={processRefund.isPending}
-                      onClick={() => processRefund.mutate()}
-                    >
-                      {processRefund.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
-                      Process Refund
-                    </Button>
-                  ) : refundPending ? (
-                    <Button
-                      disabled={approveRefund.isPending}
-                      onClick={() => approveRefund.mutate()}
-                    >
-                      {approveRefund.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
-                      Approve Refund
-                    </Button>
-                  ) : (
-                    <Button
-                      disabled={completePayment.isPending || !paymentAccountId}
-                      onClick={() => completePayment.mutate()}
-                    >
-                      {completePayment.isPending ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : null}
-                      {pendingPayment ? "Complete Payment" : "Pay Due"}
-                    </Button>
-                  )}
-                </section>
-              ) : null}
-
-              {detail.paymentHistory.length ? (
-                <div className="overflow-x-auto border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Purpose</TableHead>
-                        <TableHead>Method</TableHead>
-                        <TableHead>Reference</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Due after</TableHead>
-                        <TableHead className="text-right">Amount</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {detail.paymentHistory.map((payment: any) => (
-                        <TableRow key={payment.id}>
-                          <TableCell>{dateTime(payment.createdAt)}</TableCell>
-                          <TableCell>
-                            {label(payment.purchasePurpose)}
-                          </TableCell>
-                          <TableCell>{label(payment.method)}</TableCell>
-                          <TableCell>
-                            {payment.referenceNo ??
-                              payment.transactionId ??
-                              "-"}
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge value={payment.status} />
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {money(payment.dueAfter)}
-                          </TableCell>
-                          <TableCell className="text-right font-semibold">
-                            {money(payment.amount)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : (
-                <EmptyHistory message="No payment has been recorded for this purchase." />
-              )}
-            </div>
-          ) : tab === "inventory" ? (
-            detail.inventoryHistory.length ? (
-              <div className="overflow-x-auto border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Reason</TableHead>
-                      <TableHead>Variant</TableHead>
-                      <TableHead className="text-right">Quantity</TableHead>
-                      <TableHead className="text-right">Unit cost</TableHead>
-                      <TableHead className="text-right">Total cost</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {detail.inventoryHistory.map((movement: any) => (
-                      <TableRow key={movement.id}>
-                        <TableCell>{dateTime(movement.occurredAt)}</TableCell>
-                        <TableCell>{label(movement.reason)}</TableCell>
-                        <TableCell>#{movement.variantId}</TableCell>
-                        <TableCell className="text-right">
-                          {Number(movement.quantity).toLocaleString("en-BD")}{" "}
-                          {movement.unit}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {money(movement.unitCost)}
-                        </TableCell>
-                        <TableCell className="text-right font-semibold">
-                          {money(movement.totalCost)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <EmptyHistory message="Inventory is recognized only after products are received." />
-            )
-          ) : detail.accountingHistory.length ? (
-            <div className="space-y-3">
-              {detail.accountingHistory.map((entry: any) => (
-                <section className="border" key={entry.id}>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 p-3">
-                    <div>
-                      <p className="font-semibold">{entry.journalNumber}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {entry.memo}
-                      </p>
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      {dateTime(entry.postedAt)}
-                    </span>
-                  </div>
-                  <div className="divide-y">
-                    {entry.lines.map((line: any) => (
-                      <div
-                        className="grid grid-cols-[1fr_auto_auto] gap-4 px-3 py-2 text-sm"
-                        key={line.id}
-                      >
-                        <span>
-                          {line.accountName ?? line.description ??
-                            `Account #${line.financeAccountId}`}
-                        </span>
-                        <span>Debit {money(line.debit)}</span>
-                        <span>Credit {money(line.credit)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          ) : (
-            <EmptyHistory message="No accounting journal has been posted for this purchase." />
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function PurchaseLifecycleHistory({
   description = "Track purchase, payment, inventory, and accounting states separately.",
   title = "Purchase History",
+  detailBase,
 }: {
   description?: string;
   title?: string;
+  /** Each purchase opens at `${detailBase}/${id}`. */
+  detailBase: string;
 }) {
+  const router = useRouter();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
-  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const historyQuery = useQuery({
     queryFn: () =>
       orpc.purchaseLifecycle.getHistory.call({
@@ -700,12 +188,16 @@ export function PurchaseLifecycleHistory({
               </TableHeader>
               <TableBody>
                 {purchases.map((purchase: any) => (
-                  <TableRow key={purchase.id}>
+                  <TableRow
+                    className="cursor-pointer"
+                    key={purchase.id}
+                    onClick={() => router.push(`${detailBase}/${purchase.id}`)}
+                  >
                     <TableCell className="font-semibold">
                       {purchase.orderNumber}
                     </TableCell>
                     <TableCell>{purchase.sellerName}</TableCell>
-                    <TableCell>{dateTime(purchase.createdAt)}</TableCell>
+                    <TableCell>{historyDateTime(purchase.createdAt)}</TableCell>
                     <TableCell>
                       <StatusBadge value={purchase.purchaseStatus} />
                     </TableCell>
@@ -719,16 +211,21 @@ export function PurchaseLifecycleHistory({
                       <StatusBadge value={purchase.financialStatus} />
                     </TableCell>
                     <TableCell className="text-right font-semibold">
-                      {money(purchase.total)}
+                      {historyMoney(purchase.total)}
                     </TableCell>
                     <TableCell>
                       <Button
-                        aria-label={`View ${purchase.orderNumber}`}
-                        onClick={() => setSelectedOrderId(purchase.id)}
+                        asChild
+                        onClick={(event) => event.stopPropagation()}
                         size="icon"
                         variant="outline"
                       >
-                        <Eye className="size-4" />
+                        <Link
+                          aria-label={`View ${purchase.orderNumber}`}
+                          href={`${detailBase}/${purchase.id}`}
+                        >
+                          <Eye className="size-4" />
+                        </Link>
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -747,13 +244,13 @@ export function PurchaseLifecycleHistory({
                       {purchase.sellerName}
                     </p>
                   </div>
-                  <Button
-                    aria-label={`View ${purchase.orderNumber}`}
-                    onClick={() => setSelectedOrderId(purchase.id)}
-                    size="icon"
-                    variant="outline"
-                  >
-                    <Eye className="size-4" />
+                  <Button asChild size="icon" variant="outline">
+                    <Link
+                      aria-label={`View ${purchase.orderNumber}`}
+                      href={`${detailBase}/${purchase.id}`}
+                    >
+                      <Eye className="size-4" />
+                    </Link>
                   </Button>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
@@ -776,9 +273,9 @@ export function PurchaseLifecycleHistory({
                 </div>
                 <div className="mt-4 flex items-center justify-between border-t pt-3 text-sm">
                   <span className="text-muted-foreground">
-                    {dateTime(purchase.createdAt)}
+                    {historyDateTime(purchase.createdAt)}
                   </span>
-                  <span className="font-semibold">{money(purchase.total)}</span>
+                  <span className="font-semibold">{historyMoney(purchase.total)}</span>
                 </div>
               </article>
             ))}
@@ -811,11 +308,6 @@ export function PurchaseLifecycleHistory({
           </div>
         </div>
       ) : null}
-
-      <DetailDialog
-        orderId={selectedOrderId}
-        onOpenChange={(open) => !open && setSelectedOrderId(null)}
-      />
     </div>
   );
 }

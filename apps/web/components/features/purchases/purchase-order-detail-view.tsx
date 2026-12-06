@@ -34,6 +34,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { orpc } from "@/utils/orpc";
 import { cn } from "@/lib/utils";
+import { purchaseCharges } from "./purchase-order-charges";
 import { PurchaseOrderStatusBadge } from "./purchase-order-status";
 
 /** The same for a retailer and a wholesaler (one server helper builds it). */
@@ -124,25 +125,15 @@ export function PurchaseOrderDetailView({
   const isMobile = useIsMobile();
   const { purchase, items, handoffOtps } = order;
   const payment = purchase.payment;
-  const subtotal = Number(order.subtotal) || 0;
-  const discount = Number(order.discount) || 0;
-  const vat = Number(order.taxAmount) || 0;
-  const deliveryCharge =
-    (Number(order.shippingCost) || 0) +
-    (Number(order.deliveryFee) || 0) +
-    (Number(order.shippingFee) || 0);
-  const grandTotal = Number(order.total) || 0;
-  // Whatever the total holds beyond the itemised lines.
-  const otherCharge = Math.max(
-    0,
-    Math.round(
-      (grandTotal - (subtotal - discount + vat + deliveryCharge)) * 100,
-    ) / 100,
-  );
-  const discountPercent =
-    subtotal > 0 && discount > 0
-      ? ` (${Math.round((discount / subtotal) * 1000) / 10}%)`
-      : "";
+  const {
+    subtotal,
+    discount,
+    discountPercent,
+    vat,
+    deliveryCharge,
+    otherCharge,
+    grandTotal,
+  } = purchaseCharges(order);
   const showInvoiceActions =
     !!actions.onReceiveInvoice &&
     purchase.invoices.some((invoice) => invoice.canReceive || invoice.received);
