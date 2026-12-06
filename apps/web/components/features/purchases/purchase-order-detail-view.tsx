@@ -35,6 +35,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import type { orpc } from "@/utils/orpc";
 import { cn } from "@/lib/utils";
 import { purchaseCharges } from "./purchase-order-charges";
+import type { OrderChargeRates } from "@bikalpo-project/api/lib/order-charges";
 import {
   type PurchaseOrderNotesInput,
   type PurchaseOrderProof,
@@ -69,6 +70,8 @@ export type PurchaseOrderDetailModel = {
   shippingCost: unknown;
   deliveryFee: unknown;
   shippingFee: unknown;
+  otherCharge: unknown;
+  chargeRates: OrderChargeRates | null;
   total: unknown;
   customerNote: string | null;
   adminNote: string | null;
@@ -137,11 +140,11 @@ export function PurchaseOrderDetailView({
   const {
     subtotal,
     discount,
-    discountPercent,
     vat,
     deliveryCharge,
     otherCharge,
     grandTotal,
+    percent,
   } = purchaseCharges(order);
   const showInvoiceActions =
     !!actions.onReceiveInvoice &&
@@ -315,10 +318,13 @@ export function PurchaseOrderDetailView({
         </Table>
         <dl className="ml-auto w-full max-w-xs space-y-1 border-t px-4 py-3 text-sm sm:border-l">
           <Amount label="Subtotal" value={subtotal} />
-          <Amount label={`Discount${discountPercent}`} value={-discount} />
-          <Amount label="VAT" value={vat} />
-          <Amount label="Delivery Charge" value={deliveryCharge} />
-          <Amount label="Other Charge" value={otherCharge} />
+          <Amount label={`Discount${percent.discount}`} value={-discount} />
+          <Amount label={`VAT${percent.vat}`} value={vat} />
+          <Amount
+            label={`Delivery Charge${percent.delivery}`}
+            value={deliveryCharge}
+          />
+          <Amount label={`Other Charge${percent.other}`} value={otherCharge} />
           <Amount label="Grand Total" value={grandTotal} total />
         </dl>
       </Panel>

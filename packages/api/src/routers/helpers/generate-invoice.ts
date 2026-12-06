@@ -68,6 +68,7 @@ export async function generateInvoiceFromOrder(orderId: number) {
                     ? orderData.shippingFee
                     : orderData.shippingCost,
             taxAmount: orderData.taxAmount,
+            otherCharge: orderData.otherCharge,
             grandTotal: orderData.total,
             paidAmount: orderData.paidAmount,
             dueAmount: orderData.dueAmount,

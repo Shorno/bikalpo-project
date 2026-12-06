@@ -122,6 +122,10 @@ export const invoice = pgTable(
         shippingCharge: decimal("shipping_charge", { precision: 10, scale: 2 })
             .default("0")
             .notNull(),
+        /** The order's Other Charge, billed on its first invoice. */
+        otherCharge: decimal("other_charge", { precision: 10, scale: 2 })
+            .default("0")
+            .notNull(),
         taxAmount: decimal("tax_amount", { precision: 10, scale: 2 })
             .default("0")
             .notNull(),

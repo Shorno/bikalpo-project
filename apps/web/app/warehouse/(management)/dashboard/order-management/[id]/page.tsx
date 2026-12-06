@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  computeOrderCharges,
+  type OrderChargeEntries,
+  orderChargeRateLabel,
+} from "@bikalpo-project/api/lib/order-charges";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -25,6 +30,7 @@ import { getRetailerOrderItemCylinderSaleLabel } from "@/components/features/ord
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
+import { OrderChargesEditor } from "./_components/order-charges-editor";
 import { OrderSourceBadge } from "./_components/order-source-badge";
 
 /* ── Helpers ─────────────────────────────────────────────── */
@@ -42,16 +48,17 @@ function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
 }
 
-function formatPercent(value: unknown) {
-  const percent = toNumber(value);
-  return percent.toLocaleString("en-BD", {
-    maximumFractionDigits: percent % 1 === 0 ? 0 : 2,
-  });
-}
+const NO_CHARGES: OrderChargeEntries = {
+  discount: { mode: "amount", value: 0 },
+  vat: { mode: "amount", value: 0 },
+  delivery: { mode: "amount", value: 0 },
+  other: { mode: "amount", value: 0 },
+};
 
 function getLivePricingSummary(
   order: any,
   approvedQty: Record<number, number>,
+  entries: OrderChargeEntries,
 ) {
   const approvedSubtotal = roundMoney(
     order.items.reduce((sum: number, item: any) => {
@@ -60,34 +67,14 @@ function getLivePricingSummary(
       return sum + qty * price;
     }, 0),
   );
-
-  const serverSummary = order.pricingSummary;
-  const storedSubtotal = toNumber(order.subtotal);
-  const storedDiscount = toNumber(order.discount);
-  const derivedDiscountPercent =
-    storedSubtotal > 0 ? (storedDiscount / storedSubtotal) * 100 : 0;
-  const discountPercent = toNumber(
-    serverSummary?.discountPercent ?? derivedDiscountPercent,
-  );
-  const discountAmount = Math.min(
-    approvedSubtotal,
-    roundMoney(approvedSubtotal * (discountPercent / 100)),
-  );
-  const shippingCost = roundMoney(
-    toNumber(serverSummary?.shippingCost ?? order.shippingCost),
-  );
-  const finalTotal = Math.max(
-    0,
-    roundMoney(approvedSubtotal - discountAmount + shippingCost),
-  );
+  const charges = computeOrderCharges(approvedSubtotal, entries);
 
   return {
+    charges,
     approvedSubtotal,
-    discountAmount,
-    discountPercent,
-    shippingCost,
-    finalTotal,
-    hasDiscount: discountAmount > 0,
+    discountAmount: charges.discount,
+    finalTotal: charges.total,
+    hasDiscount: charges.discount > 0,
   };
 }
 
@@ -156,6 +143,36 @@ function getStatus(status: string, requiresBuyerAcceptance?: boolean) {
   };
 }
 
+function ChargeLine({
+  label,
+  rate,
+  value,
+}: {
+  label: string;
+  rate?: number;
+  value: number;
+}) {
+  if (!value) return null;
+  const percent = orderChargeRateLabel(rate);
+  return (
+    <div className="flex items-center justify-between">
+      <span className="text-muted-foreground">
+        {label}
+        {percent ? ` (${percent})` : ""}
+      </span>
+      <span
+        className={cn(
+          "font-medium tabular-nums",
+          value < 0 && "text-red-600",
+        )}
+      >
+        {value < 0 ? "-" : ""}
+        {formatMoney(Math.abs(value))}
+      </span>
+    </div>
+  );
+}
+
 /* ── Page ────────────────────────────────────────────────── */
 
 export default function OrderManagementDetailPage() {
@@ -165,6 +182,8 @@ export default function OrderManagementDetailPage() {
 
   const [approvedQty, setApprovedQty] = useState<Record<number, number>>({});
   const [approvalNote, setApprovalNote] = useState("");
+  const [chargeEntries, setChargeEntries] =
+    useState<OrderChargeEntries>(NO_CHARGES);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["warehouse", "order-management-detail", orderId],
@@ -180,6 +199,12 @@ export default function OrderManagementDetailPage() {
     }
     setApprovedQty(next);
   }, [data?.order.items]);
+
+  // Start the charge form from what the order already carries.
+  const serverChargeEntries = data?.order.pricingSummary?.chargeEntries;
+  useEffect(() => {
+    if (serverChargeEntries) setChargeEntries(serverChargeEntries);
+  }, [serverChargeEntries]);
 
   const reviewMutation = useMutation({
     mutationFn: (
@@ -236,19 +261,15 @@ export default function OrderManagementDetailPage() {
     : null;
   const isPending = order?.status === "pending";
 
-  const pricingSummary = useMemo(() => {
-    if (!order?.items) {
-      return {
-        approvedSubtotal: 0,
-        discountAmount: 0,
-        discountPercent: 0,
-        shippingCost: 0,
-        finalTotal: 0,
-        hasDiscount: false,
-      };
-    }
-    return getLivePricingSummary(order, approvedQty);
-  }, [approvedQty, order]);
+  const pricingSummary = useMemo(
+    () =>
+      getLivePricingSummary(
+        order?.items ? order : { items: [] },
+        approvedQty,
+        chargeEntries,
+      ),
+    [approvedQty, order, chargeEntries],
+  );
 
   const totalRequestedQty = useMemo(() => {
     if (!order?.items) return 0;
@@ -268,6 +289,7 @@ export default function OrderManagementDetailPage() {
       orderId: order.id,
       decision: "accept",
       approvalNote: approvalNote.trim() || undefined,
+      charges: chargeEntries,
       items: order.items.map((item: any) => ({
         itemId: item.id,
         approvedQty: Math.max(0, Number(approvedQty[item.id] ?? item.quantity)),
@@ -591,33 +613,52 @@ export default function OrderManagementDetailPage() {
           />
         </div>
         <div className="flex justify-end p-5">
-          <div className="w-full max-w-xs space-y-2 text-sm">
+          <div
+            className={cn(
+              "w-full space-y-2 text-sm",
+              isPending ? "max-w-sm" : "max-w-xs",
+            )}
+          >
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Subtotal</span>
               <span className="font-medium tabular-nums">
                 {formatMoney(pricingSummary.approvedSubtotal)}
               </span>
             </div>
-            {pricingSummary.hasDiscount && (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">
-                  {order.orderSource === "estimate"
-                    ? "Estimate Discount"
-                    : "Discount"}{" "}
-                  ({formatPercent(pricingSummary.discountPercent)}%)
-                </span>
-                <span className="font-medium tabular-nums text-red-600">
-                  -{formatMoney(pricingSummary.discountAmount)}
-                </span>
-              </div>
-            )}
-            {pricingSummary.shippingCost > 0 && (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Shipping</span>
-                <span className="font-medium tabular-nums">
-                  {formatMoney(pricingSummary.shippingCost)}
-                </span>
-              </div>
+            {isPending ? (
+              <OrderChargesEditor
+                entries={chargeEntries}
+                amounts={pricingSummary.charges}
+                disabled={reviewMutation.isPending}
+                onChange={setChargeEntries}
+              />
+            ) : (
+              <>
+                <ChargeLine
+                  label={
+                    order.orderSource === "estimate"
+                      ? "Estimate Discount"
+                      : "Discount"
+                  }
+                  rate={order.chargeRates?.discount ?? pricingSummary.charges.rates.discount}
+                  value={-pricingSummary.charges.discount}
+                />
+                <ChargeLine
+                  label="VAT"
+                  rate={order.chargeRates?.vat}
+                  value={pricingSummary.charges.vat}
+                />
+                <ChargeLine
+                  label="Delivery Charge"
+                  rate={order.chargeRates?.delivery}
+                  value={pricingSummary.charges.delivery}
+                />
+                <ChargeLine
+                  label="Other Charge"
+                  rate={order.chargeRates?.other}
+                  value={pricingSummary.charges.other}
+                />
+              </>
             )}
             <Separator className="my-2.5" />
             <div className="flex items-center justify-between">

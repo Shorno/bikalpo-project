@@ -226,11 +226,56 @@ test("full invoice snapshots reconcile checkout totals and outstanding due", () 
 		taxAmount: 45,
 		deliveryCharge: 20,
 		shippingCharge: 10,
+		otherCharge: 0,
 		grandTotal: 975,
 		paidAmount: 500,
 		returnAmount: 0,
 		dueAmount: 475,
 	});
+});
+
+test("other charge is billed once, on the first invoice, even for self pickup", () => {
+	const base = {
+		subtotal: 500,
+		approvedSubtotal: 1_000,
+		fullyInvoiced: false,
+		fulfillmentMode: "self_pickup" as const,
+		orderTotals: {
+			discount: 0,
+			productDiscount: 0,
+			couponDiscount: 0,
+			rewardDiscount: 0,
+			taxAmount: 0,
+			deliveryFee: 80,
+			shippingFee: 0,
+			otherCharge: 350,
+			paidAmount: 0,
+			returnAmount: 0,
+		},
+		allocated: {
+			discount: 0,
+			productDiscount: 0,
+			couponDiscount: 0,
+			rewardDiscount: 0,
+			taxAmount: 0,
+			paidAmount: 0,
+			returnAmount: 0,
+		},
+	};
+	const first = calculateDispatchInvoiceSnapshot({
+		...base,
+		hasExistingInvoices: false,
+	});
+	assert.equal(first.otherCharge, 350);
+	assert.equal(first.deliveryCharge, 0);
+	assert.equal(first.grandTotal, 850);
+
+	const second = calculateDispatchInvoiceSnapshot({
+		...base,
+		hasExistingInvoices: true,
+	});
+	assert.equal(second.otherCharge, 0);
+	assert.equal(second.grandTotal, 500);
 });
 
 test("split invoices allocate checkout values without double counting", () => {

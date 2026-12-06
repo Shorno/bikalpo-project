@@ -162,6 +162,20 @@ export const order = pgTable(
         shippingFee: decimal("shipping_fee", { precision: 10, scale: 2 })
             .default("0")
             .notNull(),
+        /** Other Charge the wholesaler adds when confirming the order. */
+        otherCharge: decimal("other_charge", { precision: 10, scale: 2 })
+            .default("0")
+            .notNull(),
+        /**
+         * Percentages for charges the wholesaler entered as a % (discount,
+         * vat, delivery, other). A charge missing here was a fixed amount.
+         */
+        chargeRates: jsonb("charge_rates").$type<{
+            discount?: number;
+            vat?: number;
+            delivery?: number;
+            other?: number;
+        }>(),
         paidAmount: decimal("paid_amount", { precision: 10, scale: 2 })
             .default("0")
             .notNull(),

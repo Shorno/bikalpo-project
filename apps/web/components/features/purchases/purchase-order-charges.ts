@@ -1,13 +1,18 @@
+import {
+  type OrderChargeRates,
+  orderChargeRateLabel,
+} from "@bikalpo-project/api/lib/order-charges";
+
 /** The money lines of a purchase, from subtotal down to grand total. */
 export type PurchaseCharges = {
   subtotal: number;
   discount: number;
-  /** e.g. " (5%)", or "" when there is no discount. */
-  discountPercent: string;
   vat: number;
   deliveryCharge: number;
   otherCharge: number;
   grandTotal: number;
+  /** e.g. " (5%)" when the supplier entered the charge as a percentage. */
+  percent: { discount: string; vat: string; delivery: string; other: string };
 };
 
 type ChargeFields = {
@@ -17,11 +22,17 @@ type ChargeFields = {
   shippingCost?: unknown;
   deliveryFee?: unknown;
   shippingFee?: unknown;
+  otherCharge?: unknown;
+  chargeRates?: OrderChargeRates | null;
   total?: unknown;
 };
 
 const amount = (value: unknown) => Number(value) || 0;
 const round = (value: number) => Math.round(value * 100) / 100;
+const label = (rate: number | undefined) => {
+  const text = orderChargeRateLabel(rate);
+  return text ? ` (${text})` : "";
+};
 
 export function purchaseCharges(order: ChargeFields): PurchaseCharges {
   const subtotal = amount(order.subtotal);
@@ -35,21 +46,34 @@ export function purchaseCharges(order: ChargeFields): PurchaseCharges {
       ? shippingCost
       : amount(order.deliveryFee) + amount(order.shippingFee);
   const grandTotal = amount(order.total);
-  // Whatever the total holds beyond the itemised lines.
-  const otherCharge = Math.max(
-    0,
-    round(grandTotal - (subtotal - discount + vat + deliveryCharge)),
-  );
+  // The supplier's Other Charge; older orders keep whatever the total holds
+  // beyond the itemised lines.
+  const storedOther = amount(order.otherCharge);
+  const otherCharge =
+    storedOther > 0
+      ? storedOther
+      : Math.max(
+          0,
+          round(grandTotal - (subtotal - discount + vat + deliveryCharge)),
+        );
+  const rates = order.chargeRates ?? {};
+  const discountRate =
+    rates.discount ??
+    (subtotal > 0 && discount > 0
+      ? Math.round((discount / subtotal) * 1000) / 10
+      : undefined);
   return {
     subtotal,
     discount,
-    discountPercent:
-      subtotal > 0 && discount > 0
-        ? ` (${Math.round((discount / subtotal) * 1000) / 10}%)`
-        : "",
     vat,
     deliveryCharge,
     otherCharge,
     grandTotal,
+    percent: {
+      discount: discount > 0 ? label(discountRate) : "",
+      vat: vat > 0 ? label(rates.vat) : "",
+      delivery: deliveryCharge > 0 ? label(rates.delivery) : "",
+      other: otherCharge > 0 ? label(rates.other) : "",
+    },
   };
 }

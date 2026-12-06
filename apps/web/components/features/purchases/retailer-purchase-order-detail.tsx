@@ -114,6 +114,8 @@ export function RetailerPurchaseOrderDetail({
         shippingCost: order.shippingCost,
         deliveryFee: order.deliveryFee,
         shippingFee: order.shippingFee,
+        otherCharge: order.otherCharge,
+        chargeRates: order.chargeRates ?? null,
         total: order.total,
         customerNote: order.customerNote,
         adminNote: order.adminNote,

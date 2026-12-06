@@ -186,6 +186,8 @@ export function calculateDispatchInvoiceSnapshot(input: {
 		taxAmount: number;
 		deliveryFee: number;
 		shippingFee: number;
+		/** Billed whole on the first invoice, like the delivery fee. */
+		otherCharge?: number;
 		paidAmount: number;
 		returnAmount: number;
 	};
@@ -237,13 +239,18 @@ export function calculateDispatchInvoiceSnapshot(input: {
 		input.fulfillmentMode === "self_pickup" || input.hasExistingInvoices
 			? 0
 			: input.orderTotals.shippingFee;
+	// Not a delivery cost, so a self-pickup still pays it.
+	const otherCharge = input.hasExistingInvoices
+		? 0
+		: (input.orderTotals.otherCharge ?? 0);
 	const grandTotal = Math.max(
 		0,
 		input.subtotal -
 			discountAmount +
 			taxAmount +
 			deliveryCharge +
-			shippingCharge,
+			shippingCharge +
+			otherCharge,
 	);
 	const paidAmount = Math.min(
 		grandTotal,
@@ -262,6 +269,7 @@ export function calculateDispatchInvoiceSnapshot(input: {
 		taxAmount,
 		deliveryCharge,
 		shippingCharge,
+		otherCharge,
 		grandTotal,
 		paidAmount,
 		returnAmount,
@@ -488,6 +496,7 @@ export async function createDispatchInvoiceForOrder(input: {
 				taxAmount: Number(existingOrder.taxAmount),
 				deliveryFee,
 				shippingFee,
+				otherCharge: Number(existingOrder.otherCharge),
 				paidAmount: Number(existingOrder.paidAmount),
 				returnAmount: Number(existingOrder.returnAmount),
 			},
@@ -547,6 +556,7 @@ export async function createDispatchInvoiceForOrder(input: {
 				rewardDiscount: money(invoiceSnapshot.rewardDiscount),
 				deliveryCharge: money(invoiceSnapshot.deliveryCharge),
 				shippingCharge: money(invoiceSnapshot.shippingCharge),
+				otherCharge: money(invoiceSnapshot.otherCharge),
 				taxAmount: money(invoiceSnapshot.taxAmount),
 				grandTotal: money(invoiceSnapshot.grandTotal),
 				paidAmount: money(invoiceSnapshot.paidAmount),
