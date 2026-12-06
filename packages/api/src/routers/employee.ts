@@ -4,6 +4,10 @@ import { user } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import {
+    assertEmployeePhoneAvailable,
+    employeePhoneSchema,
+} from "../lib/employee-phone";
 
 import { adminProcedure } from "../index";
 
@@ -14,14 +18,14 @@ const createEmployeeSchema = z.object({
     name: z.string().min(2).max(100).trim(),
     email: z.string().email().trim(),
     password: z.string().min(8).max(100),
-    phoneNumber: z.string().max(20).optional(),
+    phoneNumber: employeePhoneSchema,
     role: employeeRoleSchema,
 });
 
 const updateEmployeeSchema = z.object({
     id: z.string(),
     name: z.string().min(2).max(100).trim().optional(),
-    phoneNumber: z.string().max(20).optional(),
+    phoneNumber: employeePhoneSchema,
 });
 
 const resetPasswordSchema = z.object({
@@ -97,6 +101,7 @@ export const employeeRouter = {
         })
         .input(createEmployeeSchema)
         .handler(async ({ input }) => {
+            await assertEmployeePhoneAvailable(input.phoneNumber);
             // Create user via Better Auth admin API with the correct role directly
             const newUser = await auth.api.createUser({
                 body: {
@@ -105,7 +110,7 @@ export const employeeRouter = {
                     name: input.name,
                     role: input.role, // Directly assign salesman or deliveryman role
                     data: {
-                        phoneNumber: input.phoneNumber || null,
+                        phoneNumber: input.phoneNumber ?? null,
                     },
                 },
             });
@@ -148,8 +153,10 @@ export const employeeRouter = {
         .handler(async ({ input }) => {
             const updateData: Record<string, string | null> = {};
             if (input.name !== undefined) updateData.name = input.name;
-            if (input.phoneNumber !== undefined)
+            if (input.phoneNumber !== undefined) {
+                await assertEmployeePhoneAvailable(input.phoneNumber, input.id);
                 updateData.phoneNumber = input.phoneNumber;
+            }
 
             if (Object.keys(updateData).length === 0) {
                 return { message: "No changes to apply" };

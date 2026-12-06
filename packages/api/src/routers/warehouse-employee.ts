@@ -14,6 +14,10 @@ import {
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import {
+	assertEmployeePhoneAvailable,
+	employeePhoneSchema,
+} from "../lib/employee-phone";
 
 import { warehouseProcedure } from "../index";
 
@@ -27,14 +31,14 @@ const createEmployeeSchema = z.object({
 	name: z.string().trim().min(2).max(100),
 	email: z.string().trim().email(),
 	password: z.string().min(8).max(100),
-	phoneNumber: z.string().trim().max(20).optional(),
+	phoneNumber: employeePhoneSchema,
 	role: employeeRoleSchema,
 });
 
 const updateEmployeeSchema = z.object({
 	id: z.string(),
 	name: z.string().trim().min(2).max(100).optional(),
-	phoneNumber: z.string().trim().max(20).optional(),
+	phoneNumber: employeePhoneSchema,
 });
 
 const resetPasswordSchema = z.object({
@@ -885,6 +889,8 @@ export const warehouseEmployeeRouter = {
 		.handler(async ({ input, context }) => {
 			const warehouseId = context.session.user.id;
 
+			await assertEmployeePhoneAvailable(input.phoneNumber);
+
 			// Create user via Better Auth admin API
 			const newUser = await auth.api.createUser({
 				body: {
@@ -893,7 +899,7 @@ export const warehouseEmployeeRouter = {
 					name: input.name,
 					role: input.role,
 					data: {
-						phoneNumber: input.phoneNumber || null,
+						phoneNumber: input.phoneNumber ?? null,
 					},
 				},
 			});
@@ -953,8 +959,10 @@ export const warehouseEmployeeRouter = {
 
 			const updateData: Record<string, string | null> = {};
 			if (input.name !== undefined) updateData.name = input.name;
-			if (input.phoneNumber !== undefined)
+			if (input.phoneNumber !== undefined) {
+				await assertEmployeePhoneAvailable(input.phoneNumber, input.id);
 				updateData.phoneNumber = input.phoneNumber;
+			}
 
 			if (Object.keys(updateData).length === 0) {
 				return { message: "No changes to apply" };

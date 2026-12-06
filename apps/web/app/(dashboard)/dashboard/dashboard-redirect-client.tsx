@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { isShopPortalRole } from "@bikalpo-project/auth/shop-staff-access";
 import { authClient } from "@/lib/auth-client";
 import { getDeliverySubdomainUrl } from "@/lib/delivery-routing";
+import { getWarehouseSubdomainUrl } from "@/lib/portal-redirect";
 import { ADMIN_BASE } from "@/lib/routes";
 import { getSalesSubdomainUrl } from "@/lib/sales-routing";
 import { getShopSubdomainUrl } from "@/lib/shop-routing";
@@ -37,13 +38,18 @@ export function DashboardRedirectClient() {
       case "salesman":
         window.location.href = `${getSalesSubdomainUrl()}/dashboard`;
         return;
-      case "deliveryman":
-        window.location.href = `${getDeliverySubdomainUrl()}/dashboard`;
+      case "deliveryman": {
+        const warehouseId = (session.user as { warehouseId?: string | null })
+          .warehouseId;
+        if (warehouseId) {
+          window.location.href = `${getDeliverySubdomainUrl()}/dashboard`;
+        } else {
+          router.replace("/deliveryman/dashboard");
+        }
         return;
+      }
       case "warehouse":
-        window.location.href =
-          process.env.NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL ||
-          "http://warehouse.bikalpo.localhost:3001";
+        window.location.href = `${getWarehouseSubdomainUrl()}/dashboard`;
         return;
       case "consumer":
         router.replace("/");

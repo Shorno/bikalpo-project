@@ -1,12 +1,9 @@
 "use client";
 
-import { isShopPortalRole } from "@bikalpo-project/auth/shop-staff-access";
 import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
-import { getDeliverySubdomainUrl } from "@/lib/delivery-routing";
 import { getDevelopmentOtp } from "@/lib/development-otp";
-import { getSalesSubdomainUrl } from "@/lib/sales-routing";
-import { getShopSubdomainUrl } from "@/lib/shop-routing";
+import { getPortalHomeUrl } from "@/lib/portal-redirect";
 
 type AuthStep = "phone" | "otp" | "name" | "done";
 type AuthMethod = "phone" | "email";
@@ -62,30 +59,8 @@ export function PhoneAuthFlow({ onComplete }: PhoneAuthFlowProps) {
     document.cookie = `user-role=${role};path=/;domain=.bikalpo.localhost;max-age=${60 * 60 * 24 * 30}`;
   };
 
-  const getRedirectUrl = (role?: string, warehouseId?: string | null) => {
-    if (!role || role === "customer" || role === "consumer") return null;
-
-    if (role === "deliveryman" && warehouseId) {
-      return `${getDeliverySubdomainUrl()}/dashboard`;
-    }
-    if (role === "deliveryman") {
-      return "http://bikalpo.localhost:3001/deliveryman/dashboard";
-    }
-    if (role === "warehouse") {
-      return "http://warehouse.bikalpo.localhost:3001/dashboard";
-    }
-    if (isShopPortalRole(role)) {
-      return `${getShopSubdomainUrl()}/dashboard`;
-    }
-    if (role === "salesman") {
-      return `${getSalesSubdomainUrl()}/dashboard`;
-    }
-    if (role === "admin") {
-      return "/dashboard";
-    }
-
-    return null;
-  };
+  const getRedirectUrl = (role?: string, warehouseId?: string | null) =>
+    getPortalHomeUrl(role, warehouseId);
 
   const getSessionUser = async (fallback?: AuthUser) => {
     let role = fallback?.role;

@@ -1,12 +1,9 @@
 "use client";
 
-import { isShopPortalRole } from "@bikalpo-project/auth/shop-staff-access";
 import { AuthModal } from "@/components/features/auth/auth-modal";
 import { PublicHeader } from "@/components/layout/public-header";
 import { authClient } from "@/lib/auth-client";
-import { getDeliverySubdomainUrl } from "@/lib/delivery-routing";
-import { getSalesSubdomainUrl } from "@/lib/sales-routing";
-import { getShopSubdomainUrl } from "@/lib/shop-routing";
+import { getPortalHomeUrl } from "@/lib/portal-redirect";
 
 function getSafeConsumerRedirect() {
   const redirect = new URLSearchParams(window.location.search).get("redirect");
@@ -48,14 +45,9 @@ export function LoginPageClient() {
       /* cookie fallback */
     }
 
-    if (isShopPortalRole(role)) {
-      window.location.href = `${getShopSubdomainUrl()}/dashboard`;
-    } else if (role === "salesman") {
-      window.location.href = `${getSalesSubdomainUrl()}/dashboard`;
-    } else if (role === "deliveryman" && warehouseId) {
-      window.location.href = `${getDeliverySubdomainUrl()}/dashboard`;
-    } else if (role === "admin" || role === "deliveryman") {
-      window.location.href = "/dashboard";
+    const portalUrl = getPortalHomeUrl(role, warehouseId);
+    if (portalUrl) {
+      window.location.href = portalUrl;
     } else if (!role || role === "consumer" || role === "customer") {
       window.location.href = getSafeConsumerRedirect() || "/";
     } else {
