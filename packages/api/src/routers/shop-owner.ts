@@ -179,6 +179,10 @@ import {
   purchaseOrderSummary,
   purchaseOverview,
 } from "./helpers/purchase-order-board";
+import {
+  purchaseOrderNotesInput,
+  savePurchaseOrderNotes,
+} from "./helpers/purchase-order-notes";
 import { PURCHASE_ORDER_STAGES } from "./helpers/purchase-order-stage";
 import { getOwnerProductKpis } from "./helpers/owner-product-kpis";
 import { convertB2bOrderToRetailInventory } from "./helpers/b2b-conversion";
@@ -3644,6 +3648,22 @@ const orderQueries = {
         ),
       };
     }),
+
+  /** Save the retailer's note and proof documents on a purchase order. */
+  updatePurchaseOrderNotes: permission("shop_purchase_orders", "create")
+    .route({
+      method: "POST",
+      path: "/shop-owner/purchase-order-notes",
+      tags: ["Shop Owner"],
+      summary: "Save a purchase order's note and proof documents",
+    })
+    .input(purchaseOrderNotesInput)
+    .handler(({ context, input }) =>
+      savePurchaseOrderNotes(
+        eq(order.userId, shopTenantId(context.session.user)),
+        input,
+      ),
+    ),
 
   /**
    * Get full details for a single purchase order.

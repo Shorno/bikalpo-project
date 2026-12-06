@@ -9,6 +9,7 @@ import {
   useMarkPurchaseReceived,
   usePurchaseOrderDetail,
   useRejectPurchaseModification,
+  useSavePurchaseOrderNotes,
 } from "@/hooks/use-shop-owner-api";
 import {
   type BatchDetails,
@@ -43,6 +44,7 @@ export function RetailerPurchaseOrderDetail({
   const cancelMutation = useCancelPurchaseOrder();
   const acceptEdit = useAcceptPurchaseModification();
   const rejectEdit = useRejectPurchaseModification();
+  const saveNotes = useSavePurchaseOrderNotes();
   const [showReceive, setShowReceive] = useState(false);
   const [showCancel, setShowCancel] = useState(false);
   const [receivedItems, setReceivedItems] = useState<Record<number, number>>(
@@ -115,11 +117,14 @@ export function RetailerPurchaseOrderDetail({
         total: order.total,
         customerNote: order.customerNote,
         adminNote: order.adminNote,
+        buyerProofs: order.buyerProofs ?? [],
         purchase,
         handoffOtps: (delivery.handoffOtps ?? []) as PurchaseOrderHandoffOtp[],
       }}
       actions={{
         paymentHref: "/dashboard/finance/payable",
+        onSaveNotes: (input) =>
+          saveNotes.mutateAsync({ orderId: order.id, ...input }),
         onCancel: isCancellable ? () => setShowCancel(true) : undefined,
         onReceive: isReceivable ? openReceive : undefined,
         onAcceptEdit: () => acceptEdit.mutate({ orderId: order.id }),

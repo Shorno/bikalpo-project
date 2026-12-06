@@ -161,6 +161,10 @@ import {
   purchaseOrderSummary,
   purchaseOverview,
 } from "./helpers/purchase-order-board";
+import {
+  purchaseOrderNotesInput,
+  savePurchaseOrderNotes,
+} from "./helpers/purchase-order-notes";
 import { PURCHASE_ORDER_STAGES } from "./helpers/purchase-order-stage";
 import { getCartonInventoryUnits } from "./helpers/carton-units";
 import {
@@ -5483,6 +5487,25 @@ const orderQueries = {
         },
       };
     }),
+
+  /** Save the wholesaler's note and proof documents on its supplier purchase. */
+  updatePurchaseOrderNotes: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/purchase-order-notes",
+      tags: ["Warehouse"],
+      summary: "Save a supplier purchase's note and proof documents",
+    })
+    .input(purchaseOrderNotesInput)
+    .handler(({ context, input }) =>
+      savePurchaseOrderNotes(
+        and(
+          eq(order.userId, context.session.user.id),
+          eq(order.orderType, "b2b"),
+        )!,
+        input,
+      ),
+    ),
 
   getMyOrderDetail: warehouseProcedure
     .route({

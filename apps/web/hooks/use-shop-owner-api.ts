@@ -512,6 +512,20 @@ export function useMarkPurchaseReceived() {
 }
 
 /** Cancel a purchase order */
+/** Save the retailer's note and proof files on a purchase order (the caller toasts). */
+export function useSavePurchaseOrderNotes() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof orpc.shopOwner.updatePurchaseOrderNotes.call>[0],
+    ) => orpc.shopOwner.updatePurchaseOrderNotes.call(input),
+    onSuccess: () =>
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOrderDetail.key(),
+      }),
+  });
+}
+
 export function useCancelPurchaseOrder() {
   const qc = useQueryClient();
   return useMutation({

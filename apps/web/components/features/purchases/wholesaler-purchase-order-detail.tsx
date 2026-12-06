@@ -105,6 +105,7 @@ export function WholesalerPurchaseOrderDetail({
         total: order.total,
         customerNote: order.customerNote,
         adminNote: order.adminNote,
+        buyerProofs: order.buyerProofs ?? [],
         purchase,
         handoffOtps: shipments
           .filter((row) => row.otp)
@@ -120,6 +121,8 @@ export function WholesalerPurchaseOrderDetail({
       }}
       actions={{
         paymentHref: "/warehouse/dashboard/finance/payable",
+        onSaveNotes: (input) =>
+          actions.saveNotes.mutateAsync({ orderId: order.id, ...input }),
         onCancel: isCancellable ? () => setShowCancel(true) : undefined,
         onReceive: isReceivable ? openReceive : undefined,
         onAcceptEdit: () => actions.acceptEdit.mutate(order.id),

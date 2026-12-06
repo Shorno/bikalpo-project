@@ -73,6 +73,7 @@ function errorToast(fallback: string) {
 }
 
 export function useWarehousePurchaseActions() {
+  const qc = useQueryClient();
   const invalidate = useInvalidatePurchases();
   const done = (fallback: string) => (result: { message?: string }) => {
     toast.success(result.message || fallback);
@@ -105,6 +106,16 @@ export function useWarehousePurchaseActions() {
       }) => orpc.warehouse.receiveWarehouseSupplierOrder.call(input),
       onSuccess: done("Order received"),
       onError: errorToast("Failed to receive order"),
+    }),
+    /** Note and proof files; the notes panel shows its own toasts. */
+    saveNotes: useMutation({
+      mutationFn: (
+        input: Parameters<typeof orpc.warehouse.updatePurchaseOrderNotes.call>[0],
+      ) => orpc.warehouse.updatePurchaseOrderNotes.call(input),
+      onSuccess: () =>
+        qc.invalidateQueries({
+          queryKey: orpc.warehouse.getMyOrderDetail.key(),
+        }),
     }),
     receiveShipment: useMutation({
       mutationFn: (input: {

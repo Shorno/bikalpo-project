@@ -35,6 +35,11 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import type { orpc } from "@/utils/orpc";
 import { cn } from "@/lib/utils";
 import { purchaseCharges } from "./purchase-order-charges";
+import {
+  type PurchaseOrderNotesInput,
+  type PurchaseOrderProof,
+  PurchaseOrderNotes,
+} from "./purchase-order-notes";
 import { PurchaseOrderStatusBadge } from "./purchase-order-status";
 
 /** The same for a retailer and a wholesaler (one server helper builds it). */
@@ -67,6 +72,8 @@ export type PurchaseOrderDetailModel = {
   total: unknown;
   customerNote: string | null;
   adminNote: string | null;
+  /** PDFs / photos the buyer attached as proof. */
+  buyerProofs: PurchaseOrderProof[];
   purchase: PurchaseOrderSummary;
   handoffOtps: PurchaseOrderHandoffOtp[];
 };
@@ -80,6 +87,8 @@ export type PurchaseOrderDetailActions = {
   editPending?: boolean;
   /** A wholesaler receives each delivered invoice (shipment) on its own. */
   onReceiveInvoice?: (invoiceId: number) => void;
+  /** Saves the buyer's note and proof files; without it they are read-only. */
+  onSaveNotes?: (input: PurchaseOrderNotesInput) => Promise<unknown>;
 };
 
 const money = (value: number) =>
@@ -316,28 +325,12 @@ export function PurchaseOrderDetailView({
 
       <div className="grid gap-4 md:grid-cols-2">
         <Panel title="Note">
-          {order.customerNote || order.adminNote ? (
-            <dl className="space-y-2 text-sm">
-              {order.customerNote ? (
-                <div>
-                  <dt className="text-xs text-muted-foreground">Your note</dt>
-                  <dd>{order.customerNote}</dd>
-                </div>
-              ) : null}
-              {order.adminNote ? (
-                <div>
-                  <dt className="text-xs text-muted-foreground">
-                    Supplier note
-                  </dt>
-                  <dd>{order.adminNote}</dd>
-                </div>
-              ) : null}
-            </dl>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No notes on this order.
-            </p>
-          )}
+          <PurchaseOrderNotes
+            note={order.customerNote}
+            supplierNote={order.adminNote}
+            proofs={order.buyerProofs}
+            onSave={actions.onSaveNotes}
+          />
         </Panel>
         <Panel title="Payment Summary">
           <dl className="space-y-1 text-sm">

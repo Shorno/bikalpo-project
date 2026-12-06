@@ -246,11 +246,11 @@ export default function AddStockPage() {
 
   const uploadAttachment = async (file?: File) => {
     if (!file) return;
-    if (file.size > 20 * 1024 * 1024) return toast.error("Attachment must be 20 MB or smaller");
+    if (file.size > 10 * 1024 * 1024) return toast.error("Attachment must be 10 MB or smaller");
     setUploading(true);
     try {
-      const result = await client.cloudinary.upload({ file: await fileToDataUrl(file), folder: "manual-purchases" });
-      if (!result.success) throw new Error("Attachment upload failed");
+      const result = await client.cloudinary.uploadDocument({ file: await fileToDataUrl(file), folder: "manual-purchases" });
+      if (!result.success) throw new Error(result.error || "Attachment upload failed");
       setAttachment({ name: file.name, url: result.url });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Attachment upload failed");
@@ -347,7 +347,7 @@ export default function AddStockPage() {
 
         <section className="grid gap-6 border-y py-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="grid gap-5 sm:grid-cols-2">
-            <Field label="Attachment"><input accept="image/*,.pdf" className="hidden" onChange={(event) => void uploadAttachment(event.target.files?.[0])} ref={attachmentInput} type="file" /><button className="flex min-h-28 w-full flex-col items-center justify-center rounded-md border border-dashed text-sm" onClick={() => attachmentInput.current?.click()} type="button">{uploading ? <Loader2 className="mb-2 animate-spin" /> : <FileUp className="mb-2" />}<span className="font-medium">{attachment?.name || "Add attachment"}</span><span className="text-xs text-muted-foreground">Max file size: 20 MB</span></button></Field>
+            <Field label="Attachment"><input accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => void uploadAttachment(event.target.files?.[0])} ref={attachmentInput} type="file" /><button className="flex min-h-28 w-full flex-col items-center justify-center rounded-md border border-dashed text-sm" onClick={() => attachmentInput.current?.click()} type="button">{uploading ? <Loader2 className="mb-2 animate-spin" /> : <FileUp className="mb-2" />}<span className="font-medium">{attachment?.name || "Add attachment"}</span><span className="text-xs text-muted-foreground">PDF or photo, max 10 MB</span></button></Field>
             <Field htmlFor="note" label="Note"><Textarea className="min-h-28" id="note" onChange={(event) => setNote(event.target.value)} value={note} /></Field>
           </div>
           <div className="space-y-3 rounded-md bg-muted/30 p-4 text-sm">

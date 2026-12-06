@@ -4,6 +4,7 @@ import {
     decimal,
     index,
     integer,
+    jsonb,
     pgEnum,
     pgTable,
     serial,
@@ -19,6 +20,15 @@ import { product } from "./product";
 import { productVariant } from "./product-variant";
 
 // Order status enum
+/** A file the buyer attached to a purchase order as proof. */
+export type PurchaseOrderProof = {
+    url: string;
+    name: string;
+    kind: "pdf" | "image";
+    size: number;
+    uploadedAt: string;
+};
+
 export const orderStatusEnum = pgEnum("order_status", [
     "pending",
     "approved",
@@ -211,6 +221,11 @@ export const order = pgTable(
         // Notes
         customerNote: text("customer_note"),
         adminNote: text("admin_note"),
+        /** Proof documents (PDF / photo) the buyer attaches to a purchase order. */
+        buyerProofs: jsonb("buyer_proofs")
+            .$type<PurchaseOrderProof[]>()
+            .notNull()
+            .default(sql`'[]'::jsonb`),
 
         // === Delivery Tracking ===
         /** Courier / logistics tracking ID */

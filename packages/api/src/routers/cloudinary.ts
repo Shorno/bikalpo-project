@@ -8,6 +8,7 @@ const TOLET_PROPERTY_VIDEO_FOLDER = "to-let/property-videos";
 const MAX_TOLET_VIDEO_BYTES = 100 * 1024 * 1024;
 const MAX_TOLET_VIDEO_SECONDS = 90;
 const ALLOWED_TOLET_VIDEO_FORMATS = new Set(["mp4", "webm", "mov"]);
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 function ensureCloudinaryConfig() {
   cloudinary.config({
@@ -97,6 +98,76 @@ export const cloudinaryRouter = {
         url: result.secure_url,
         publicId: result.public_id,
         error: "",
+      };
+    }),
+
+  /**
+   * Upload a document: a PDF or a photo (JPG, PNG, WebP), up to 10 MB.
+   * Used for purchase proofs and manual purchase bills. PDFs are stored as
+   * they are; photos get the same compression as `upload`.
+   */
+  uploadDocument: protectedProcedure
+    .route({
+      method: "POST",
+      path: "/cloudinary/upload-document",
+      tags: ["Cloudinary"],
+      summary: "Upload document",
+      description: "Upload a PDF or photo document to Cloudinary",
+    })
+    .input(
+      z.object({
+        file: z.string().min(1),
+        folder: z.enum(["purchase-order-proofs", "manual-purchases"]),
+      }),
+    )
+    .handler(async ({ input }) => {
+      const match = input.file.match(
+        /^data:(application\/pdf|image\/(?:jpeg|jpg|png|webp));base64,(.+)$/,
+      );
+      if (!match?.[2]) {
+        return {
+          success: false as const,
+          error: "Only PDF, JPG, PNG and WebP files are allowed.",
+          url: "",
+          publicId: "",
+          kind: null,
+          size: 0,
+        };
+      }
+      const size = Buffer.byteLength(match[2], "base64");
+      if (size > MAX_DOCUMENT_BYTES) {
+        return {
+          success: false as const,
+          error: "File too large. Please upload files smaller than 10MB.",
+          url: "",
+          publicId: "",
+          kind: null,
+          size,
+        };
+      }
+
+      const kind = match[1] === "application/pdf" ? "pdf" : "image";
+      ensureCloudinaryConfig();
+      const result = await cloudinary.uploader.upload(input.file, {
+        folder: input.folder,
+        resource_type: "image",
+        ...(kind === "image"
+          ? {
+              transformation: [
+                { quality: "auto:good" },
+                { fetch_format: "auto" },
+              ],
+            }
+          : {}),
+      });
+
+      return {
+        success: true as const,
+        url: result.secure_url,
+        publicId: result.public_id,
+        error: "",
+        kind: kind as "pdf" | "image",
+        size,
       };
     }),
 
