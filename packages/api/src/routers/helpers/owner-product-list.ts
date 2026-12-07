@@ -60,6 +60,10 @@ export type OwnerProductVariantRow = {
   variantUnitLabel: string | null;
   availableQty: string | number | null;
   price: string | number | null;
+  /** 8-digit core Product ID, the first part of the 13-digit product code. */
+  coreCatalogCode?: string | null;
+  /** The size's 2-digit code in the 13-digit product code. */
+  sizeCode?: string | null;
 };
 
 export type OwnerProductListItem = {
@@ -77,6 +81,11 @@ export type OwnerProductListItem = {
   /** Σ available quantity × the owner's selling price, over active variants. */
   value: number;
   isActive: boolean;
+  /**
+   * The first 11 digits (Product ID + 0 + size code) of each size's 13-digit
+   * product code, so a typed or scanned barcode finds the product.
+   */
+  codePrefixes: string[];
 };
 
 export type OwnerProductFilterOption = {
@@ -170,6 +179,17 @@ export function groupOwnerProducts(
         : null,
       value: Math.round(value * 100) / 100,
       isActive: first.productStatus === "active",
+      codePrefixes: [
+        ...new Set(
+          variants.flatMap((variant) => {
+            const core = variant.coreCatalogCode?.trim() ?? "";
+            const size = variant.sizeCode?.trim() ?? "";
+            return /^\d{8}$/.test(core) && /^\d{1,2}$/.test(size)
+              ? [`${core}0${size.padStart(2, "0")}`]
+              : [];
+          }),
+        ),
+      ],
     };
   });
 }
@@ -217,6 +237,14 @@ export function queryOwnerProducts(
   input: OwnerProductListInput,
 ) {
   const term = input.search?.trim().toLowerCase();
+  // A typed or scanned 13-digit product code, or the start of one.
+  const digits = term?.replace(/[\s-]/g, "") ?? "";
+  const codeSearch = /^\d{9,13}$/.test(digits) ? digits : null;
+  const matchesCode = (item: OwnerProductListItem) =>
+    codeSearch !== null &&
+    item.codePrefixes.some(
+      (prefix) => prefix.startsWith(codeSearch) || codeSearch.startsWith(prefix),
+    );
   const filtered = items.filter((item) => {
     if (input.typeId && item.typeId !== input.typeId) return false;
     if (input.categoryId && item.categoryId !== input.categoryId) return false;
@@ -227,7 +255,8 @@ export function queryOwnerProducts(
     if (
       term &&
       !item.name.toLowerCase().includes(term) &&
-      !(item.productCode ?? "").toLowerCase().includes(term)
+      !(item.productCode ?? "").toLowerCase().includes(term) &&
+      !matchesCode(item)
     )
       return false;
     return true;
@@ -312,6 +341,8 @@ export async function loadOwnerProductRows(
         needsReview: variantOption.needsReview,
       },
       variantUnitLabel: productVariant.unitLabel,
+      coreCatalogCode: coreProductIdentity.catalogCode,
+      sizeCode: variantOption.skuCode,
       availableQty: inventory.availableQty,
       price: sql<
         string | null

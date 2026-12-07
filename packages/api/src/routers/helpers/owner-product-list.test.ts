@@ -200,3 +200,28 @@ test("attribute variants show their value only", () => {
     "8GB",
   );
 });
+
+test("search finds a product by its typed or scanned 13-digit product code", () => {
+  const items = groupOwnerProducts([
+    row({ coreCatalogCode: "02020101", sizeCode: "01" }),
+    row({
+      productId: 2,
+      variantId: 21,
+      productCode: "0202010104",
+      coreCatalogCode: "02020101",
+      sizeCode: "03",
+    }),
+    row({ productId: 3, variantId: 31, productCode: "0501010210" }),
+  ]);
+  const found = (search: string) =>
+    queryOwnerProducts(items, ownerProductListInput.parse({ search })).items.map(
+      (item) => item.productId,
+    );
+
+  // 12 KG Exchange of product 1, scanned in full.
+  assert.deepEqual(found("0202010100102"), [1]);
+  // Typed with spaces, up to the size code.
+  assert.deepEqual(found("02020101 0 03"), [2]);
+  // A code no size has finds nothing.
+  assert.deepEqual(found("0202010100901"), []);
+});

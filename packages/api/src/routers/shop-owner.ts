@@ -228,6 +228,10 @@ import {
 import { warehouseVariantAllowsCylinderExchange } from "./helpers/warehouse-cylinder-exchange";
 import { resolveWarehouseOrderMode } from "./helpers/warehouse-order-fulfillment";
 import { shopProductConfigEndpoints } from "./shop-product-config";
+import {
+  orderLineProductCode,
+  orderLineVariantLabel,
+} from "./helpers/product-codes";
 
 const purchaseOrderStatusValues = [
   "pending",
@@ -3696,8 +3700,18 @@ const orderQueries = {
                   expiryEnabled: true,
                   catalogCode: true,
                 },
-                // Product ID as the catalog shows it (client, 2026-12).
-                with: { coreProduct: { columns: { catalogCode: true } } },
+                // For each line's 13-digit Product Code (client, 2026-12).
+                with: {
+                  brand: { columns: { name: true } },
+                  coreProduct: { columns: { catalogCode: true } },
+                  variantPrices: {
+                    columns: {
+                      variantOptionId: true,
+                      brandId: true,
+                      saleTypePrices: true,
+                    },
+                  },
+                },
               },
               variant: {
                 columns: {
@@ -3706,6 +3720,15 @@ const orderQueries = {
                   weightKg: true,
                   unitLabel: true,
                   packType: true,
+                  brandId: true,
+                  exchangeEnabled: true,
+                  sourceVariantOptionId: true,
+                },
+                with: {
+                  sourceVariantOption: {
+                    columns: { skuCode: true, name: true, definition: true },
+                  },
+                  brand: { columns: { name: true } },
                 },
               },
             },
@@ -3875,7 +3898,13 @@ const orderQueries = {
         order: {
           ...result,
           displayStatus,
-          items: enrichPurchaseOrderItemsFulfillment(result.items),
+          items: enrichPurchaseOrderItemsFulfillment(result.items).map(
+            (item) => ({
+              ...item,
+              productCode: orderLineProductCode(item),
+              variantLabel: orderLineVariantLabel(item),
+            }),
+          ),
           warehouseName:
             warehouseInfo?.warehouseName ||
             warehouseInfo?.shopName ||

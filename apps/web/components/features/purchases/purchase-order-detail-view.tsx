@@ -245,7 +245,7 @@ export function PurchaseOrderDetailView({
         <Table className={isMobile ? "text-xs" : undefined}>
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              {isMobile ? null : <TableHead>Product ID</TableHead>}
+              {isMobile ? null : <TableHead>Product Code</TableHead>}
               <TableHead>Product</TableHead>
               {isMobile ? null : <TableHead>Variant</TableHead>}
               <TableHead className="text-right">Qty</TableHead>
@@ -261,18 +261,19 @@ export function PurchaseOrderDetailView({
               const ordered = getRetailerOrderItemOrderedQty(item);
               const rate =
                 Number(item.modifiedUnitPrice ?? item.unitPrice) || 0;
-              // The catalog Product ID, the same one the Product Catalog shows.
-              const productId =
-                item.product?.catalogCode ||
-                item.product?.coreProduct?.catalogCode ||
-                "—";
+              // 13-digit code of the size and Type bought: what its barcode carries.
+              const productCode = item.productCode || "—";
+              // "Brand + Variant", e.g. "ACI + 50KG".
               const variant =
-                item.productSize || item.variant?.unitLabel || "—";
+                item.variantLabel ||
+                item.productSize ||
+                item.variant?.unitLabel ||
+                "—";
               return (
                 <TableRow key={item.id}>
                   {isMobile ? null : (
                     <TableCell className="font-mono tabular-nums text-muted-foreground">
-                      {productId}
+                      {productCode}
                     </TableCell>
                   )}
                   <TableCell
@@ -285,7 +286,7 @@ export function PurchaseOrderDetailView({
                         </span>
                         <span className="block text-muted-foreground">
                           {variant} ·{" "}
-                          <span className="font-mono">{productId}</span>
+                          <span className="font-mono">{productCode}</span>
                         </span>
                       </>
                     ) : (

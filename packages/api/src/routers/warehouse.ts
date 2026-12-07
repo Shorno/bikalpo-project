@@ -195,6 +195,10 @@ import {
 import {
   warehouseVariantAllowsCylinderExchange,
 } from "./helpers/warehouse-cylinder-exchange";
+import {
+  orderLineProductCode,
+  orderLineVariantLabel,
+} from "./helpers/product-codes";
 
 // ────────────────────────────────────────────────────────────────
 // Schemas
@@ -5600,8 +5604,18 @@ const orderQueries = {
                   image: true,
                   catalogCode: true,
                 },
-                // Product ID as the catalog shows it (client, 2026-12).
-                with: { coreProduct: { columns: { catalogCode: true } } },
+                // For each line's 13-digit Product Code (client, 2026-12).
+                with: {
+                  brand: { columns: { name: true } },
+                  coreProduct: { columns: { catalogCode: true } },
+                  variantPrices: {
+                    columns: {
+                      variantOptionId: true,
+                      brandId: true,
+                      saleTypePrices: true,
+                    },
+                  },
+                },
               },
               variant: {
                 columns: {
@@ -5610,6 +5624,15 @@ const orderQueries = {
                   weightKg: true,
                   unitLabel: true,
                   packType: true,
+                  brandId: true,
+                  exchangeEnabled: true,
+                  sourceVariantOptionId: true,
+                },
+                with: {
+                  sourceVariantOption: {
+                    columns: { skuCode: true, name: true, definition: true },
+                  },
+                  brand: { columns: { name: true } },
                 },
               },
             },
@@ -5764,6 +5787,8 @@ const orderQueries = {
           invoicedQty: progressItem?.invoicedQty ?? 0,
           remainingQty: progressItem?.remainingQty ?? item.quantity,
           deliveredQty: item.deliveredQty ?? 0,
+          productCode: orderLineProductCode(item),
+          variantLabel: orderLineVariantLabel(item),
         };
       });
 
