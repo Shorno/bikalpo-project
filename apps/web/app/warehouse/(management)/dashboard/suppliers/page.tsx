@@ -64,6 +64,7 @@ import {
   useMyWarehouseSuppliers,
   useRequestWarehouseSupplier,
 } from "@/hooks/use-warehouse-supplier-connections";
+import { getWarehouseStorefrontUrl } from "@/lib/warehouse-storefront-url";
 import { orpc } from "@/utils/orpc";
 
 type SupplierForm = {
@@ -123,17 +124,6 @@ export default function SuppliersPage() {
       </TabsContent>
     </Tabs>
   );
-}
-
-function getPublicStorefrontBaseUrl() {
-  const configuredUrl = process.env.NEXT_PUBLIC_APP_SUBDOMAIN_URL;
-  if (configuredUrl) return configuredUrl.replace(/\/$/, "");
-
-  if (typeof window !== "undefined") {
-    return window.location.origin.replace("//warehouse.", "//");
-  }
-
-  return "http://bikalpo.localhost:3001";
 }
 
 function WarehouseSuppliersPanel() {
@@ -228,7 +218,7 @@ function WarehouseSuppliersPanel() {
           {suppliers.map((supplier: any) => {
             const isStorefrontAvailable = !!supplier.warehouseSlug;
             const storefrontUrl = isStorefrontAvailable
-              ? `${getPublicStorefrontBaseUrl()}/w/${supplier.warehouseSlug}`
+              ? getWarehouseStorefrontUrl(supplier.warehouseSlug)
               : "#";
 
             const cardContent = (

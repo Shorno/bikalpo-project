@@ -24,6 +24,8 @@ import { Button } from "@/components/ui/button";
 
 import { RegistrationReviewRow } from "@/components/features/onboarding/registration-primitives";
 
+import { getPortalUrl } from "@/lib/portal-urls";
+
 import { orpc } from "@/utils/orpc";
 
 
@@ -570,9 +572,9 @@ export default function B2BStatusPage() {
 
                   applicationType === "warehouse"
 
-                    ? `${process.env.NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL || "http://warehouse.bikalpo.localhost:3001"}/dashboard`
+                    ? `${getPortalUrl("warehouse")}/dashboard`
 
-                    : `${process.env.NEXT_PUBLIC_SHOP_SUBDOMAIN_URL || "http://shop.bikalpo.localhost:3001"}/dashboard`
+                    : `${getPortalUrl("shop")}/dashboard`
 
                 }
 

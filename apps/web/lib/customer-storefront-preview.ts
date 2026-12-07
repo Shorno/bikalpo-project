@@ -1,3 +1,5 @@
+import { getPortalUrl, getRootOrigin } from "@/lib/portal-urls";
+
 const CUSTOMER_PREVIEW_VALUE = "customer";
 
 export function isCustomerStorefrontPreview(value: string | null | undefined) {
@@ -21,15 +23,7 @@ export function getPublicAppBaseUrl(currentOrigin?: string) {
   const configuredUrl = process.env.NEXT_PUBLIC_APP_SUBDOMAIN_URL?.trim();
   if (configuredUrl) return configuredUrl.replace(/\/+$/, "");
 
-  if (currentOrigin) {
-    const url = new URL(currentOrigin);
-    if (url.hostname.startsWith("shop.")) {
-      url.hostname = url.hostname.slice("shop.".length);
-    }
-    return url.origin;
-  }
-
-  return "http://bikalpo.localhost:3001";
+  return getRootOrigin(currentOrigin);
 }
 
 export function getShopStorefrontUrl(
@@ -49,17 +43,9 @@ export function getShopStorefrontUrl(
 }
 
 export function getShopStoreDashboardUrl() {
-  const shopPortalUrl =
-    process.env.NEXT_PUBLIC_SHOP_SUBDOMAIN_URL?.trim() ||
-    "http://shop.bikalpo.localhost:3001";
-
-  return `${shopPortalUrl.replace(/\/+$/, "")}/dashboard/stores`;
+  return `${getPortalUrl("shop")}/dashboard/stores`;
 }
 
 export function getWarehouseStoreDashboardUrl() {
-  const warehousePortalUrl =
-    process.env.NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL?.trim() ||
-    "http://warehouse.bikalpo.localhost:3001";
-
-  return `${warehousePortalUrl.replace(/\/+$/, "")}/dashboard/store`;
+  return `${getPortalUrl("warehouse")}/dashboard/store`;
 }

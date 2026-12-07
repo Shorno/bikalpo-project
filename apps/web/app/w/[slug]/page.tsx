@@ -68,6 +68,7 @@ import {
   getWarehouseStoreDashboardUrl,
   isCustomerStorefrontPreview,
 } from "@/lib/customer-storefront-preview";
+import { getPortalUrl } from "@/lib/portal-urls";
 import {
   getWarehouseStorefrontCartKey,
   getWarehouseStorefrontCheckoutTarget,
@@ -361,10 +362,7 @@ export default function WarehouseStorefrontPage() {
           queryKey: orpc.shopOwner.getMyWarehouseOrders.key(),
         });
 
-        const shopDashboardUrl =
-          process.env.NEXT_PUBLIC_SHOP_SUBDOMAIN_URL ||
-          "http://shop.bikalpo.localhost:3001";
-        window.location.href = `${shopDashboardUrl}/dashboard/orders`;
+        window.location.href = `${getPortalUrl("shop")}/dashboard/orders`;
         return;
       }
 
@@ -375,10 +373,7 @@ export default function WarehouseStorefrontPage() {
         queryKey: orpc.warehouse.getMyOrders.key(),
       });
 
-      const warehouseDashboardUrl =
-        process.env.NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL ||
-        "http://warehouse.bikalpo.localhost:3001";
-      window.location.href = `${warehouseDashboardUrl}/warehouse/dashboard/purchases`;
+      window.location.href = `${getPortalUrl("warehouse")}/warehouse/dashboard/purchases`;
     },
     onError: (error: any) => {
       toast.error(error.message || "Failed to place supplier order");

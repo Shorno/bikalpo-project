@@ -1,23 +1,18 @@
 import { isShopPortalRole } from "@bikalpo-project/auth/shop-staff-access";
 import { getDeliverySubdomainUrl } from "@/lib/delivery-routing";
+import { getPortalUrl } from "@/lib/portal-urls";
 import { ADMIN_BASE } from "@/lib/routes";
 import { getSalesSubdomainUrl } from "@/lib/sales-routing";
 import { getShopSubdomainUrl } from "@/lib/shop-routing";
 
-const DEFAULT_WAREHOUSE_SUBDOMAIN_URL =
-  "http://warehouse.bikalpo.localhost:3001";
-
-export function getWarehouseSubdomainUrl() {
-  return (
-    process.env.NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL ||
-    DEFAULT_WAREHOUSE_SUBDOMAIN_URL
-  ).replace(/\/$/, "");
+export function getWarehouseSubdomainUrl(currentOrigin?: string) {
+  return getPortalUrl("warehouse", currentOrigin);
 }
 
 /**
- * Where a signed-in account lands. Every portal URL comes from the
- * NEXT_PUBLIC_*_SUBDOMAIN_URL settings so local ports and production
- * domains both work.
+ * Where a signed-in account lands. Portal URLs come from the
+ * NEXT_PUBLIC_*_SUBDOMAIN_URL settings, or from the current domain when one
+ * is not set (see getPortalUrl).
  *
  * - Warehouse riders (deliveryman with a warehouse) → delivery subdomain.
  * - Platform riders (deliveryman without a warehouse) → /deliveryman/dashboard

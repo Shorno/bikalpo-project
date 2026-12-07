@@ -1,8 +1,5 @@
-export const DEFAULT_SHOP_SUBDOMAIN_URL =
-  "http://shop.bikalpo.localhost:3001";
+import { getPortalUrl } from "@/lib/portal-urls";
 
-export function getShopSubdomainUrl() {
-  return (
-    process.env.NEXT_PUBLIC_SHOP_SUBDOMAIN_URL || DEFAULT_SHOP_SUBDOMAIN_URL
-  ).replace(/\/$/, "");
+export function getShopSubdomainUrl(currentOrigin?: string) {
+  return getPortalUrl("shop", currentOrigin);
 }

@@ -1,6 +1,7 @@
 import { isShopPortalRole } from "@bikalpo-project/auth/shop-staff-access";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { getPortalUrl } from "@/lib/portal-urls";
 
 // Session cookie names - production uses __Secure- prefix
 const SESSION_COOKIE_DEV = "better-auth.session_token";
@@ -40,6 +41,11 @@ const PORTAL_SUBDOMAIN_PREFIXES = new Set([
   "delivery",
   "sales",
 ]);
+
+function getRequestOrigin(request: NextRequest) {
+  const host = request.headers.get("host") || request.nextUrl.host;
+  return `${request.nextUrl.protocol}//${host}`;
+}
 
 function getRootDomainUrl(request: NextRequest) {
   const host = request.headers.get("host") || request.nextUrl.host;
@@ -367,9 +373,7 @@ export function proxy(request: NextRequest) {
   // === MAIN DOMAIN ===
 
   if (pathname.startsWith("/sales/dashboard")) {
-    const salesDomain =
-      process.env.NEXT_PUBLIC_SALES_SUBDOMAIN_URL ||
-      "http://sales.bikalpo.localhost:3001";
+    const salesDomain = getPortalUrl("sales", getRequestOrigin(request));
     const suffix = pathname.slice("/sales/dashboard".length);
     return NextResponse.redirect(
       new URL(
@@ -380,9 +384,7 @@ export function proxy(request: NextRequest) {
   }
 
   if (pathname.startsWith("/delivery/dashboard")) {
-    const deliveryDomain =
-      process.env.NEXT_PUBLIC_DELIVERY_SUBDOMAIN_URL ||
-      "http://delivery.bikalpo.localhost:3001";
+    const deliveryDomain = getPortalUrl("delivery", getRequestOrigin(request));
     const suffix = pathname.slice("/delivery/dashboard".length);
     return NextResponse.redirect(
       new URL(
@@ -397,23 +399,20 @@ export function proxy(request: NextRequest) {
     if (token && role) {
       if (isShopPortalRole(role)) {
         // Shop owners go to shop subdomain
-        const shopDomain =
-          process.env.NEXT_PUBLIC_SHOP_SUBDOMAIN_URL ||
-          "http://shop.bikalpo.localhost:3001";
+        const shopDomain = getPortalUrl("shop", getRequestOrigin(request));
         return NextResponse.redirect(new URL("/", shopDomain));
       }
       if (role === "warehouse") {
         // Warehouse users go to warehouse subdomain
-        const warehouseDomain =
-          process.env.NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL ||
-          "http://warehouse.bikalpo.localhost:3001";
+        const warehouseDomain = getPortalUrl(
+          "warehouse",
+          getRequestOrigin(request),
+        );
         return NextResponse.redirect(new URL("/", warehouseDomain));
       }
       if (role === "salesman") {
         // Sales users go to sales subdomain
-        const salesDomain =
-          process.env.NEXT_PUBLIC_SALES_SUBDOMAIN_URL ||
-          "http://sales.bikalpo.localhost:3001";
+        const salesDomain = getPortalUrl("sales", getRequestOrigin(request));
         return NextResponse.redirect(new URL("/dashboard", salesDomain));
       }
       // Staff go to dashboard
@@ -485,21 +484,18 @@ export function proxy(request: NextRequest) {
   ];
   if (token && role && staffRoles.includes(role)) {
     if (isShopPortalRole(role)) {
-      const shopDomain =
-        process.env.NEXT_PUBLIC_SHOP_SUBDOMAIN_URL ||
-        "http://shop.bikalpo.localhost:3001";
+      const shopDomain = getPortalUrl("shop", getRequestOrigin(request));
       return NextResponse.redirect(new URL("/", shopDomain));
     }
     if (role === "warehouse") {
-      const warehouseDomain =
-        process.env.NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL ||
-        "http://warehouse.bikalpo.localhost:3001";
+      const warehouseDomain = getPortalUrl(
+        "warehouse",
+        getRequestOrigin(request),
+      );
       return NextResponse.redirect(new URL("/", warehouseDomain));
     }
     if (role === "salesman") {
-      const salesDomain =
-        process.env.NEXT_PUBLIC_SALES_SUBDOMAIN_URL ||
-        "http://sales.bikalpo.localhost:3001";
+      const salesDomain = getPortalUrl("sales", getRequestOrigin(request));
       return NextResponse.redirect(new URL("/dashboard", salesDomain));
     }
     return NextResponse.redirect(new URL("/dashboard", request.url));

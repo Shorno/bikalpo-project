@@ -1,10 +1,7 @@
-export const SALES_PORTAL_BASE = "/dashboard";
-export const DEFAULT_SALES_SUBDOMAIN_URL =
-  "http://sales.bikalpo.localhost:3001";
+import { getPortalUrl } from "@/lib/portal-urls";
 
-export function getSalesSubdomainUrl() {
-  return (
-    process.env.NEXT_PUBLIC_SALES_SUBDOMAIN_URL ||
-    DEFAULT_SALES_SUBDOMAIN_URL
-  ).replace(/\/$/, "");
+export const SALES_PORTAL_BASE = "/dashboard";
+
+export function getSalesSubdomainUrl(currentOrigin?: string) {
+  return getPortalUrl("sales", currentOrigin);
 }
