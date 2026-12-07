@@ -7,7 +7,7 @@ Source: the meeting transcript the user pasted on 2026-12-08 (Rony bhai is Speak
 | Phase | What | Size | Status |
 |---|---|---|---|
 | 1 | Quick UI fixes: Product Catalog header, list default 30, product detail labels and rules grid | S | Built and checked in the browser at 375px, wholesaler and retailer, 2026-12-08. Not committed |
-| 2 | Purchase Orders list and detail layout | S–M | Not started (client is sending a text list of more purchase issues) |
+| 2 | Purchase Orders list and detail layout | S–M | Built and checked in the browser (retailer, 375px and 1280px), 2026-12-08. Open: "order placed", Rony's text list |
 | 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Not started |
 | 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Not started |
 | 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Not started |
@@ -50,6 +50,13 @@ Done when the retailer and wholesaler catalog and product detail pages look righ
 - The Payment Summary takes the same width as the Subtotal → Grand Total block, left and right combined.
 
 Rony said he would send a text list of the remaining purchase issues. Fold it into this phase when it arrives.
+
+**Built 2026-12-08:**
+- List: the description is gone, Date Range is the first filter, and the panel is titled "Overview" and opens on Yearly. The buttons read Purchase / Pay / Supplier.
+- "Yearly" now means the 12 months up to and including this one, e.g. Jan '26–Dec '26 in December 2026, in `overviewPeriods` (`packages/api/src/routers/helpers/purchase-order-board.ts`). The chart labels carry the year. The Due % compares against the 12 months before.
+- Detail: the Note sits inside Product Details, left of Subtotal → Grand Total; on mobile it comes after the totals. Upload Proof is its own panel, level with Payment Summary. Payment Summary and the totals block share one 20rem right-hand column, so their edges line up. `PurchaseOrderNotes` takes `part="note" | "proofs"`.
+- The retailer and wholesaler share these components. Only the retailer pages were clicked through.
+- Not done: "remove order placed…" (unclear), and Rony's text list.
 
 ## Phase 3: Create Product, "Product Name"
 

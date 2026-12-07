@@ -5366,7 +5366,7 @@ const orderQueries = {
       method: "POST",
       path: "/warehouse/purchase-overview",
       tags: ["Warehouse"],
-      summary: "Supplier purchase KPIs and trend for this month or year",
+      summary: "Supplier purchase KPIs and trend for this month or the last 12 months",
     })
     .input(z.object({ period: z.enum(["month", "year"]).default("month") }))
     .handler(({ context, input }) =>

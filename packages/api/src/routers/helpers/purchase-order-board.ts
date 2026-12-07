@@ -122,11 +122,10 @@ async function supplierNames(ids: string[]) {
   return names;
 }
 
-function supplierName(
-  warehouseId: string | null,
-  names: Map<string, string>,
-) {
-  return warehouseId ? (names.get(warehouseId) ?? "Unknown supplier") : "Bikalpo";
+function supplierName(warehouseId: string | null, names: Map<string, string>) {
+  return warehouseId
+    ? (names.get(warehouseId) ?? "Unknown supplier")
+    : "Bikalpo";
 }
 
 export type PurchaseOrderListInput = {
@@ -164,26 +163,28 @@ export async function listPurchaseOrders(
   const search = input.search?.trim();
   if (search) {
     const pattern = `%${search}%`;
-    const [productMatches, invoiceMatches, supplierMatches] = await Promise.all([
-      db
-        .select({ orderId: orderItem.orderId })
-        .from(orderItem)
-        .where(ilike(orderItem.productName, pattern)),
-      db
-        .select({ orderId: invoice.orderId })
-        .from(invoice)
-        .where(ilike(invoice.invoiceNumber, pattern)),
-      db
-        .select({ id: user.id })
-        .from(user)
-        .where(
-          or(
-            ilike(user.name, pattern),
-            ilike(user.shopName, pattern),
-            ilike(user.warehouseName, pattern),
+    const [productMatches, invoiceMatches, supplierMatches] = await Promise.all(
+      [
+        db
+          .select({ orderId: orderItem.orderId })
+          .from(orderItem)
+          .where(ilike(orderItem.productName, pattern)),
+        db
+          .select({ orderId: invoice.orderId })
+          .from(invoice)
+          .where(ilike(invoice.invoiceNumber, pattern)),
+        db
+          .select({ id: user.id })
+          .from(user)
+          .where(
+            or(
+              ilike(user.name, pattern),
+              ilike(user.shopName, pattern),
+              ilike(user.warehouseName, pattern),
+            ),
           ),
-        ),
-    ]);
+      ],
+    );
     const orderIds = [...productMatches, ...invoiceMatches].map(
       (row) => row.orderId,
     );
@@ -262,7 +263,10 @@ export async function listPurchaseOrders(
     })),
     suppliers: [
       ...ids
-        .map((id) => ({ value: id, label: names.get(id) ?? "Unknown supplier" }))
+        .map((id) => ({
+          value: id,
+          label: names.get(id) ?? "Unknown supplier",
+        }))
         .sort((a, b) => a.label.localeCompare(b.label)),
       ...(supplierIds.some((row) => !row.warehouseId)
         ? [{ value: ADMIN_SUPPLIER, label: "Bikalpo" }]
@@ -299,14 +303,19 @@ export function overviewPeriods(period: PurchaseOverviewPeriod, now: Date) {
   const year = now.getFullYear();
   const month = now.getMonth();
   if (period === "year") {
+    // The last 12 months, this one included, not the calendar year
+    // (client 2026-12-08). The previous period is the 12 months before.
     return {
-      start: new Date(year, 0, 1),
-      previousStart: new Date(year - 1, 0, 1),
-      buckets: MONTHS.slice(0, month + 1).map((label, index) => ({
-        label,
-        start: new Date(year, index, 1),
-        end: new Date(year, index + 1, 1),
-      })),
+      start: new Date(year, month - 11, 1),
+      previousStart: new Date(year, month - 23, 1),
+      buckets: Array.from({ length: 12 }, (_, index) => {
+        const start = new Date(year, month - 11 + index, 1);
+        return {
+          label: `${MONTHS[start.getMonth()]} '${String(start.getFullYear()).slice(-2)}`,
+          start,
+          end: new Date(year, month - 10 + index, 1),
+        };
+      }),
     };
   }
   const monthLabel = MONTHS[month];
@@ -400,8 +409,10 @@ export async function purchaseOverview(
   });
   const current = rows.filter((row) => row.createdAt >= start);
   const previous = rows.filter((row) => row.createdAt < start);
-  const sum = (list: typeof rows, pick: (row: (typeof rows)[number]) => number) =>
-    list.reduce((total, row) => total + pick(row), 0);
+  const sum = (
+    list: typeof rows,
+    pick: (row: (typeof rows)[number]) => number,
+  ) => list.reduce((total, row) => total + pick(row), 0);
 
   const due = sum(current, (row) => row.due);
   const lastOrderInvoices = lastOrder
@@ -416,7 +427,10 @@ export async function purchaseOverview(
     kpi: {
       totalPurchaseValue: sum(current, (row) => row.total),
       due,
-      dueChangePercent: percentChange(due, sum(previous, (row) => row.due)),
+      dueChangePercent: percentChange(
+        due,
+        sum(previous, (row) => row.due),
+      ),
       purchaseOrders: current.length,
       pendingOrders: pending?.orders ?? 0,
       advance: Number(pending?.advance) || 0,

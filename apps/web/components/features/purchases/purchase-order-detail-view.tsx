@@ -1,5 +1,6 @@
 "use client";
 
+import type { OrderChargeRates } from "@bikalpo-project/api/lib/order-charges";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -32,14 +33,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
-import type { orpc } from "@/utils/orpc";
 import { cn } from "@/lib/utils";
+import type { orpc } from "@/utils/orpc";
 import { purchaseCharges } from "./purchase-order-charges";
-import type { OrderChargeRates } from "@bikalpo-project/api/lib/order-charges";
 import {
+  PurchaseOrderNotes,
   type PurchaseOrderNotesInput,
   type PurchaseOrderProof,
-  PurchaseOrderNotes,
 } from "./purchase-order-notes";
 import { PurchaseOrderStatusBadge } from "./purchase-order-status";
 
@@ -118,7 +118,8 @@ function formatDateTime(value: string | Date | null | undefined) {
 
 /**
  * Purchase order details, per the client's document (2026-12): Purchase
- * Information, Product Details with totals, Note beside the Payment Summary,
+ * Information, Product Details with totals and the Note beside them, Upload
+ * Proof beside the Payment Summary,
  * Order Tracking, actions, then the order's invoices. Retailer and wholesaler
  * pages wrap it with their own data and actions.
  */
@@ -173,8 +174,8 @@ export function PurchaseOrderDetailView({
               className="mt-0.5 size-4 shrink-0"
               aria-hidden="true"
             />
-            {order.supplierName} changed this order. Check the quantities
-            below, then accept the changes or reject them to cancel the order.
+            {order.supplierName} changed this order. Check the quantities below,
+            then accept the changes or reject them to cancel the order.
           </p>
           <div className="flex shrink-0 gap-2">
             <Button
@@ -322,22 +323,44 @@ export function PurchaseOrderDetailView({
             })}
           </TableBody>
         </Table>
-        <dl className="ml-auto w-full max-w-xs space-y-1 border-t px-4 py-3 text-sm sm:border-l">
-          <Amount label="Subtotal" value={subtotal} />
-          <Amount label={`Discount${percent.discount}`} value={-discount} />
-          <Amount label={`VAT${percent.vat}`} value={vat} />
-          <Amount
-            label={`Delivery Charge${percent.delivery}`}
-            value={deliveryCharge}
-          />
-          <Amount label={`Other Charge${percent.other}`} value={otherCharge} />
-          <Amount label="Grand Total" value={grandTotal} total />
-        </dl>
+        {/* Note fills the space beside Subtotal → Grand Total; below md
+            it follows the totals (client 2026-12-08). */}
+        <div className={cn("grid border-t", SUMMARY_GRID)}>
+          <dl className="space-y-1 px-4 py-3 text-sm">
+            <Amount label="Subtotal" value={subtotal} />
+            <Amount label={`Discount${percent.discount}`} value={-discount} />
+            <Amount label={`VAT${percent.vat}`} value={vat} />
+            <Amount
+              label={`Delivery Charge${percent.delivery}`}
+              value={deliveryCharge}
+            />
+            <Amount
+              label={`Other Charge${percent.other}`}
+              value={otherCharge}
+            />
+            <Amount label="Grand Total" value={grandTotal} total />
+          </dl>
+          <div className="min-w-0 space-y-2 px-4 py-3 max-md:border-t md:order-first md:border-r">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Note
+            </h2>
+            <PurchaseOrderNotes
+              part="note"
+              note={order.customerNote}
+              supplierNote={order.adminNote}
+              proofs={order.buyerProofs}
+              onSave={actions.onSaveNotes}
+            />
+          </div>
+        </div>
       </Panel>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Panel title="Note">
+      {/* Upload Proof level with the Payment Summary, which is as wide as
+          the Subtotal → Grand Total block above it (client 2026-12-08). */}
+      <div className={cn("grid gap-4", SUMMARY_GRID)}>
+        <Panel title="Upload Proof">
           <PurchaseOrderNotes
+            part="proofs"
             note={order.customerNote}
             supplierNote={order.adminNote}
             proofs={order.buyerProofs}
@@ -359,11 +382,7 @@ export function PurchaseOrderDetailView({
       </div>
 
       <Panel title="Order Tracking">
-        <OrderFlowStepper
-          variant="inline"
-          steps={purchase.tracking}
-          showTime
-        />
+        <OrderFlowStepper variant="inline" steps={purchase.tracking} showTime />
         {handoffOtps.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
             {handoffOtps.map((handoff) => (
@@ -371,10 +390,7 @@ export function PurchaseOrderDetailView({
                 key={handoff.invoiceId}
                 className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
               >
-                <KeyRound
-                  className="size-4 text-blue-700"
-                  aria-hidden="true"
-                />
+                <KeyRound className="size-4 text-blue-700" aria-hidden="true" />
                 <span className="text-muted-foreground">
                   {handoff.label} · {handoff.invoiceNumber}
                 </span>
@@ -440,8 +456,7 @@ export function PurchaseOrderDetailView({
       <Panel title="Order Invoice List" flush id="order-invoices">
         {purchase.invoices.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">
-            No invoices yet. The supplier invoices the order after accepting
-            it.
+            No invoices yet. The supplier invoices the order after accepting it.
           </p>
         ) : (
           <Table className={isMobile ? "text-xs" : undefined}>
@@ -490,9 +505,7 @@ export function PurchaseOrderDetailView({
                           size="sm"
                           variant="outline"
                           className="h-7 px-2 text-xs"
-                          onClick={() =>
-                            actions.onReceiveInvoice?.(invoice.id)
-                          }
+                          onClick={() => actions.onReceiveInvoice?.(invoice.id)}
                         >
                           <PackageCheck className="size-3.5" />
                           Receive
@@ -541,6 +554,12 @@ export function PurchaseOrderNotFound({ backHref }: { backHref: string }) {
     </div>
   );
 }
+
+/**
+ * Left: Note / Upload Proof. Right: totals / Payment Summary at one width,
+ * so the right-hand blocks line up edge to edge.
+ */
+const SUMMARY_GRID = "md:grid-cols-[minmax(0,1fr)_20rem]";
 
 function Panel({
   title,

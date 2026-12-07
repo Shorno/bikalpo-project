@@ -36,13 +36,19 @@ function formatSize(bytes: number) {
  * Note + Upload Proof (client document, 2026-12). The buyer writes the note
  * and attaches PDFs or photos; the supplier's note shows above, read-only.
  * Without `onSave` everything is read-only.
+ *
+ * `part` shows one half only: the detail page puts the note beside the
+ * totals and Upload Proof beside the Payment Summary (client 2026-12-08).
+ * Each half saves the other half's server copy unchanged.
  */
 export function PurchaseOrderNotes({
   note,
   supplierNote,
   proofs,
   onSave,
+  part,
 }: {
+  part?: "note" | "proofs";
   note: string | null;
   supplierNote: string | null;
   proofs: PurchaseOrderProof[];
@@ -117,145 +123,156 @@ export function PurchaseOrderNotes({
     );
 
   const busy = saving || uploading;
+  const showNote = part !== "proofs";
+  const showProofs = part !== "note";
 
   return (
     <div className="space-y-4 text-sm">
-      {supplierNote ? (
+      {showNote && supplierNote ? (
         <div className="rounded-md bg-muted/50 px-3 py-2">
           <p className="text-xs text-muted-foreground">Supplier note</p>
           <p className="whitespace-pre-wrap">{supplierNote}</p>
         </div>
       ) : null}
 
-      <div className="space-y-2">
-        <label
-          htmlFor="purchase-order-note"
-          className="text-xs font-medium text-muted-foreground"
-        >
-          Your note
-        </label>
-        {editable ? (
-          <>
-            <Textarea
-              id="purchase-order-note"
-              value={draft}
-              maxLength={MAX_NOTE}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder="Write a note about this purchase…"
-              className="min-h-20 resize-y"
-            />
-            {dirty ? (
-              <div className="flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => setDraft(savedNote)}
-                >
-                  Discard
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() =>
-                    save({ note: draft.trim(), proofs }, "Note saved")
-                  }
-                >
-                  {saving ? <Loader2 className="size-4 animate-spin" /> : null}
-                  Save note
-                </Button>
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <p
-            id="purchase-order-note"
-            className={cn(
-              "whitespace-pre-wrap",
-              !savedNote && "text-muted-foreground",
-            )}
+      {showNote ? (
+        <div className="space-y-2">
+          <label
+            htmlFor="purchase-order-note"
+            className="text-xs font-medium text-muted-foreground"
           >
-            {savedNote || "No note on this order."}
-          </p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">
-          Upload Proof
-        </p>
-        {proofs.length > 0 ? (
-          <ul className="divide-y rounded-md border">
-            {proofs.map((proof) => (
-              <li
-                key={proof.url}
-                className="flex items-center gap-2 px-3 py-2"
-              >
-                {proof.kind === "pdf" ? (
-                  <FileText className="size-4 shrink-0 text-red-600" />
-                ) : (
-                  <ImageIcon className="size-4 shrink-0 text-sky-600" />
-                )}
-                <a
-                  href={proof.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="min-w-0 flex-1 truncate font-medium hover:underline"
-                >
-                  {proof.name}
-                </a>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {formatSize(proof.size)}
-                </span>
-                {editable ? (
+            Your note
+          </label>
+          {editable ? (
+            <>
+              <Textarea
+                id="purchase-order-note"
+                value={draft}
+                maxLength={MAX_NOTE}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder="Write a note about this purchase…"
+                className="min-h-20 resize-y"
+              />
+              {dirty ? (
+                <div className="flex justify-end gap-2">
                   <Button
-                    size="icon"
+                    size="sm"
                     variant="ghost"
-                    className="size-7 shrink-0"
                     disabled={busy}
-                    aria-label={`Remove ${proof.name}`}
-                    onClick={() => void remove(proof.url)}
+                    onClick={() => setDraft(savedNote)}
                   >
-                    <X className="size-3.5" />
+                    Discard
                   </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : !editable ? (
-          <p className="text-muted-foreground">No files attached.</p>
-        ) : null}
-
-        {editable && proofs.length < MAX_PROOFS ? (
-          <>
-            <input
-              ref={fileInput}
-              type="file"
-              accept={ACCEPT}
-              className="hidden"
-              onChange={(event) => void upload(event.target.files?.[0])}
-            />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => fileInput.current?.click()}
-              className="flex w-full flex-col items-center justify-center rounded-md border border-dashed px-3 py-4 text-center transition-colors hover:bg-muted/40 disabled:opacity-60"
-            >
-              {uploading ? (
-                <Loader2 className="mb-1 size-5 animate-spin text-muted-foreground" />
-              ) : (
-                <FileUp className="mb-1 size-5 text-muted-foreground" />
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      save({ note: draft.trim(), proofs }, "Note saved")
+                    }
+                  >
+                    {saving ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : null}
+                    Save note
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <p
+              id="purchase-order-note"
+              className={cn(
+                "whitespace-pre-wrap",
+                !savedNote && "text-muted-foreground",
               )}
-              <span className="font-medium">
-                {uploading ? "Uploading…" : "Upload Photo / File"}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                PDF, JPG, PNG or WebP · up to 10 MB
-              </span>
-            </button>
-          </>
-        ) : null}
-      </div>
+            >
+              {savedNote || "No note on this order."}
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {showProofs ? (
+        <div className="space-y-2">
+          {/* With `part` the surrounding panel carries the title. */}
+          {part ? null : (
+            <p className="text-xs font-medium text-muted-foreground">
+              Upload Proof
+            </p>
+          )}
+          {proofs.length > 0 ? (
+            <ul className="divide-y rounded-md border">
+              {proofs.map((proof) => (
+                <li
+                  key={proof.url}
+                  className="flex items-center gap-2 px-3 py-2"
+                >
+                  {proof.kind === "pdf" ? (
+                    <FileText className="size-4 shrink-0 text-red-600" />
+                  ) : (
+                    <ImageIcon className="size-4 shrink-0 text-sky-600" />
+                  )}
+                  <a
+                    href={proof.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="min-w-0 flex-1 truncate font-medium hover:underline"
+                  >
+                    {proof.name}
+                  </a>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {formatSize(proof.size)}
+                  </span>
+                  {editable ? (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-7 shrink-0"
+                      disabled={busy}
+                      aria-label={`Remove ${proof.name}`}
+                      onClick={() => void remove(proof.url)}
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : !editable ? (
+            <p className="text-muted-foreground">No files attached.</p>
+          ) : null}
+
+          {editable && proofs.length < MAX_PROOFS ? (
+            <>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ACCEPT}
+                className="hidden"
+                onChange={(event) => void upload(event.target.files?.[0])}
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => fileInput.current?.click()}
+                className="flex w-full flex-col items-center justify-center rounded-md border border-dashed px-3 py-4 text-center transition-colors hover:bg-muted/40 disabled:opacity-60"
+              >
+                {uploading ? (
+                  <Loader2 className="mb-1 size-5 animate-spin text-muted-foreground" />
+                ) : (
+                  <FileUp className="mb-1 size-5 text-muted-foreground" />
+                )}
+                <span className="font-medium">
+                  {uploading ? "Uploading…" : "Upload Photo / File"}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  PDF, JPG, PNG or WebP · up to 10 MB
+                </span>
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

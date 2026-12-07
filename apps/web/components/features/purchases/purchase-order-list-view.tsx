@@ -1,6 +1,12 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, CreditCard, Plus, UserPlus } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Plus,
+  UserPlus,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -69,7 +75,7 @@ function shortPoId(poId: string) {
 
 /**
  * The retailer's Purchase Orders page, per the client's document (2026-12):
- * search and filters, Purchase Performance Overview, Quick Actions, Last
+ * search and filters, Overview, Quick Actions, Last
  * Order Status, then the PO list (PO ID, Name, Item, Amount, Status).
  */
 export function PurchaseOrderListView({
@@ -106,11 +112,9 @@ export function PurchaseOrderListView({
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      {/* Title only: no description line (client 2026-12-08). */}
       <header>
         <h1 className="text-xl font-bold tracking-tight">{source.title}</h1>
-        <p className="text-sm text-muted-foreground">
-          {source.description}
-        </p>
       </header>
 
       <CatalogFilterPanel
@@ -126,6 +130,14 @@ export function PurchaseOrderListView({
           setPage(1);
         }}
       >
+        {/* Date Range comes first (client 2026-12-08). */}
+        <FilterSelect
+          compact={isMobile}
+          label="Date Range"
+          value={range}
+          options={DATE_RANGES}
+          onValueChange={filterChange(setRange)}
+        />
         <FilterSelect
           compact={isMobile}
           label="Status"
@@ -146,13 +158,6 @@ export function PurchaseOrderListView({
           }))}
           onValueChange={filterChange(setSupplier)}
         />
-        <FilterSelect
-          compact={isMobile}
-          label="Date Range"
-          value={range}
-          options={DATE_RANGES}
-          onValueChange={filterChange(setRange)}
-        />
       </CatalogFilterPanel>
 
       <PerformanceOverview source={source} />
@@ -161,14 +166,15 @@ export function PurchaseOrderListView({
         aria-label="Quick actions"
         className="grid grid-cols-3 gap-2 sm:gap-3"
       >
+        {/* One-word labels so the three buttons fit a phone (client 2026-12-08). */}
         <QuickAction href={source.createPurchaseHref} icon={<Plus />} primary>
-          Create Purchase
+          Purchase
         </QuickAction>
         <QuickAction href={source.paySupplierHref} icon={<CreditCard />}>
-          Pay Supplier
+          Pay
         </QuickAction>
         <QuickAction href={source.addSupplierHref} icon={<UserPlus />}>
-          Add Supplier
+          Supplier
         </QuickAction>
       </section>
 
@@ -391,7 +397,8 @@ const chartConfig = {
 } satisfies ChartConfig;
 
 function PerformanceOverview({ source }: { source: PurchaseOrderSource }) {
-  const [period, setPeriod] = useState<"month" | "year">("month");
+  // Yearly (the last 12 months) by default (client 2026-12-08).
+  const [period, setPeriod] = useState<"month" | "year">("year");
   const { data, isLoading, isError } = source.useOverview(period);
   const kpi = data?.kpi;
   const trend = data?.trend ?? [];
@@ -401,7 +408,7 @@ function PerformanceOverview({ source }: { source: PurchaseOrderSource }) {
     <section className="overflow-hidden rounded-lg border bg-card">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b bg-zinc-50/70 px-4 py-2.5">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Purchase Performance Overview
+          Overview
         </h2>
         <div
           role="group"
@@ -460,7 +467,11 @@ function PerformanceOverview({ source }: { source: PurchaseOrderSource }) {
                         "text-xs font-medium",
                         change > 0 ? "text-red-600" : "text-emerald-700",
                       )}
-                      title={`Compared with last ${period}`}
+                      title={
+                        period === "year"
+                          ? "Compared with the 12 months before"
+                          : "Compared with last month"
+                      }
                     >
                       {change > 0 ? "▲" : "▼"} {Math.abs(change)}%
                     </span>
