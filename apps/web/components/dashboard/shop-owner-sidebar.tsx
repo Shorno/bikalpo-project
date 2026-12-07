@@ -86,6 +86,16 @@ const shopOwnerNavGroups: NavGroup[] = [
           { title: "Damage", url: `${D}/damage` },
         ],
       },
+      // Right after Stock Control (client, 2026-12).
+      {
+        title: "Purchase Management",
+        url: `${D}/orders`,
+        icon: ShoppingCartIcon,
+        items: [
+          { title: "Purchase Orders", url: `${D}/orders` },
+          { title: "Order Tracking", url: `${D}/orders/tracking` },
+        ],
+      },
     ],
   },
   {
@@ -126,15 +136,6 @@ const shopOwnerNavGroups: NavGroup[] = [
     label: "Supply & Purchasing",
     items: [
       { title: "Warehouses", url: `${D}/warehouses`, icon: WarehouseIcon },
-      {
-        title: "Purchase Management",
-        url: `${D}/orders`,
-        icon: ShoppingCartIcon,
-        items: [
-          { title: "Purchase Orders", url: `${D}/orders` },
-          { title: "Order Tracking", url: `${D}/orders/tracking` },
-        ],
-      },
       { title: "Suppliers", url: `${D}/suppliers`, icon: UsersIcon },
     ],
   },

@@ -84,6 +84,17 @@ const warehouseNavGroups: NavGroup[] = [
           { title: "Damage", url: `${WH}/damage` },
         ],
       },
+      // Right after Stock Control, as on the retailer panel (client, 2026-12).
+      {
+        title: "Purchase Management",
+        url: `${WH}/purchases`,
+        icon: ShoppingCartIcon,
+        items: [
+          { title: "Purchase Orders", url: `${WH}/purchases` },
+          { title: "Quick Purchase", url: `${WH}/quick-purchase` },
+          { title: "Suppliers", url: `${WH}/suppliers` },
+        ],
+      },
     ],
   },
   {
@@ -163,23 +174,6 @@ const warehouseNavGroups: NavGroup[] = [
         icon: FileTextIcon,
       },
       { title: "Daybook", url: `${WH}/daybook`, icon: BookOpenIcon },
-    ],
-  },
-  {
-    label: "Purchase Management",
-    items: [
-      {
-        title: "Quick Purchase",
-        url: `${WH}/quick-purchase`,
-        icon: PackagePlusIcon,
-      },
-
-      {
-        title: "Purchase Orders",
-        url: `${WH}/purchases`,
-        icon: ClipboardListIcon,
-      },
-      { title: "Suppliers", url: `${WH}/suppliers`, icon: UsersIcon },
     ],
   },
   {
