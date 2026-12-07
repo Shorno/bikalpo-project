@@ -1,0 +1,113 @@
+# Client review 2026-12-08: phased plan
+
+Source: the meeting transcript the user pasted on 2026-12-08 (Rony bhai is Speaker 1 here). We do one phase at a time, check it in the browser, then move on.
+
+## Status
+
+| Phase | What | Size | Status |
+|---|---|---|---|
+| 1 | Quick UI fixes: Product Catalog header, list default 30, product detail labels and rules grid | S | Built and checked in the browser at 375px, wholesaler and retailer, 2026-12-08. Not committed |
+| 2 | Purchase Orders list and detail layout | S–M | Not started (client is sending a text list of more purchase issues) |
+| 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Not started |
+| 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Not started |
+| 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Not started |
+| 6 | Variants and their attributes defined per type (Type → New/Exchange/Refill, Size → S/M/L/XL) | L | Needs the client's admin doc (Product tab) first |
+
+---
+
+## Phase 1: Quick UI fixes
+
+**Seller Product Catalog page** (retailer `app/shop/(management)/dashboard/product-catalog/page.tsx`, wholesaler `app/warehouse/(management)/dashboard/catalog/page.tsx`)
+- Keep the "Product Catalog" title. Remove the description ("Browse available products and add them…") and the overview (stat cards).
+- Default rows per page: 30 instead of 10 (retailer) or 20 (wholesaler), on desktop and mobile.
+
+**Seller product detail** (Pricing section in `components/features/product/catalog-product-detail.tsx`, around lines 1170–1240)
+- Cylinder pricing headers become **Purchase | Exchange | New**. "Purchase (Exchange)" becomes "Purchase". "Sales (Exchange)" becomes "Exchange". "New Cylinder Price" becomes "New". A "Sales" header may span Exchange and New.
+- "Sold (This Month)" becomes "Sold".
+- The "Inventory & Product Rules" section on the detail page breaks on mobile. Lay it out in the same two-column `RulesGrid` that Create/Edit Product uses (`product-rules-grid.tsx`).
+
+Done when the retailer and wholesaler catalog and product detail pages look right at mobile width.
+
+**Built 2026-12-08:**
+- `CatalogPageHeader` description is now optional. Both seller catalog pages render the title only.
+- Default rows: 30, with page-size options 10 / 30 / 50.
+- Seller Pricing headers are Purchase / Exchange / New, using a single header row (no "Sales" group header; easy to add if Rony wants it). Variant Stock "Sold (This Month)" became "Sold". The data is still this month's, and the header tooltip says so.
+- The Inventory & Product Rules section on product detail uses the shared `RulesGrid` / `RuleCell` from `product-rules-grid.tsx`: two columns at every width. This applies to the admin view as well.
+- Admin's own Pricing table (Exchange Price / New Cylinder Price) is unchanged. Rony's comments were about the seller view.
+
+## Phase 2: Purchase Orders list and detail
+
+**List** (`components/features/purchases/purchase-order-list-view.tsx`, shared by retailer and wholesaler)
+- Remove the description under the "Purchase Orders" title.
+- Make Date Range the first filter.
+- Rename "Purchase Performance Overview" to "Overview". Default it to **Yearly**, meaning the last 12 months back from today (not the calendar year). Check what `useOverview("year")` returns on the API side.
+- The three quick-action buttons break on mobile. Shorten their labels: "Create Purchase" → **Purchase**, "Pay Supplier" → **Pay**, and the third ("Add Supplier") → probably "Supplier" (to confirm).
+- Unclear: Rony started to say "remove order placed…" and was cut off. Ask what it refers to. It may be the "Last Order Status" block.
+
+**Detail** (`purchase-order-detail-view.tsx`, `purchase-order-notes.tsx`)
+- The Note spans the area between Subtotal and Grand Total.
+- Upload Proof sits level with the Payment Summary.
+- The Payment Summary takes the same width as the Subtotal → Grand Total block, left and right combined.
+
+Rony said he would send a text list of the remaining purchase issues. Fold it into this phase when it arrives.
+
+## Phase 3: Create Product, "Product Name"
+
+Decision: the "code/core product" is no longer a separate concept for users. **Each product is a real product.** Keep the `core_product` table under the hood (one core identity per product) so that grouping several products under one code product stays possible later ("keep it so we don't get stuck in the next step").
+
+- The same Create Product page and behavior for admin, retailer and wholesaler (`product-form.tsx` for admin; `store-identity-picker.tsx` / `store-catalog-identity.tsx` + `product-catalog/add/[coreProductId]` for sellers).
+- Rename the "Core identity" field to **Product Name**. It's free text and must be unique.
+  - While typing, show matching existing names as a hint ("this product exists / is already in your store"). An exact existing name can't be taken, so the suggestions are for information only. Previous products must not be selectable as the new product.
+- Seller permissions: **cannot create Type or Category** (select only). **Can search-or-add Sub category** and type the Product Name. Admin can create everything.
+- Character limits, enforced in the inputs and in the API (zod):
+  - Type, Category, Sub category: **12**
+  - Product Name: **25**
+  - Variant and attribute names: **12**
+- Admin "Products" page (Type / Category / Sub category / Product tabs; `core-product-table.tsx`): keep the list, active/inactive and details. **Remove its "Create Product" button** (`NewCoreProductDialog`).
+- The seller "Create Product" button goes straight to the Create Product page.
+
+## Phase 4: Catalog Add locks, seller approval request
+
+- Adding from the catalog ("Add" on a catalog row) pre-fills **Type, Category, Sub category and Product Name, locked**. A seller can't change them, because otherwise the system can't track open orders. The seller still adds brand, variants and pricing.
+- A product the seller creates from scratch (not from the catalog):
+  - shows in the seller's own store at once (store-only),
+  - sends the **full product** (not just the sub category) to admin as an approval request,
+  - after admin approves it, joins the platform catalog and becomes eligible for open orders.
+- Check what `catalog-approval-request.ts` and the store-only core identity already do before building.
+
+## Phase 5: Admin Inventory Rules (one page, type-wise)
+
+Today there are "Advanced Product Rules" (`admin/product-rule-settings`, rules as columns, types as rows, available + default per rule) and the Inventory Rules shown in Create Product.
+
+- Merge these into one admin Inventory Rules page.
+- Transpose the layout: **each product type is a column; each rule is a row.**
+- Rows, from Rony's doc: Variant list, Return, Empty Return, Expiry tracking, Inventory count (one or more units), Loose inventory (optional).
+- Semantics:
+  - If admin turns a rule **ON** for a type, the seller can turn it on or off for their product.
+  - If admin turns it **OFF**, the seller sees it but can't turn it on (view only).
+  - This governs sellers and admin alike.
+- The two-column Inventory Rules section in seller Create Product reads from this page.
+
+## Phase 6: Variants and attributes per type
+
+- Admin defines variants (Type, Size, Color, Storage, Brand, Quality…) and each variant's attributes. Examples: Type → New, Exchange, Refill. Size (fashion) → S, M, L, XL.
+- The type's rule column (Phase 5) picks which variants apply, through an "+ Add" button with a dropdown. There's no hard limit on the admin side. Product Create currently allows at most 2.
+- When a product is added to cart, the system shows that variant's attributes as options.
+- The current model is the fixed variant definition in `packages/db/src/variant-definition.ts` (containers, size, unit). This phase is a model change, so design it before coding.
+- **Needed first:** the client's admin doc, the "Product" tab at the bottom. It has the variant/attribute table Rony showed on screen.
+
+---
+
+## Open questions for the client
+
+1. Can two brands share one Product Name (e.g. "LPG Cylinder" from Bashundhara and Omera), or does every brand need its own name? This decides what "unique" means.
+2. Existing names longer than the new limits (e.g. old core identities that carry the brand name): leave them, or shorten them now?
+3. "Remove order placed…" on the Purchase Orders list: what exactly?
+4. The third quick action's short label: "Supplier"?
+5. Does the 30-row default apply only to the Product Catalog, or to every list?
+
+## Not for this project
+
+Two stretches of the transcript seem to belong to other work Rony was doing during the call. Confirm before acting on them:
+- A desktop app installer that should force an update popup before use and stay logged in after the installer is deleted.
+- A match/room "Problem only" filter: drop the slot-number error, and keep green/yellow/red with the filter persisting across rooms.

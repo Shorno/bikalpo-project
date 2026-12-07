@@ -1,6 +1,14 @@
 "use client";
 
-import { Eye, Layers3, Loader2, PackageSearch, Plus, Search, X } from "lucide-react";
+import {
+  Eye,
+  Layers3,
+  Loader2,
+  PackageSearch,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -28,7 +36,8 @@ export function CatalogPageHeader({
   stats,
 }: {
   title?: string;
-  description: string;
+  /** Leave out for a title-only header (seller Product Catalog, client 2026-12-08). */
+  description?: string;
   /** Leave out for pages without the count strip (stock pages, client 2026-11-28). */
   stats?: Array<{ label: string; value: number }>;
 }) {
@@ -42,27 +51,29 @@ export function CatalogPageHeader({
           <h1 className="text-lg font-semibold tracking-tight max-md:text-base">
             {title}
           </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground max-md:text-xs">
-            {description}
-          </p>
+          {description ? (
+            <p className="mt-0.5 text-sm text-muted-foreground max-md:text-xs">
+              {description}
+            </p>
+          ) : null}
         </div>
       </div>
       {stats?.length ? (
-      <div className="grid grid-cols-3 divide-x border-t bg-muted/30">
-        {stats.map((stat) => (
-          <div
-            key={stat.label}
-            className="px-4 py-3.5 text-center max-md:px-2 max-md:py-2.5"
-          >
-            <p className="text-lg font-semibold leading-none tabular-nums">
-              {stat.value.toLocaleString("en-BD")}
-            </p>
-            <p className="mt-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              {stat.label}
-            </p>
-          </div>
-        ))}
-      </div>
+        <div className="grid grid-cols-3 divide-x border-t bg-muted/30">
+          {stats.map((stat) => (
+            <div
+              key={stat.label}
+              className="px-4 py-3.5 text-center max-md:px-2 max-md:py-2.5"
+            >
+              <p className="text-lg font-semibold leading-none tabular-nums">
+                {stat.value.toLocaleString("en-BD")}
+              </p>
+              <p className="mt-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                {stat.label}
+              </p>
+            </div>
+          ))}
+        </div>
       ) : null}
     </header>
   );
@@ -288,7 +299,9 @@ export function CatalogListTable({
                   </>
                 ) : (
                   <>
-                    <TableCell className="font-medium">{row.systemId}</TableCell>
+                    <TableCell className="font-medium">
+                      {row.systemId}
+                    </TableCell>
                     <TableCell>{row.type}</TableCell>
                     <TableCell>{row.category}</TableCell>
                     <TableCell>

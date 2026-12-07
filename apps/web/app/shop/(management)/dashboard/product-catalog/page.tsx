@@ -19,6 +19,8 @@ import { useCatalogHierarchy, useFilterOptions } from "@/hooks/use-catalog-api";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 const ALL = "all";
+/** 30 rows by default, desktop and mobile alike (client 2026-12-08). */
+const CATALOG_PAGE_SIZE = 30;
 
 function useDebounce<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -45,7 +47,7 @@ export default function ProductCatalogPage() {
   >();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [rowsPerPage, setRowsPerPage] = useState(CATALOG_PAGE_SIZE);
   const debouncedSearch = useDebounce(search, 400);
 
   const { data: filterData, isLoading: filtersLoading } = useFilterOptions();
@@ -107,10 +109,7 @@ export default function ProductCatalogPage() {
 
   const resetPage = () => setPage(1);
   const hasActiveFilters = Boolean(
-    search ||
-      selectedTypeId ||
-      selectedCategoryId ||
-      selectedSubCategoryId,
+    search || selectedTypeId || selectedCategoryId || selectedSubCategoryId,
   );
   const clearFilters = () => {
     setSearch("");
@@ -122,14 +121,8 @@ export default function ProductCatalogPage() {
 
   return (
     <div className="space-y-5 max-md:min-w-0 max-md:space-y-4">
-      <CatalogPageHeader
-        description="Browse available products and add them to your shop."
-        stats={[
-          { label: "Products", value: totalCount },
-          { label: "Types", value: types.length },
-          { label: "Categories", value: allCategories.length },
-        ]}
-      />
+      {/* Title only: no description or count strip for sellers (client 2026-12-08). */}
+      <CatalogPageHeader />
 
       <div className="min-w-0 space-y-4 md:space-y-5">
         <CatalogFilterPanel
@@ -182,7 +175,12 @@ export default function ProductCatalogPage() {
         </CatalogFilterPanel>
 
         <CatalogActionBar>
-          <Button asChild variant="outline" size="sm" className="max-md:min-h-11">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="max-md:min-h-11"
+          >
             <Link href="/dashboard/product-catalog/requests">
               <Clock3 className="size-4" />
               Requests
@@ -229,6 +227,7 @@ export default function ProductCatalogPage() {
                 setRowsPerPage(pageSize);
                 setPage(1);
               }}
+              pageSizeOptions={[10, CATALOG_PAGE_SIZE, 50]}
             />
           ) : null}
         </div>

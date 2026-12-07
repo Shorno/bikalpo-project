@@ -82,7 +82,8 @@ type FlatRow = {
 };
 
 const ALL = "all";
-const PAGE_SIZE = 20;
+/** 30 rows by default, desktop and mobile alike (client 2026-12-08). */
+const PAGE_SIZE = 30;
 
 const toId = (value: string) => (value === ALL ? undefined : Number(value));
 const toValue = (id: number | undefined) => (id == null ? ALL : String(id));
@@ -184,7 +185,6 @@ export default function WarehouseCatalogPage() {
     return rows;
   }, [types]);
 
-
   // Back to the first page whenever the result set changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on filter changes only
   useEffect(() => {
@@ -224,10 +224,7 @@ export default function WarehouseCatalogPage() {
     });
 
   const hasActiveFilters = Boolean(
-    search ||
-      selectedTypeId ||
-      selectedCategoryId ||
-      selectedSubCategoryId,
+    search || selectedTypeId || selectedCategoryId || selectedSubCategoryId,
   );
   const clearFilters = () => {
     setSearch("");
@@ -240,17 +237,8 @@ export default function WarehouseCatalogPage() {
 
   return (
     <div className="space-y-5 max-md:min-w-0 max-md:space-y-4">
-      <CatalogPageHeader
-        description="Browse available products and add them to your inventory."
-        stats={[
-          { label: "Products", value: flatRows.length },
-          { label: "Types", value: types.length },
-          {
-            label: "Categories",
-            value: types.flatMap((type) => type.categories).length,
-          },
-        ]}
-      />
+      {/* Title only: no description or count strip for sellers (client 2026-12-08). */}
+      <CatalogPageHeader />
 
       <div className="min-w-0 space-y-4 md:space-y-5">
         <CatalogFilterPanel
@@ -295,7 +283,12 @@ export default function WarehouseCatalogPage() {
         </CatalogFilterPanel>
 
         <CatalogActionBar>
-          <Button asChild variant="outline" size="sm" className="max-md:min-h-11">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="max-md:min-h-11"
+          >
             <Link href="/warehouse/dashboard/catalog/requests">
               <Clock3 className="size-4" />
               Requests
@@ -307,7 +300,12 @@ export default function WarehouseCatalogPage() {
               Create Product
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm" className="max-md:min-h-11">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="max-md:min-h-11"
+          >
             <Link href="/warehouse/dashboard/catalog/requests">
               <Plus className="size-4" />
               Request Product
@@ -344,7 +342,7 @@ export default function WarehouseCatalogPage() {
                 setPageSize(nextPageSize);
                 setPage(1);
               }}
-              pageSizeOptions={[10, 20, 50]}
+              pageSizeOptions={[10, PAGE_SIZE, 50]}
             />
           ) : null}
         </div>

@@ -28,6 +28,10 @@ import {
   type FetchPrintLabels,
   PrintLabelsDialog,
 } from "@/components/features/labels/print-labels-dialog";
+import {
+  RuleCell,
+  RulesGrid,
+} from "@/components/features/product/components/product-rules-grid";
 import { StarRating } from "@/components/features/reviews/star-rating";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -565,7 +569,9 @@ export function CatalogProductDetail({
                   printLabels.productId === null &&
                   !printLabels.coreProductId
                 ) {
-                  toast.info("Add this product to your products to print its labels.");
+                  toast.info(
+                    "Add this product to your products to print its labels.",
+                  );
                 } else {
                   setPrintOpen(true);
                 }
@@ -574,7 +580,8 @@ export function CatalogProductDetail({
               <Printer className="size-4" />
               Print Label
             </Button>
-            {printLabels && (printLabels.productId || printLabels.coreProductId) ? (
+            {printLabels &&
+            (printLabels.productId || printLabels.coreProductId) ? (
               <PrintLabelsDialog
                 open={printOpen}
                 onOpenChange={setPrintOpen}
@@ -686,8 +693,9 @@ export function CatalogProductDetail({
           </Section>
 
           <Section title="Inventory & Product Rules">
-            {/* Two columns of rules split by row lines; the last row has none. */}
-            <div className="grid sm:grid-cols-2 sm:gap-x-10 [&>*:last-child]:border-b-0 [&>*:nth-last-child(2)]:border-b-0">
+            {/* The same two-column grid as Create / Edit Product, on mobile
+                too (client 2026-12-08: one column read as broken). */}
+            <RulesGrid>
               <RuleCell label="Variant">
                 <div className="mt-1.5 space-y-1.5 text-sm">
                   {brandless ? (
@@ -776,8 +784,7 @@ export function CatalogProductDetail({
                   Not set for this product
                 </p>
               </RuleCell>
-              <div aria-hidden="true" className="border-b max-sm:hidden" />
-            </div>
+            </RulesGrid>
           </Section>
 
           {viewer === "admin" ? (
@@ -938,22 +945,13 @@ function InfoRow({
   );
 }
 
-function RuleCell({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="border-b py-3.5">
-      <p className="text-sm font-semibold">{label}</p>
-      {children}
-    </div>
-  );
-}
-
 /** Read-only Enable / Disable, shown the way the product form sets it. */
 function RuleState({ enabled }: { enabled: boolean | null }) {
   if (enabled === null) {
     return <p className="mt-1.5 text-sm text-muted-foreground">Not set yet</p>;
   }
   return (
-    <p className="mt-1.5 flex gap-4 text-sm">
+    <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
       <span className="sr-only">{enabled ? "Enabled" : "Disabled"}</span>
       {[true, false].map((option) => {
         const selected = option === enabled;
@@ -1170,8 +1168,10 @@ function OwnerSections({
               <TableHead
                 scope="col"
                 className={cn(FIT_HEAD, "pr-0 text-right")}
+                title="Sold this month"
               >
-                Sold (This Month)
+                {/* Short label keeps the mobile table on one line (client 2026-12-08). */}
+                Sold
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -1220,18 +1220,20 @@ function OwnerSections({
                 {sizeHeading}
               </TableHead>
               <TableHead scope="col" className={cn(FIT_HEAD, "text-right")}>
-                {isCylinderPricing ? "Purchase (Exchange)" : "Purchase Price"}
+                {/* Purchase / Exchange / New: short headers so the mobile
+                    table doesn't wrap (client 2026-12-08). */}
+                {isCylinderPricing ? "Purchase" : "Purchase Price"}
               </TableHead>
               {isCylinderPricing ? (
                 <TableHead scope="col" className={cn(FIT_HEAD, "text-right")}>
-                  Sales (Exchange)
+                  Exchange
                 </TableHead>
               ) : null}
               <TableHead
                 scope="col"
                 className={cn(FIT_HEAD, "pr-0 text-right")}
               >
-                {isCylinderPricing ? "New Cylinder Price" : "Sale Price"}
+                {isCylinderPricing ? "New" : "Sale Price"}
               </TableHead>
             </TableRow>
           </TableHeader>
