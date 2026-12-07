@@ -5594,7 +5594,14 @@ const orderQueries = {
           items: {
             with: {
               product: {
-                columns: { id: true, name: true, image: true },
+                columns: {
+                  id: true,
+                  name: true,
+                  image: true,
+                  catalogCode: true,
+                },
+                // Product ID as the catalog shows it (client, 2026-12).
+                with: { coreProduct: { columns: { catalogCode: true } } },
               },
               variant: {
                 columns: {

@@ -245,7 +245,7 @@ export function PurchaseOrderDetailView({
         <Table className={isMobile ? "text-xs" : undefined}>
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              {isMobile ? null : <TableHead>SKU</TableHead>}
+              {isMobile ? null : <TableHead>Product ID</TableHead>}
               <TableHead>Product</TableHead>
               {isMobile ? null : <TableHead>Variant</TableHead>}
               <TableHead className="text-right">Qty</TableHead>
@@ -261,14 +261,18 @@ export function PurchaseOrderDetailView({
               const ordered = getRetailerOrderItemOrderedQty(item);
               const rate =
                 Number(item.modifiedUnitPrice ?? item.unitPrice) || 0;
-              const sku = item.variant?.sku ?? "—";
+              // The catalog Product ID, the same one the Product Catalog shows.
+              const productId =
+                item.product?.catalogCode ||
+                item.product?.coreProduct?.catalogCode ||
+                "—";
               const variant =
                 item.productSize || item.variant?.unitLabel || "—";
               return (
                 <TableRow key={item.id}>
                   {isMobile ? null : (
                     <TableCell className="font-mono tabular-nums text-muted-foreground">
-                      {sku}
+                      {productId}
                     </TableCell>
                   )}
                   <TableCell
@@ -280,7 +284,8 @@ export function PurchaseOrderDetailView({
                           {item.productName}
                         </span>
                         <span className="block text-muted-foreground">
-                          {variant} · <span className="font-mono">{sku}</span>
+                          {variant} ·{" "}
+                          <span className="font-mono">{productId}</span>
                         </span>
                       </>
                     ) : (
