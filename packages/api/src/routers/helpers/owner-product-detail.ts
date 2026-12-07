@@ -1,20 +1,23 @@
 import { db } from "@bikalpo-project/db";
 import {
   inventory,
+  inventoryMovement,
   order,
   orderItem,
   product,
+  stockEntry,
   user,
   warehousePosSale,
   warehousePosSaleItem,
 } from "@bikalpo-project/db/schema";
-import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, max, notInArray, sql } from "drizzle-orm";
 import { ownerPriceService } from "../../services/owner-prices";
 import {
   loadAdminCatalogProductDetail,
   loadCatalogProductDetail,
   withoutPrices,
 } from "./catalog-product-detail";
+import { kpiMonths } from "./owner-product-kpis";
 import {
   ownerProductCondition,
   type ProductListOwner,
@@ -73,25 +76,30 @@ export async function getOwnerProductDetail(
     own.id,
   );
   const variantIds = [...new Set(prices.map((row) => row.variantId))];
-  const [stockRows, sold, sales] = await Promise.all([
-    variantIds.length
-      ? db
-          .select({
-            variantId: inventory.variantId,
-            availableQty: inventory.availableQty,
-          })
-          .from(inventory)
-          .where(
-            and(
-              eq(inventory.ownerType, owner.ownerType),
-              eq(inventory.ownerId, owner.ownerId),
-              inArray(inventory.variantId, variantIds),
-            ),
-          )
-      : [],
-    loadSoldQuantities(owner, variantIds, new Date(0)),
-    countSales(owner, own.id),
-  ]);
+  const [monthStart] = kpiMonths(new Date(), 1);
+  const [stockRows, sold, soldThisMonth, sales, stockAddedAt] =
+    await Promise.all([
+      variantIds.length
+        ? db
+            .select({
+              variantId: inventory.variantId,
+              availableQty: inventory.availableQty,
+              priceUpdatedAt: inventory.priceUpdatedAt,
+            })
+            .from(inventory)
+            .where(
+              and(
+                eq(inventory.ownerType, owner.ownerType),
+                eq(inventory.ownerId, owner.ownerId),
+                inArray(inventory.variantId, variantIds),
+              ),
+            )
+        : [],
+      loadSoldQuantities(owner, variantIds, new Date(0)),
+      loadSoldQuantities(owner, variantIds, monthStart!.start),
+      countSales(owner, own.id),
+      lastStockAddedAt(owner, variantIds),
+    ]);
   const available = new Map(
     stockRows.map((row) => [row.variantId, Number(row.availableQty) || 0]),
   );
@@ -112,8 +120,10 @@ export async function getOwnerProductDetail(
       // Valued at the selling price, as the product list's Value is.
       stockValue: round(quantity * (Number(row.consumerPrice) || 0)),
       soldQty: sold.get(row.variantId) ?? 0,
+      soldThisMonthQty: soldThisMonth.get(row.variantId) ?? 0,
     };
   });
+  const priceChangedAt = latest(stockRows.map((row) => row.priceUpdatedAt));
 
   return {
     product: withoutPrices(detail),
@@ -126,10 +136,16 @@ export async function getOwnerProductDetail(
     history: {
       createdAt: own.createdAt,
       createdByName: own.createdByName,
+      /** Last change to this owner's selling or exchange price; null if never. */
+      priceChangedAt,
+      /** Last time stock came in (purchase or stock added); null if never. */
+      stockAddedAt,
       updatedAt: own.updatedAt,
       soldQty: round(stock.reduce((sum, row) => sum + row.soldQty, 0)),
       orderCount: sales.orders,
       counterSaleCount: sales.counter,
+      /** Taka from orders and counter sales of this product. */
+      salesAmount: sales.amount,
     },
   };
 }
@@ -137,6 +153,49 @@ export async function getOwnerProductDetail(
 export type OwnerProductDetail = NonNullable<
   Awaited<ReturnType<typeof getOwnerProductDetail>>
 >;
+
+function latest(values: (Date | null | undefined)[]) {
+  let found: Date | null = null;
+  for (const value of values) {
+    if (value && (!found || value > found)) found = value;
+  }
+  return found;
+}
+
+/** When stock of these variants last came in: purchases, Add Stock, adjustments. */
+async function lastStockAddedAt(owner: ProductListOwner, variantIds: number[]) {
+  if (variantIds.length === 0) return null;
+  const [[movement], [entry]] = await Promise.all([
+    db
+      .select({ at: max(inventoryMovement.occurredAt) })
+      .from(inventoryMovement)
+      .where(
+        and(
+          eq(inventoryMovement.ownerType, owner.ownerType),
+          eq(inventoryMovement.ownerId, owner.ownerId),
+          inArray(inventoryMovement.variantId, variantIds),
+          eq(inventoryMovement.direction, "in"),
+          inArray(inventoryMovement.reason, [
+            "purchase_receipt",
+            "manual_adjustment",
+          ]),
+        ),
+      ),
+    owner.ownerType === "warehouse"
+      ? db
+          .select({ at: max(stockEntry.createdAt) })
+          .from(stockEntry)
+          .where(
+            and(
+              eq(stockEntry.warehouseId, owner.ownerId),
+              inArray(stockEntry.variantId, variantIds),
+              sql`${stockEntry.inventoryDelta} > 0`,
+            ),
+          )
+      : Promise.resolve([{ at: null }]),
+  ]);
+  return latest([movement?.at, entry?.at]);
+}
 
 /** Online orders and counter sales of this product by the owner. */
 async function countSales(owner: ProductListOwner, productId: number) {
@@ -148,7 +207,10 @@ async function countSales(owner: ProductListOwner, productId: number) {
       : warehousePosSale.shopId;
   const [[orders], [counter]] = await Promise.all([
     db
-      .select({ count: sql<number>`count(distinct ${order.id})::int` })
+      .select({
+        count: sql<number>`count(distinct ${order.id})::int`,
+        amount: sql<string | null>`sum(${orderItem.totalPrice})`,
+      })
       .from(orderItem)
       .innerJoin(order, eq(orderItem.orderId, order.id))
       .where(
@@ -161,6 +223,7 @@ async function countSales(owner: ProductListOwner, productId: number) {
     db
       .select({
         count: sql<number>`count(distinct ${warehousePosSale.id})::int`,
+        amount: sql<string | null>`sum(${warehousePosSaleItem.lineTotal})`,
       })
       .from(warehousePosSaleItem)
       .innerJoin(
@@ -178,5 +241,6 @@ async function countSales(owner: ProductListOwner, productId: number) {
   return {
     orders: Number(orders?.count ?? 0),
     counter: Number(counter?.count ?? 0),
+    amount: round(Number(orders?.amount ?? 0) + Number(counter?.amount ?? 0)),
   };
 }

@@ -1998,6 +1998,10 @@ const mutations = {
               .update(productVariant)
               .set(change.exchange!)
               .where(eq(productVariant.id, change.variantId));
+            await tx
+              .update(inventory)
+              .set({ priceUpdatedAt: new Date() })
+              .where(eq(inventory.id, change.inventoryId));
           }
         });
       }

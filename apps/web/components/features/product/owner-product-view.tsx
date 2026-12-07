@@ -12,8 +12,8 @@ import { orpc } from "@/utils/orpc";
 
 /**
  * A seller's own product, opened from their product list (client, 2026-12):
- * what the Product Catalog shows for it, plus the seller's Pricing, Variant
- * Stock and Product History. Retailer and wholesaler share it.
+ * what the Product Catalog shows for it, plus the seller's Product History,
+ * Performance, Variant Stock and Pricing. Retailer and wholesaler share it.
  */
 export function OwnerProductView({
   productId,

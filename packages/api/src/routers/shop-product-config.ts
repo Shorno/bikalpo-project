@@ -386,7 +386,11 @@ async function syncProductVariants({
       if (enteredPrice) {
         await tx
           .update(inventory)
-          .set({ retailPrice: enteredPrice, updatedAt: new Date() })
+          .set({
+            retailPrice: enteredPrice,
+            priceUpdatedAt: new Date(),
+            updatedAt: new Date(),
+          })
           .where(
             and(
               eq(inventory.ownerType, "shop"),

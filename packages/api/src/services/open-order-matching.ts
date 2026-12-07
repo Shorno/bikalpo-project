@@ -610,6 +610,7 @@ export async function recalculateOffersForInventory(
         .update(inventory)
         .set({
           retailPrice: nextRetailPrice.toFixed(2),
+          priceUpdatedAt: now,
           updatedAt: new Date(),
         })
         .where(

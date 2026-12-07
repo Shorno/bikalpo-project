@@ -56,6 +56,9 @@ export const inventory = pgTable(
         /** Shop owner's retail selling price (set by shop owner) */
         retailPrice: decimal("retail_price", { precision: 10, scale: 2 }),
 
+        /** When the owner last changed this selling or exchange price. */
+        priceUpdatedAt: timestamp("price_updated_at"),
+
         // === Carton Tracking ===
 
         /**

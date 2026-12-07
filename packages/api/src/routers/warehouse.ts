@@ -10998,7 +10998,11 @@ const pricingQueries = {
           if (change.retailPrice != null) {
             await tx
               .update(inventory)
-              .set({ retailPrice: change.retailPrice, updatedAt: new Date() })
+              .set({
+                retailPrice: change.retailPrice,
+                priceUpdatedAt: new Date(),
+                updatedAt: new Date(),
+              })
               .where(
                 and(
                   eq(inventory.id, change.inventoryId),
@@ -11012,6 +11016,10 @@ const pricingQueries = {
               .update(productVariant)
               .set(change.exchange)
               .where(eq(productVariant.id, change.variantId));
+            await tx
+              .update(inventory)
+              .set({ priceUpdatedAt: new Date() })
+              .where(eq(inventory.id, change.inventoryId));
           }
         }
       });
@@ -11044,7 +11052,7 @@ const pricingQueries = {
 
       const [updated] = await db
         .update(inventory)
-        .set({ retailPrice: input.retailPrice })
+        .set({ retailPrice: input.retailPrice, priceUpdatedAt: new Date() })
         .where(eq(inventory.id, input.inventoryId))
         .returning();
 

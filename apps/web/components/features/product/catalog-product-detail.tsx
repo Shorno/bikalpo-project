@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   resolveBrandScope,
@@ -208,8 +208,8 @@ export function CatalogProductDetail({
   brandless?: boolean;
   printLabels?: CatalogPrintLabels;
   /**
-   * A seller's own product, opened from their product list: their Pricing,
-   * Variant Stock and History under the catalog content.
+   * A seller's own product, opened from their product list: their Product
+   * History, Performance, Variant Stock and Pricing under the catalog content.
    */
   owner?: OwnerProductSectionsData;
 }) {
@@ -787,7 +787,7 @@ export function CatalogProductDetail({
               pricing={isLpg ? lpgPriceRows(activeVariants) : null}
             />
           ) : owner ? (
-            <OwnerSections data={owner} />
+            <OwnerSections data={owner} stats={stats} unit={inventoryUnit} />
           ) : null}
         </TabsContent>
 
@@ -1017,26 +1017,79 @@ type OwnerProductSectionsData = Pick<
   "isCylinderPricing" | "pricing" | "stock" | "history"
 >;
 
+// Taka with lakh/crore grouping, as the client writes it: ৳1,21,95,200.
+const takaFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const qtyFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+
+function formatTaka(value: string | number | null | undefined) {
+  if (value == null || value === "") return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `৳${takaFormat.format(amount)}` : null;
+}
+
+/** Large stock values in crore or lakh (৳4.8 Cr), smaller ones in full. */
+function formatTakaShort(amount: number) {
+  if (amount >= 10_000_000) {
+    return `৳${takaFormat.format(Math.round(amount / 1_000_000) / 10)} Cr`;
+  }
+  if (amount >= 100_000) {
+    return `৳${takaFormat.format(Math.round(amount / 10_000) / 10)} Lakh`;
+  }
+  return formatTaka(amount) ?? "—";
+}
+
+function formatUnitQty(value: number, unit: string | null) {
+  return `${qtyFormat.format(value)}${unit ? ` ${unit}` : ""}`;
+}
+
 /**
- * A seller's Pricing (with the latest purchase price), Variant Stock and
- * Product History, on their own product's page (client, 2026-12).
+ * Table cells that wrap instead of scrolling sideways, so the Variant Stock
+ * and Pricing tables fit a phone screen (client, 2026-12).
  */
-function OwnerSections({ data }: { data: OwnerProductSectionsData }) {
-  const { isCylinderPricing, pricing, stock, history } = data;
-  const sizeHeading = isCylinderPricing ? "Capacity" : "Variant";
-  const created = formatDate(history.createdAt);
-  const stockTotals = stock.reduce(
-    (sum, row) => ({
-      stockQty: sum.stockQty + row.stockQty,
-      stockValue: sum.stockValue + row.stockValue,
-      soldQty: sum.soldQty + row.soldQty,
-    }),
-    { stockQty: 0, stockValue: 0, soldQty: 0 },
+const FIT_HEAD =
+  "h-auto whitespace-normal px-1.5 py-2 align-bottom text-xs leading-tight sm:px-2 sm:text-sm";
+const FIT_CELL =
+  "whitespace-normal px-1.5 text-xs tabular-nums sm:px-2 sm:text-sm";
+
+/** A long amount wraps only after a comma (৳1,21,95,/200), never mid-digit. */
+function Wrappable({ text }: { text: string }) {
+  const parts = text.split(",");
+  return (
+    <>
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {part}
+          {index < parts.length - 1 ? (
+            <>
+              ,<wbr />
+            </>
+          ) : null}
+        </Fragment>
+      ))}
+    </>
   );
-  const sales = [
-    `${history.orderCount.toLocaleString("en-BD")} ${history.orderCount === 1 ? "Order" : "Orders"}`,
+}
+
+/**
+ * A seller's own product, under the catalog content, laid out as the client's
+ * document has it (2026-12): Product History, Performance, Variant Stock,
+ * Pricing.
+ */
+function OwnerSections({
+  data,
+  stats,
+  unit,
+}: {
+  data: OwnerProductSectionsData;
+  stats: ReviewStats;
+  unit: string | null;
+}) {
+  const { isCylinderPricing, pricing, stock, history } = data;
+  const sizeHeading = isCylinderPricing ? "Size" : "Variant";
+  const totalSold = [
+    `${qtyFormat.format(history.orderCount)} ${history.orderCount === 1 ? "Order" : "Orders"}`,
     history.counterSaleCount > 0
-      ? `${history.counterSaleCount.toLocaleString("en-BD")} counter ${history.counterSaleCount === 1 ? "sale" : "sales"}`
+      ? `${qtyFormat.format(history.counterSaleCount)} counter ${history.counterSaleCount === 1 ? "sale" : "sales"}`
       : null,
   ]
     .filter(Boolean)
@@ -1044,26 +1097,141 @@ function OwnerSections({ data }: { data: OwnerProductSectionsData }) {
 
   return (
     <>
-      <Section title="Pricing">
-        <Table>
+      <Section title="Product History">
+        <dl className="max-w-2xl text-sm">
+          <InfoRow
+            label="Created"
+            value={formatDate(history.createdAt) ?? "—"}
+          />
+          <InfoRow
+            label="Price Changed"
+            value={formatDate(history.priceChangedAt) ?? "Not changed yet"}
+          />
+          <InfoRow
+            label="Stock Added"
+            value={
+              formatDate(history.stockAddedAt) ??
+              // Older stock can predate stock-in records.
+              (stock.some((row) => row.stockQty > 0)
+                ? "Not recorded"
+                : "No stock added yet")
+            }
+          />
+          <InfoRow
+            label="Product Updated"
+            value={formatDate(history.updatedAt) ?? "—"}
+          />
+        </dl>
+      </Section>
+
+      <Section title="Performance">
+        <dl className="max-w-2xl text-sm">
+          <InfoRow
+            label="Average Rating"
+            value={
+              stats.totalReviews > 0 ? (
+                <span className="flex items-center gap-2">
+                  <StarRating
+                    rating={Math.round(stats.averageRating)}
+                    size="sm"
+                  />
+                  {stats.averageRating.toFixed(1)}
+                </span>
+              ) : (
+                "No reviews yet"
+              )
+            }
+          />
+          <InfoRow label="Total Sold" value={totalSold} />
+          <InfoRow
+            label="Sales"
+            value={
+              <span className="tabular-nums">
+                {formatTaka(history.salesAmount) ?? "৳0"}
+              </span>
+            }
+          />
+        </dl>
+      </Section>
+
+      <Section title="Variant Stock">
+        <Table className="table-fixed">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead scope="col" className="pl-0">
+              <TableHead scope="col" className={cn(FIT_HEAD, "w-[16%] pl-0")}>
                 {sizeHeading}
               </TableHead>
-              {isCylinderPricing ? (
-                <TableHead scope="col" className="whitespace-normal text-right">
-                  Exchange Price
-                </TableHead>
-              ) : null}
-              <TableHead scope="col" className="whitespace-normal text-right">
-                {isCylinderPricing ? "New Cylinder Price" : "Sale Price"}
+              <TableHead scope="col" className={cn(FIT_HEAD, "text-right")}>
+                Stock
+              </TableHead>
+              <TableHead scope="col" className={cn(FIT_HEAD, "text-right")}>
+                Value
               </TableHead>
               <TableHead
                 scope="col"
-                className="whitespace-normal pr-0 text-right"
+                className={cn(FIT_HEAD, "pr-0 text-right")}
               >
-                Purchase Price
+                Sold (This Month)
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {stock.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={4}
+                  className="h-20 text-center text-muted-foreground"
+                >
+                  No stock recorded for this product yet.
+                </TableCell>
+              </TableRow>
+            ) : (
+              stock.map((row) => (
+                <TableRow key={row.variantId}>
+                  <TableCell className={cn(FIT_CELL, "pl-0 font-medium")}>
+                    {row.variant}
+                  </TableCell>
+                  <TableCell className={cn(FIT_CELL, "text-right")}>
+                    <Wrappable text={formatUnitQty(row.stockQty, unit)} />
+                  </TableCell>
+                  <TableCell
+                    className={cn(FIT_CELL, "text-right")}
+                    title={formatTaka(row.stockValue) ?? undefined}
+                  >
+                    <Wrappable text={formatTakaShort(row.stockValue)} />
+                  </TableCell>
+                  <TableCell className={cn(FIT_CELL, "pr-0 text-right")}>
+                    <Wrappable
+                      text={formatUnitQty(row.soldThisMonthQty, unit)}
+                    />
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </Section>
+
+      <Section title="Pricing">
+        <Table className="table-fixed">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead scope="col" className={cn(FIT_HEAD, "w-[16%] pl-0")}>
+                {sizeHeading}
+              </TableHead>
+              <TableHead scope="col" className={cn(FIT_HEAD, "text-right")}>
+                {isCylinderPricing ? "Purchase (Exchange)" : "Purchase Price"}
+              </TableHead>
+              {isCylinderPricing ? (
+                <TableHead scope="col" className={cn(FIT_HEAD, "text-right")}>
+                  Sales (Exchange)
+                </TableHead>
+              ) : null}
+              <TableHead
+                scope="col"
+                className={cn(FIT_HEAD, "pr-0 text-right")}
+              >
+                {isCylinderPricing ? "New Cylinder Price" : "Sale Price"}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -1080,112 +1248,31 @@ function OwnerSections({ data }: { data: OwnerProductSectionsData }) {
             ) : (
               pricing.map((row) => (
                 <TableRow key={row.variantId}>
-                  <TableCell className="pl-0 font-medium">{row.variant}</TableCell>
+                  <TableCell className={cn(FIT_CELL, "pl-0 font-medium")}>
+                    {row.variant}
+                  </TableCell>
+                  <TableCell className={cn(FIT_CELL, "text-right")}>
+                    {row.purchasePrice != null ? (
+                      <Wrappable text={formatTaka(row.purchasePrice) ?? "—"} />
+                    ) : (
+                      <span className="text-muted-foreground">
+                        No purchase yet
+                      </span>
+                    )}
+                  </TableCell>
                   {isCylinderPricing ? (
-                    <TableCell className="text-right tabular-nums">
-                      {formatBDT(row.exchangePrice) ?? "—"}
+                    <TableCell className={cn(FIT_CELL, "text-right")}>
+                      <Wrappable text={formatTaka(row.exchangePrice) ?? "—"} />
                     </TableCell>
                   ) : null}
-                  <TableCell className="text-right tabular-nums">
-                    {formatBDT(row.salePrice) ?? "Not set"}
-                  </TableCell>
-                  <TableCell className="pr-0 text-right tabular-nums text-muted-foreground">
-                    {formatBDT(row.purchasePrice) ?? "No purchase yet"}
+                  <TableCell className={cn(FIT_CELL, "pr-0 text-right")}>
+                    <Wrappable text={formatTaka(row.salePrice) ?? "Not set"} />
                   </TableCell>
                 </TableRow>
               ))
             )}
           </TableBody>
         </Table>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Purchase Price is the cost of your latest purchase of each size.
-        </p>
-      </Section>
-
-      <Section title="Variant Stock">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead scope="col" className="pl-0">
-                {sizeHeading}
-              </TableHead>
-              <TableHead scope="col" className="text-right">
-                Stock
-              </TableHead>
-              <TableHead scope="col" className="text-right">
-                Value
-              </TableHead>
-              <TableHead scope="col" className="pr-0 text-right">
-                Total Sold
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {stock.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={4}
-                  className="h-20 text-center text-muted-foreground"
-                >
-                  No stock recorded for this product yet.
-                </TableCell>
-              </TableRow>
-            ) : (
-              <>
-                {stock.map((row) => (
-                  <TableRow key={row.variantId}>
-                    <TableCell className="pl-0 font-medium">{row.variant}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatQty(row.stockQty)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatBDT(row.stockValue) ?? "—"}
-                    </TableCell>
-                    <TableCell className="pr-0 text-right tabular-nums">
-                      {formatQty(row.soldQty)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {stock.length > 1 ? (
-                  <TableRow className="font-semibold hover:bg-transparent">
-                    <TableCell className="pl-0">Total</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatQty(stockTotals.stockQty)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatBDT(stockTotals.stockValue) ?? "—"}
-                    </TableCell>
-                    <TableCell className="pr-0 text-right tabular-nums">
-                      {formatQty(stockTotals.soldQty)}
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-              </>
-            )}
-          </TableBody>
-        </Table>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Value is stock at your selling price.
-        </p>
-      </Section>
-
-      <Section title="Product History">
-        <dl className="max-w-2xl text-sm">
-          <InfoRow
-            label="Added"
-            value={
-              created
-                ? `${created}${history.createdByName ? ` by ${history.createdByName}` : ""}`
-                : "—"
-            }
-          />
-          <InfoRow
-            label="Last Updated"
-            value={formatDate(history.updatedAt) ?? "—"}
-          />
-          <InfoRow label="Total Sold" value={formatQty(history.soldQty)} />
-          <InfoRow label="Sales" value={sales} />
-        </dl>
       </Section>
     </>
   );
