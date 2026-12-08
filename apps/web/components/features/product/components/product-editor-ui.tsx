@@ -63,7 +63,7 @@ export function ProductIdentityFields({
     { label: "Type", value: type },
     { label: "Category *", value: category },
     { label: "Sub category", value: subCategory, empty: "No sub category" },
-    { label: "Core identity *", value: coreIdentity },
+    { label: "Product Name *", value: coreIdentity },
   ];
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

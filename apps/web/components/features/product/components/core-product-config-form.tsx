@@ -150,6 +150,15 @@ type CoreProductConfigFormProps = {
      * / Sub category / Core identity pickers; without it they show locked.
      */
     renderIdentity?: (core: any) => ReactNode;
+    /** Seller Create Product: "New product" instead of the core's name. */
+    heading?: { crumb: string; title: string };
+    /** Product Information's description. */
+    identityDescription?: string;
+    /**
+     * Shown in place of the brand section until the product can take brands
+     * (Create Product before a category and name are entered).
+     */
+    brandsUnavailableReason?: string;
   };
 };
 
@@ -1084,11 +1093,12 @@ export default function CoreProductConfigForm({
                   <div className="min-w-0">
                     <p className="text-xs text-muted-foreground">
                       Products <span className="opacity-50">/</span>{" "}
-                      {isSingleMode ? "Add brand" : "Edit brand products"}
+                      {adapter?.heading?.crumb ??
+                        (isSingleMode ? "Add brand" : "Edit brand products")}
                     </p>
                     <div className="flex items-center gap-2">
                       <h1 className="truncate text-base font-semibold leading-tight">
-                        {core.name}
+                        {adapter?.heading?.title ?? core.name}
                       </h1>
                       <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                         {isSingleMode
@@ -1173,7 +1183,10 @@ export default function CoreProductConfigForm({
                   <div className="divide-y rounded-xl border bg-card">
                     <ProductEditorSection
                       title="Product Information"
-                      description="The core product this listing is based on."
+                      description={
+                        adapter?.identityDescription ??
+                        "The core product this listing is based on."
+                      }
                     >
                       {/* Display name and slug are not shown: like admin
                           Create Product, they come from the core identity. */}
@@ -1189,6 +1202,14 @@ export default function CoreProductConfigForm({
                       )}
                     </ProductEditorSection>
 
+                    {adapter?.brandsUnavailableReason ? (
+                      <ProductEditorSection
+                        title="Brands and variants"
+                        description={adapter.brandsUnavailableReason}
+                      >
+                        {null}
+                      </ProductEditorSection>
+                    ) : (
                     <ProductEditorSection
                       title={
                         usesLpgTable
@@ -1350,6 +1371,7 @@ export default function CoreProductConfigForm({
                         </div>
                       )}
                     </ProductEditorSection>
+                    )}
 
                     <SharedTemplateEditor
                       form={form}

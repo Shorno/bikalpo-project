@@ -1,5 +1,6 @@
 "use client";
 
+import { CATALOG_NAME_LIMITS } from "@bikalpo-project/db/catalog-name-limits";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
@@ -230,6 +231,7 @@ export default function EditCoreProductDialog({
                 <FieldLabel htmlFor={field.name}>Product Name *</FieldLabel>
                 <Input
                   id={field.name}
+                  maxLength={CATALOG_NAME_LIMITS.productName}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(e) => {
@@ -238,6 +240,10 @@ export default function EditCoreProductDialog({
                   }}
                   placeholder="Miniket Rice"
                 />
+                <FieldDescription>
+                  Unique across the platform, up to{" "}
+                  {CATALOG_NAME_LIMITS.productName} characters
+                </FieldDescription>
               </Field>
             )}
           </form.Field>

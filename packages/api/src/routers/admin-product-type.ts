@@ -38,6 +38,7 @@ import {
 import { z } from "zod";
 
 import { adminProcedure, publicProcedure } from "../index";
+import { assertCatalogNameLength } from "./helpers/catalog-name-limits";
 import { nextSkuCode } from "./helpers/generate-sku";
 import {
   classifyProductTypeSellerRole,
@@ -531,6 +532,7 @@ export const adminProductTypeRouter = {
       }),
     )
     .handler(async ({ input }) => {
+      assertCatalogNameLength("type", input.name);
       // Check for unique slug
       const existing = await db.query.productType.findFirst({
         where: eq(productType.slug, input.slug),
@@ -599,6 +601,11 @@ export const adminProductTypeRouter = {
     )
     .handler(async ({ input }) => {
       const { id, ...data } = input;
+      const saved = await db.query.productType.findFirst({
+        where: eq(productType.id, id),
+        columns: { name: true },
+      });
+      assertCatalogNameLength("type", data.name, saved?.name);
 
       const [updated] = await db
         .update(productType)

@@ -62,7 +62,7 @@ const shopOwnerNavGroups: NavGroup[] = [
       { title: "Products", url: `${D}/products`, icon: BoxesIcon },
       {
         title: "Create Product",
-        url: `${D}/products/create`,
+        url: `${D}/product-catalog/add/new`,
         icon: PlusCircleIcon,
       },
       { title: "Pricing", url: `${D}/pricing`, icon: TagIcon },

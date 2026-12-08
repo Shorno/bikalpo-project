@@ -1,20 +1,27 @@
 import { db } from "@bikalpo-project/db";
+import type { BrandCreationMode } from "@bikalpo-project/db/brand-creation";
 import {
+  brand,
   category,
   coreProductIdentity,
+  product,
   productType,
   subCategory,
+  variantOption,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { assertCatalogNameLength } from "./catalog-name-limits";
 import {
   type CatalogOwner,
   coreVisibleToOwner,
   findOrCreateStoreBrand,
+  visibleToOwner,
 } from "./catalog-owner";
 import { assignCoreProductCode } from "./core-catalog-code";
 import { nextSkuCode } from "./generate-sku";
+import { withCoreTypeRuleSettings } from "./product-type-rules";
 import { ensureCoreProductShortCode } from "./sellable-sku";
 import {
   createStructuredVariantOption,
@@ -27,12 +34,20 @@ export const createStoreBrandInput = z.object({
   name: z.string().trim().min(2).max(100),
 });
 
-/** Seller "+ variant" from Create Product, scoped to the core product. */
-export const createStoreVariantInput = z.object({
-  coreProductId: z.number().int().positive(),
-  definition: variantDefinitionInputSchema,
-  displayAlias: z.string().trim().max(100).optional(),
-});
+/**
+ * Seller "+ variant" from Create Product, scoped to the core product, or to
+ * the chosen category while the Product Name is not saved yet.
+ */
+export const createStoreVariantInput = z
+  .object({
+    coreProductId: z.number().int().positive().optional(),
+    categoryId: z.number().int().positive().optional(),
+    definition: variantDefinitionInputSchema,
+    displayAlias: z.string().trim().max(100).optional(),
+  })
+  .refine((input) => input.coreProductId || input.categoryId, {
+    message: "Select a category first",
+  });
 
 export async function createStoreBrand(
   owner: CatalogOwner,
@@ -62,15 +77,28 @@ export async function createStoreVariant(
   owner: CatalogOwner,
   input: z.infer<typeof createStoreVariantInput>,
 ) {
-  const core = await db.query.coreProductIdentity.findFirst({
-    where: (row, { eq }) => eq(row.id, input.coreProductId),
-    columns: { id: true, categoryId: true },
-    with: { category: { columns: { typeId: true } } },
-  });
+  const core = input.coreProductId
+    ? await db.query.coreProductIdentity.findFirst({
+        where: (row, { eq }) => eq(row.id, input.coreProductId!),
+        columns: { id: true, categoryId: true },
+        with: { category: { columns: { typeId: true } } },
+      })
+    : await db.query.category
+        .findFirst({
+          where: (row, { eq }) => eq(row.id, input.categoryId!),
+          columns: { id: true, typeId: true },
+        })
+        .then((row) =>
+          row
+            ? { id: 0, categoryId: row.id, category: { typeId: row.typeId } }
+            : undefined,
+        );
   const typeId = core?.category?.typeId;
   if (!core || !typeId) {
     throw new ORPCError("NOT_FOUND", {
-      message: "Core product not found",
+      message: input.coreProductId
+        ? "Core product not found"
+        : "This category has no Product Type",
     });
   }
   const option = await createStructuredVariantOption(
@@ -92,13 +120,97 @@ export async function createStoreVariant(
   return option;
 }
 
+/** Create Product's form setup before the Product Name is saved. */
+export const storeDraftConfigurationInput = z.object({
+  categoryId: z.number().int().positive().nullish(),
+  subCategoryId: z.number().int().positive().nullish(),
+});
+
+/**
+ * What the seller's Create Product form needs for a product name that is
+ * not saved yet: the category's type rules, the variants that fit it and the
+ * brands. Same shape as the saved-core configuration, with no preset and no
+ * products. The page puts the typed name on `core`; nothing is written.
+ */
+export async function storeDraftConfiguration(
+  owner: CatalogOwner,
+  input: z.infer<typeof storeDraftConfigurationInput>,
+  brandCreationMode: BrandCreationMode,
+) {
+  const [categoryRow, subCategoryRow, brands, allVariantOptions] =
+    await Promise.all([
+      input.categoryId
+        ? db.query.category.findFirst({
+            where: eq(category.id, input.categoryId),
+            with: { type: { with: { ruleSettings: true } } },
+          })
+        : undefined,
+      input.subCategoryId && input.categoryId
+        ? db.query.subCategory.findFirst({
+            where: and(
+              eq(subCategory.id, input.subCategoryId),
+              eq(subCategory.categoryId, input.categoryId),
+            ),
+          })
+        : undefined,
+      db.query.brand.findMany({
+        where: visibleToOwner(brand, owner),
+        orderBy: [brand.name],
+      }),
+      db.query.variantOption.findMany({
+        where: and(
+          eq(variantOption.isActive, true),
+          visibleToOwner(variantOption, owner),
+        ),
+        orderBy: [variantOption.sortOrder, variantOption.name],
+      }),
+    ]);
+  if (input.categoryId && !categoryRow) {
+    throw new ORPCError("NOT_FOUND", { message: "Category not found" });
+  }
+  const typeId = categoryRow?.typeId ?? null;
+  const categoryId = categoryRow?.id ?? null;
+  const variantOptions = allVariantOptions.filter(
+    (option) =>
+      ((option.typeId === null && option.categoryId === null) ||
+        (typeId !== null &&
+          option.typeId === typeId &&
+          (option.categoryId === null || option.categoryId === categoryId))) &&
+      isConcreteVariantOption(option),
+  );
+
+  return {
+    core: {
+      ...withCoreTypeRuleSettings({
+        id: 0,
+        name: "",
+        slug: "",
+        image: null,
+        categoryId,
+        subCategoryId: subCategoryRow?.id ?? null,
+        category: categoryRow ?? null,
+        subCategory: subCategoryRow ?? null,
+      }),
+      brandCreationMode,
+    },
+    version: null,
+    sourceAdminTemplateVersion: null,
+    defaults: null,
+    adminDefaults: null,
+    adminPreset: { available: false, templateVersion: null, brands: [] },
+    current: [],
+    options: { brands, variantOptions },
+    variantAliases: [],
+  };
+}
+
 /** Create Product "Add" in the Sub category search. */
 export const createStoreSubCategoryInput = z.object({
   categoryId: z.number().int().positive(),
   name: z.string().trim().min(2).max(100),
 });
 
-/** Create Product "Add" in the Core identity search. */
+/** Create Product "Add" in the Product Name search. */
 export const createStoreCoreProductInput = z.object({
   categoryId: z.number().int().positive(),
   subCategoryId: z.number().int().positive().nullish(),
@@ -117,13 +229,27 @@ function tidyName(value: string) {
   return value.trim().replace(/\s+/g, " ");
 }
 
+/** Core products this store already sells (has a product row for). */
+async function ownerCoreProductIds(owner: CatalogOwner) {
+  const rows = await db
+    .selectDistinct({ id: product.coreProductId })
+    .from(product)
+    .where(
+      and(
+        eq(product.creatorSource, owner.ownerType),
+        eq(product.createdById, owner.ownerId),
+      ),
+    );
+  return new Set(rows.map((row) => row.id).filter((id) => id != null));
+}
+
 /**
- * Type, Category, Sub category and Core identity options for the seller's
- * Create Product pickers. Core identities are the admin catalog plus the
- * store's own.
+ * Type, Category, Sub category and Product Name options for the seller's
+ * Create Product pickers. Product names are the admin catalog plus the
+ * store's own; `inStore` marks the ones this store already sells.
  */
 export async function storeIdentityOptions(owner: CatalogOwner) {
-  const [types, categories, subCategories, coreProducts] = await Promise.all([
+  const [types, categories, subCategories, cores, inStore] = await Promise.all([
     db.query.productType.findMany({
       where: eq(productType.isActive, true),
       orderBy: [asc(productType.displayOrder), asc(productType.name)],
@@ -147,7 +273,12 @@ export async function storeIdentityOptions(owner: CatalogOwner) {
       orderBy: [asc(coreProductIdentity.name)],
       columns: { id: true, name: true, categoryId: true, subCategoryId: true },
     }),
+    ownerCoreProductIds(owner),
   ]);
+  const coreProducts = cores.map((core) => ({
+    ...core,
+    inStore: inStore.has(core.id),
+  }));
   return { types, categories, subCategories, coreProducts };
 }
 
@@ -189,6 +320,7 @@ export async function createStoreSubCategory(
     }
     return { subCategory: existing, created: false };
   }
+  assertCatalogNameLength("subCategory", name);
 
   const base = catalogSlug(name) || "sub-category";
   return db.transaction(async (tx) => {
@@ -228,9 +360,13 @@ export async function createStoreSubCategory(
 }
 
 /**
- * A core identity typed in the seller's search: a store-only core product
- * (like store brands and sizes) that only this store sees. One the store
- * can already see with the same name is reused.
+ * A product name typed in the seller's Create Product: a store-only core
+ * product (like store brands and sizes) that only this store sees.
+ *
+ * Product names are unique across the platform (client 2026-12-08), so an
+ * existing name is refused; a catalog product is added from the Product
+ * Catalog instead. The one reuse: a name this store added earlier but never
+ * set up, so an abandoned Create Product doesn't lock the store out of it.
  */
 export async function createStoreCoreProduct(
   owner: CatalogOwner,
@@ -240,9 +376,10 @@ export async function createStoreCoreProduct(
   const slug = catalogSlug(name);
   if (!slug) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "Enter a core identity name with letters or numbers",
+      message: "Enter a product name with letters or numbers",
     });
   }
+  assertCatalogNameLength("productName", name);
   await assertActiveCategory(input.categoryId);
   const subCategoryId = input.subCategoryId ?? null;
   if (subCategoryId) {
@@ -274,11 +411,12 @@ export async function createStoreCoreProduct(
     },
   });
   if (sameName) {
-    const visible =
-      sameName.creatorSource === "admin" ||
-      (sameName.creatorSource === owner.ownerType &&
-        sameName.createdById === owner.ownerId);
-    if (visible && sameName.isActive) {
+    const ownDraft =
+      sameName.isActive &&
+      sameName.creatorSource === owner.ownerType &&
+      sameName.createdById === owner.ownerId &&
+      !(await ownerCoreProductIds(owner)).has(sameName.id);
+    if (ownDraft) {
       return {
         coreProduct: {
           id: sameName.id,
@@ -290,7 +428,10 @@ export async function createStoreCoreProduct(
       };
     }
     throw new ORPCError("CONFLICT", {
-      message: `"${name}" is already used in the catalog. Pick it from the list or use another name.`,
+      message:
+        sameName.creatorSource === "admin"
+          ? `"${sameName.name}" is already in the Product Catalog. Add it from there, or use another name.`
+          : `A product named "${sameName.name}" already exists. Product names must be unique.`,
     });
   }
 

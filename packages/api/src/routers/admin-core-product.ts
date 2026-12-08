@@ -19,6 +19,7 @@ import {
   assignCoreProductCode,
   syncProductsToCoreProduct,
 } from "./helpers/core-catalog-code";
+import { assertCatalogNameLength } from "./helpers/catalog-name-limits";
 import { globalCatalogOnly } from "./helpers/catalog-owner";
 import { SKU_SEGMENT_DIGITS } from "./helpers/generate-sku";
 import { setCoreProductShortCode } from "./helpers/sellable-sku";
@@ -327,6 +328,7 @@ export const adminCoreProductRouter = {
     .input(createCoreProductSchema)
     .handler(async ({ input, context }) => {
       const identityData = input;
+      assertCatalogNameLength("productName", identityData.name);
 
       const activeCategory = await db.query.category.findFirst({
         where: and(
@@ -367,12 +369,12 @@ export const adminCoreProductRouter = {
 
       // Check uniqueness for name
       const existingName = await db.query.coreProductIdentity.findFirst({
-        where: eq(coreProductIdentity.name, identityData.name),
-        columns: { id: true },
+        where: sql`lower(${coreProductIdentity.name}) = lower(${identityData.name.trim()})`,
+        columns: { id: true, name: true },
       });
       if (existingName) {
         throw new ORPCError("CONFLICT", {
-          message: `A core product with name "${identityData.name}" already exists`,
+          message: `A product named "${existingName.name}" already exists. Product names must be unique.`,
         });
       }
 
@@ -428,25 +430,32 @@ export const adminCoreProductRouter = {
       // Check existence
       const existing = await db.query.coreProductIdentity.findFirst({
         where: eq(coreProductIdentity.id, id),
-        columns: { id: true, sku: true, categoryId: true, subCategoryId: true },
+        columns: {
+          id: true,
+          name: true,
+          sku: true,
+          categoryId: true,
+          subCategoryId: true,
+        },
       });
       if (!existing) {
         throw new ORPCError("NOT_FOUND", {
           message: "Core product identity not found",
         });
       }
+      assertCatalogNameLength("productName", updateData.name, existing.name);
 
-      // Check uniqueness for name (exclude self)
+      // Check uniqueness for name (exclude self), ignoring case
       const existingName = await db.query.coreProductIdentity.findFirst({
         where: and(
-          eq(coreProductIdentity.name, updateData.name),
+          sql`lower(${coreProductIdentity.name}) = lower(${updateData.name.trim()})`,
           sql`${coreProductIdentity.id} != ${id}`,
         ),
-        columns: { id: true },
+        columns: { id: true, name: true },
       });
       if (existingName) {
         throw new ORPCError("CONFLICT", {
-          message: `A core product with name "${updateData.name}" already exists`,
+          message: `A product named "${existingName.name}" already exists. Product names must be unique.`,
         });
       }
 

@@ -41,6 +41,8 @@ import {
   createStoreSubCategoryInput,
   createStoreVariant,
   createStoreVariantInput,
+  storeDraftConfiguration,
+  storeDraftConfigurationInput,
   storeIdentityOptions,
 } from "./helpers/store-catalog";
 import {
@@ -512,6 +514,20 @@ export const shopProductConfigEndpoints = {
       createStoreCoreProduct(
         shopOwner(shopTenantId(context.session.user)),
         input,
+      ),
+    ),
+
+  /** Create Product's form setup while the Product Name is not saved. */
+  getShopDraftConfiguration: shopPermissionProcedure(
+    "shop_product_catalog",
+    "view",
+  )
+    .input(storeDraftConfigurationInput)
+    .handler(async ({ context, input }) =>
+      storeDraftConfiguration(
+        shopOwner(shopTenantId(context.session.user)),
+        input,
+        RETAILER_BRAND_CREATION_MODE,
       ),
     ),
 

@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { ADMIN_BASE } from "@/lib/routes";
 import type { CoreProductWithRelations } from "./core-product-columns";
-import NewCoreProductDialog from "./new-core-product-dialog";
 
 interface CoreProductTableProps {
   columns: ColumnDef<CoreProductWithRelations, unknown>[];
@@ -167,13 +166,13 @@ export default function CoreProductTable({
         <Button asChild variant="outline">
           <Link href={`${ADMIN_BASE}/setup-requests`}>Review requests</Link>
         </Button>
-        <NewCoreProductDialog />
+        {/* No Create Product here: products are made in Create Product
+            (client 2026-12-08). This page lists them. */}
       </SetupActionRow>
       <SetupEntityTable
         columns={columns}
         data={filteredData}
-        emptyAction={data.length === 0 ? <NewCoreProductDialog /> : undefined}
-        emptyDescription="Create a product within a Sub Category to define reusable brand and variant structure."
+        emptyDescription="Products made in Create Product are listed here."
         emptyTitle="No products found"
         getRowId={(row) => String(row.id)}
         mobile={{

@@ -49,6 +49,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CATALOG_NAME_LIMITS } from "@bikalpo-project/db/catalog-name-limits";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import RichTextEditor from "@/components/ui/rich-text-editor";
@@ -488,6 +489,13 @@ export default function ProductForm({
   });
   const coreProductsData = coreProductsQuery.data;
   const coreProducts = coreProductsData?.coreProducts ?? [];
+  // Every product name, whatever the category: names are unique across the
+  // platform, so a match anywhere is shown as taken (client 2026-12-08).
+  const allProductNamesQuery = useQuery({
+    ...orpc.adminCoreProduct.getAll.queryOptions({ input: {} }),
+    enabled: !usesExternalEditAdapter && !isEdit && !isCoreIdentityLocked,
+  });
+  const allProductNames = allProductNamesQuery.data?.coreProducts ?? [];
 
   const lockedCoreProductQuery = useQuery({
     ...orpc.adminCoreProduct.getById.queryOptions({
@@ -1063,17 +1071,6 @@ export default function ProductForm({
     [form, selectedCoreProductId],
   );
 
-  // When a core product is selected, auto-fill fields
-  const handleCoreProductSelect = (cpId: number | null) => {
-    setSelectedCoreProductId(cpId);
-    if (cpId && coreProducts.length > 0) {
-      const cp = coreProducts.find((c: any) => c.id === cpId);
-      if (cp) {
-        applyCoreProductToForm(cp);
-      }
-    }
-  };
-
   // Picking a sub category starts the core identity over.
   const handleSubcategorySelect = (subCategoryId: number | null) => {
     setSelectedSubCategoryId(subCategoryId);
@@ -1127,7 +1124,7 @@ export default function ProductForm({
     const normalizedName = name.trim();
     const slug = generateSlug(normalizedName);
     if (!slug) {
-      toast.error("Enter a core identity name with letters or numbers");
+      toast.error("Enter a product name with letters or numbers");
       return false;
     }
 
@@ -1143,7 +1140,7 @@ export default function ProductForm({
     form.setFieldValue("subCategoryId", selectedSubCategoryId ?? undefined);
     form.setFieldValue("coreProductId", null);
     toast.info(
-      `Core identity “${normalizedName}” will be created with this product`,
+      `“${normalizedName}” will be created as a new product when you save`,
     );
     return true;
   };
@@ -1377,10 +1374,8 @@ export default function ProductForm({
   const identityDescription = isEdit
     ? "The core product this listing is based on."
     : isCoreIdentityLocked
-      ? "This product is based on the selected core identity."
-      : hasSelectedCoreIdentity
-        ? "The core product this listing is based on."
-        : "Choose the core product this listing is based on.";
+      ? "This product is based on the selected product."
+      : "Type, Category, Sub category and a new, unique Product Name.";
 
   return (
     <div className="@container/product-form min-h-screen bg-muted/30">
@@ -1497,7 +1492,7 @@ export default function ProductForm({
                     isLoadingLockedCoreProduct ? (
                       <div className="flex items-center gap-2 rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">
                         <Loader className="h-4 w-4 animate-spin" />
-                        Loading core identity...
+                        Loading product...
                       </div>
                     ) : activeCoreProduct ? (
                       <ProductIdentityFields
@@ -1508,7 +1503,7 @@ export default function ProductForm({
                       />
                     ) : (
                       <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-                        Core identity could not be loaded.
+                        The product could not be loaded.
                       </div>
                     )
                   ) : (
@@ -1594,19 +1589,24 @@ export default function ProductForm({
                           disabledLabel="Select a category first"
                           creating={creatingSubcategory}
                           clearLabel="No sub category"
+                          maxLength={CATALOG_NAME_LIMITS.subCategory}
                           onSelect={handleSubcategorySelect}
                           onClear={() => handleSubcategorySelect(null)}
                           onCreate={handleSubcategoryCreate}
                         />
                       </Field>
 
-                      {/* Core identity */}
+                      {/* Product Name: typed, unique across the platform.
+                          Existing names show as taken and can't be picked
+                          (client 2026-12-08). */}
                       <Field>
-                        <FieldLabel>Core identity *</FieldLabel>
+                        <FieldLabel>Product Name *</FieldLabel>
                         <SearchCreateCombobox
                           key={`${selectedCategory ?? "none"}-${selectedSubCategoryId ?? "all"}`}
-                          noun="core identity"
-                          options={coreProducts}
+                          noun="product name"
+                          existing="hint"
+                          maxLength={CATALOG_NAME_LIMITS.productName}
+                          options={allProductNames}
                           selected={
                             hasSelectedCoreIdentity
                               ? (activeCoreProduct as SearchCreateOption)
@@ -1614,7 +1614,6 @@ export default function ProductForm({
                           }
                           disabled={!selectedCategory}
                           disabledLabel="Select a category first"
-                          onSelect={handleCoreProductSelect}
                           onCreate={handleCoreProductCreate}
                         />
                       </Field>

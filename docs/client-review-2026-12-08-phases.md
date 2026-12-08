@@ -6,9 +6,9 @@ Source: the meeting transcript the user pasted on 2026-12-08 (Rony bhai is Speak
 
 | Phase | What | Size | Status |
 |---|---|---|---|
-| 1 | Quick UI fixes: Product Catalog header, list default 30, product detail labels and rules grid | S | Built and checked in the browser at 375px, wholesaler and retailer, 2026-12-08. Not committed |
-| 2 | Purchase Orders list and detail layout | S–M | Built and checked in the browser (retailer, 375px and 1280px), 2026-12-08. Open: "order placed", Rony's text list |
-| 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Not started |
+| 1 | Quick UI fixes: Product Catalog header, list default 30, product detail labels and rules grid | S | Built and checked in the browser at 375px, wholesaler and retailer, 2026-12-08. Committed 18daca26 |
+| 2 | Purchase Orders list and detail layout | S–M | Built and checked in the browser (retailer, 375px and 1280px), 2026-12-08. Committed 748d1b02. Open: "order placed", Rony's text list |
+| 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Built and checked in the browser (retailer, wholesaler, admin), 2026-12-08. Variant/attribute limit moves to Phase 6 |
 | 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Not started |
 | 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Not started |
 | 6 | Variants and their attributes defined per type (Type → New/Exchange/Refill, Size → S/M/L/XL) | L | Needs the client's admin doc (Product tab) first |
@@ -72,6 +72,17 @@ Decision: the "code/core product" is no longer a separate concept for users. **E
   - Variant and attribute names: **12**
 - Admin "Products" page (Type / Category / Sub category / Product tabs; `core-product-table.tsx`): keep the list, active/inactive and details. **Remove its "Create Product" button** (`NewCoreProductDialog`).
 - The seller "Create Product" button goes straight to the Create Product page.
+
+### Built (2026-12-08)
+
+- Product Names are unique **across the whole platform** (Rony's answer), compared without case or extra spaces. The DB column was already unique; the API adds the case-insensitive check (`product.ts` create, `admin-core-product.ts`, `helpers/store-catalog.ts`).
+- Limits live in `packages/db/src/catalog-name-limits.ts` (shared by web and API). The API checks them through `assertCatalogNameLength`, only when a name is created or renamed, so older long names stay valid until someone edits them. Category "Computer Components" and four sub categories are already over 12.
+- The Product Name picker (`SearchCreateCombobox existing="hint"`) lists matches only as greyed hints: "In your store" for the seller's own products, otherwise "Already exists". An exact match shows "“X” already exists" and offers no Add. The input stops at the limit and shows a counter.
+- **Retailer and wholesaler Create Product is one page, like admin** (`store-new-product-form.tsx`, at `…/add/new`). Type, Category, Sub category and Product Name sit at the top of the full form (brands and Variant Table, description, Inventory & Product Rules, delivery). The typed name is kept on the page; Save draft / Publish first saves the name (store-only), then the product. Brands open once a category and name are entered. The form's setup for an unsaved name comes from `getShopDraftConfiguration` / `getWarehouseDraftConfiguration` (`storeDraftConfiguration`, nothing written), and a new size or variant is scoped by category until the name exists.
+- A seller name that clashes with an admin product says to add it from the Product Catalog. If a save fails after the name was saved, the retry reuses that name.
+- Admin Products page: the Create button and `new-core-product-dialog.tsx` are gone. The admin dialogs for Type, Category, Sub category and Product cap their name inputs.
+- The retailer sidebar's Create Product now opens `/dashboard/product-catalog/add/new` (the wholesaler's already did), and the old `/dashboard/products/create` redirects there.
+- Checked in the browser as retailer, wholesaler and admin (1440px). Nothing was saved, since the DB is production, so a full save from the new seller page is not tested yet.
 
 ## Phase 4: Catalog Add locks, seller approval request
 

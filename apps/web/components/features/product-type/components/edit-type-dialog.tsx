@@ -1,5 +1,6 @@
 "use client";
 
+import { CATALOG_NAME_LIMITS } from "@bikalpo-project/db/catalog-name-limits";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
@@ -112,12 +113,16 @@ export default function EditTypeDialog({ type }: EditTypeDialogProps) {
                   aria-invalid={isInvalid}
                   autoComplete="off"
                   id={field.name}
+                  maxLength={CATALOG_NAME_LIMITS.type}
                   name={field.name}
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
                   placeholder="Grocery"
                   value={field.state.value}
                 />
+                <p className="text-xs text-muted-foreground">
+                  Up to {CATALOG_NAME_LIMITS.type} characters
+                </p>
                 {isInvalid && <FieldError errors={field.state.meta.errors} />}
               </Field>
             );

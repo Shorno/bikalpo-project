@@ -10,6 +10,7 @@ import { and, asc, countDistinct, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adminProcedure } from "../index";
 import { refreshCoreCatalogCodes } from "./helpers/core-catalog-code";
+import { assertCatalogNameLength } from "./helpers/catalog-name-limits";
 import { nextSkuCode } from "./helpers/generate-sku";
 
 const createSubcategoryInput = z.object({
@@ -243,6 +244,7 @@ export const adminSubcategoryRouter = {
     })
     .input(createSubcategoryInput)
     .handler(async ({ input }) => {
+      assertCatalogNameLength("subCategory", input.name);
       await Promise.all([
         assertCategoryIsActive(input.categoryId),
         assertSubcategoryNameIsUnique(input.name, input.categoryId),
@@ -284,6 +286,7 @@ export const adminSubcategoryRouter = {
         });
       }
 
+      assertCatalogNameLength("subCategory", input.name, existing.name);
       await assertSubcategoryNameIsUnique(
         input.name,
         input.categoryId,

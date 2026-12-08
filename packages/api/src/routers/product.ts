@@ -51,6 +51,7 @@ import {
 import { getAdminProductInsights } from "./helpers/admin-product-insights";
 import { loadAdminCatalogProductDetail } from "./helpers/catalog-product-detail";
 import { globalCatalogOnly } from "./helpers/catalog-owner";
+import { assertCatalogNameLength } from "./helpers/catalog-name-limits";
 import { assignCoreProductCode } from "./helpers/core-catalog-code";
 import { catalogProductCode } from "./helpers/generate-sku";
 import { withProductCodes } from "./helpers/product-codes";
@@ -302,8 +303,11 @@ export const productRouter = {
 
       if (!requestedCoreProductId && !newCoreProductName) {
         throw new ORPCError("BAD_REQUEST", {
-          message: "Select or enter a core product identity",
+          message: "Enter a product name",
         });
+      }
+      if (newCoreProductName) {
+        assertCatalogNameLength("productName", newCoreProductName);
       }
       if (requestedCoreProductId && newCoreProductName) {
         throw new ORPCError("BAD_REQUEST", {
@@ -354,7 +358,7 @@ export const productRouter = {
           const coreSlug = slugifyCoreProductName(newCoreProductName);
           if (!coreSlug) {
             throw new ORPCError("BAD_REQUEST", {
-              message: "Enter a core identity name with letters or numbers",
+              message: "Enter a product name with letters or numbers",
             });
           }
 
@@ -395,17 +399,18 @@ export const productRouter = {
             });
           }
 
+          // Product names are unique across the whole platform, ignoring
+          // case (client 2026-12-08).
           const duplicateCore = await tx.query.coreProductIdentity.findFirst({
             where: or(
-              eq(coreProductIdentity.name, newCoreProductName),
+              sql`lower(${coreProductIdentity.name}) = lower(${newCoreProductName})`,
               eq(coreProductIdentity.slug, coreSlug),
             ),
-            columns: { id: true },
+            columns: { id: true, name: true },
           });
           if (duplicateCore) {
             throw new ORPCError("CONFLICT", {
-              message:
-                "That core identity already exists. Select it from the search results instead.",
+              message: `A product named "${duplicateCore.name}" already exists. Product names must be unique.`,
             });
           }
 

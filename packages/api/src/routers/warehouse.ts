@@ -133,6 +133,8 @@ import {
   createStoreSubCategoryInput,
   createStoreVariant,
   createStoreVariantInput,
+  storeDraftConfiguration,
+  storeDraftConfigurationInput,
   storeIdentityOptions,
 } from "./helpers/store-catalog";
 
@@ -8623,6 +8625,17 @@ const warehouseProductCreation = {
         })),
       };
     }),
+
+  /** Create Product's form setup while the Product Name is not saved. */
+  getWarehouseDraftConfiguration: warehouseProcedure
+    .input(storeDraftConfigurationInput)
+    .handler(async ({ context, input }) =>
+      storeDraftConfiguration(
+        warehouseOwner(context.session.user.id),
+        input,
+        WAREHOUSE_BRAND_CREATION_MODE,
+      ),
+    ),
 
   /** Type, Category, Sub category and Core identity for Create Product. */
   getWarehouseIdentityOptions: warehouseProcedure.handler(async ({ context }) =>

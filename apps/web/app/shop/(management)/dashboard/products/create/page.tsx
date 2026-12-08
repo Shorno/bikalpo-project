@@ -29,5 +29,5 @@ export type CreateProductFormState = {
 };
 
 export default function LegacyRetailerCreateProductPage() {
-  redirect("/dashboard/product-catalog");
+  redirect("/dashboard/product-catalog/add/new");
 }

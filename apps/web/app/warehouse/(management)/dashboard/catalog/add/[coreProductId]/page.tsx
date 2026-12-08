@@ -5,14 +5,14 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import CoreProductConfigForm from "@/components/features/product/components/core-product-config-form";
 import {
-  StoreCatalogIdentity,
-  StoreCreateProductStart,
-  storeIdentityFromCore,
-} from "@/components/features/product/components/store-catalog-identity";
-import {
   sellerPriceInputs,
   sellerVariantPayload,
 } from "@/components/features/product/components/product-delivery-pricing";
+import {
+  StoreCatalogIdentity,
+  storeIdentityFromCore,
+} from "@/components/features/product/components/store-catalog-identity";
+import { StoreNewProductForm } from "@/components/features/product/components/store-new-product-form";
 import { orpc } from "@/utils/orpc";
 
 const CATALOG_URL = "/warehouse/dashboard/catalog";
@@ -21,8 +21,7 @@ const PRODUCTS_URL = "/warehouse/dashboard/products";
 export default function WarehouseCoreProductConfigPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const coreProductParam = useParams<{ coreProductId: string }>()
-    .coreProductId;
+  const coreProductParam = useParams<{ coreProductId: string }>().coreProductId;
   const coreProductId = Number(coreProductParam);
   // Labels saved earlier are sent back unchanged; Add has no labels section.
   const [variantAliases, setVariantAliases] = useState<Record<number, string>>(
@@ -154,13 +153,13 @@ export default function WarehouseCoreProductConfigPage() {
 
   const addHref = (id: number) => `${CATALOG_URL}/add/${id}`;
 
-  // Create Product from the catalog: pick or add the core identity first.
+  // Create Product: one page like admin; the name saves with the product.
   if (coreProductParam === "new") {
     return (
-      <StoreCreateProductStart
+      <StoreNewProductForm
         kind="warehouse"
-        listHref={CATALOG_URL}
-        addHref={addHref}
+        catalogUrl={CATALOG_URL}
+        productsUrl={PRODUCTS_URL}
       />
     );
   }

@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { adminProcedure, publicProcedure } from "../index";
 import { refreshCoreCatalogCodes } from "./helpers/core-catalog-code";
+import { assertCatalogNameLength } from "./helpers/catalog-name-limits";
 import { nextSkuCode } from "./helpers/generate-sku";
 
 // Validation schemas
@@ -209,6 +210,7 @@ export const categoryRouter = {
     })
     .input(createCategorySchema)
     .handler(async ({ input }) => {
+      assertCatalogNameLength("category", input.name);
       await Promise.all([
         assertCategoryNameIsUnique(input.name),
         assertProductTypeIsActive(input.typeId),
@@ -258,6 +260,7 @@ export const categoryRouter = {
         throw new ORPCError("NOT_FOUND", { message: "Category not found" });
       }
 
+      assertCatalogNameLength("category", data.name, existing.name);
       await assertCategoryNameIsUnique(data.name, id);
       if (data.typeId !== undefined && data.typeId !== existing.typeId) {
         if (data.typeId === null) {

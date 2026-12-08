@@ -1,5 +1,6 @@
 "use client";
 
+import { CATALOG_NAME_LIMITS } from "@bikalpo-project/db/catalog-name-limits";
 import type { SubCategory } from "@bikalpo-project/db/schema";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -219,12 +220,16 @@ export default function EditSubcategoryDialog({
                   aria-invalid={isInvalid}
                   autoComplete="off"
                   id={field.name}
+                  maxLength={CATALOG_NAME_LIMITS.subCategory}
                   name={field.name}
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
                   placeholder="Miniket"
                   value={field.state.value}
                 />
+                <p className="text-xs text-muted-foreground">
+                  Up to {CATALOG_NAME_LIMITS.subCategory} characters
+                </p>
                 {isInvalid && <FieldError errors={field.state.meta.errors} />}
               </Field>
             );

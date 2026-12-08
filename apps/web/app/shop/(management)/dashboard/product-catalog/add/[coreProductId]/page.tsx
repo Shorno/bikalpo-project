@@ -4,14 +4,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import CoreProductConfigForm from "@/components/features/product/components/core-product-config-form";
 import {
-  StoreCatalogIdentity,
-  StoreCreateProductStart,
-  storeIdentityFromCore,
-} from "@/components/features/product/components/store-catalog-identity";
-import {
   sellerPriceInputs,
   sellerVariantPayload,
 } from "@/components/features/product/components/product-delivery-pricing";
+import {
+  StoreCatalogIdentity,
+  storeIdentityFromCore,
+} from "@/components/features/product/components/store-catalog-identity";
+import { StoreNewProductForm } from "@/components/features/product/components/store-new-product-form";
 import { orpc } from "@/utils/orpc";
 
 const CATALOG_URL = "/dashboard/product-catalog";
@@ -20,8 +20,7 @@ const PRODUCTS_URL = "/dashboard/products";
 export default function RetailerCoreProductConfigPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const coreProductParam = useParams<{ coreProductId: string }>()
-    .coreProductId;
+  const coreProductParam = useParams<{ coreProductId: string }>().coreProductId;
   const coreProductId = Number(coreProductParam);
 
   const configurationQuery = useQuery({
@@ -121,13 +120,13 @@ export default function RetailerCoreProductConfigPage() {
 
   const addHref = (id: number) => `${CATALOG_URL}/add/${id}`;
 
-  // Create Product from the catalog: pick or add the core identity first.
+  // Create Product: one page like admin; the name saves with the product.
   if (coreProductParam === "new") {
     return (
-      <StoreCreateProductStart
+      <StoreNewProductForm
         kind="shop"
-        listHref={CATALOG_URL}
-        addHref={addHref}
+        catalogUrl={CATALOG_URL}
+        productsUrl={PRODUCTS_URL}
       />
     );
   }
