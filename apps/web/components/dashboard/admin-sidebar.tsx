@@ -123,9 +123,14 @@ function getAdminNavGroups(pendingApplications = 0): NavGroup[] {
       label: "Product System",
       items: [
         {
-          title: "Advanced Product Rules",
+          title: "Inventory Rules",
           url: `${ADMIN_BASE}/product-rule-settings`,
           icon: Settings2,
+        },
+        {
+          title: "Variant Attributes",
+          url: `${ADMIN_BASE}/variant-attributes`,
+          icon: ListIcon,
         },
         {
           title: "Customer Home Tabs",

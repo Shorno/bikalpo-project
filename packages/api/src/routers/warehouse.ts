@@ -13,7 +13,11 @@ import {
 } from "./helpers/print-labels";
 import { brandProductName } from "./helpers/brand-product-name";
 import { withOwnerRetailPrices } from "./helpers/seller-variant-prices";
-import { withCoreTypeRuleSettings } from "./helpers/product-type-rules";
+import {
+  withCoreTypeRuleSettings,
+  withInventoryRules,
+  withInventoryRulesForProduct,
+} from "./helpers/product-type-rules";
 import {
   buildProductTypeFulfillmentProfile,
   db,
@@ -8071,7 +8075,7 @@ const warehouseProductCreation = {
           brand: { columns: { id: true, name: true, slug: true } },
           category: {
             columns: { id: true, name: true, typeId: true },
-            with: { type: true },
+            with: { type: { with: { ruleSettings: true } } },
           },
           subCategory: { columns: { id: true, name: true } },
           coreProduct: { columns: { id: true, name: true, image: true } },
@@ -8129,6 +8133,10 @@ const warehouseProductCreation = {
     .input(updateWarehouseProductSchema)
     .handler(async ({ context, input }) => {
       const warehouseId = context.session.user.id;
+      input.details = await withInventoryRulesForProduct(
+        input.productId,
+        input.details,
+      );
       assertWarehouseExpiryConfiguration(input.details);
       const keys = input.variants.map(warehouseVariantKey);
       if (new Set(keys).size !== keys.length) {
@@ -8678,6 +8686,10 @@ const warehouseProductCreation = {
     .input(configureWarehouseCoreSchema)
     .handler(async ({ context, input }) => {
       const warehouseId = context.session.user.id;
+      input.details = await withInventoryRules(
+        input.coreProductId,
+        input.details,
+      );
       assertWarehouseExpiryConfiguration(input.details);
       const brandIds = input.brands.map((brand) => brand.brandId);
       if (new Set(brandIds).size !== brandIds.length) {

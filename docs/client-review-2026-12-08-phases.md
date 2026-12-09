@@ -9,9 +9,9 @@ Source: the meeting transcript the user pasted on 2026-12-08 (Rony bhai is Speak
 | 1 | Quick UI fixes: Product Catalog header, list default 30, product detail labels and rules grid | S | Built and checked in the browser at 375px, wholesaler and retailer, 2026-12-08. Committed 18daca26 |
 | 2 | Purchase Orders list and detail layout | S–M | Built and checked in the browser (retailer, 375px and 1280px), 2026-12-08. Committed 748d1b02; Rony's text list committed 3553f457. Open: delivery location wording, Qty on phone |
 | 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Committed 44b78222; wording follow-up 3553f457. Variant/attribute limit moves to Phase 6 |
-| 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Built and tested end to end 2026-12-09 (retailer → admin approve) |
-| 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Not started |
-| 6 | Variants and their attributes defined per type (Type → New/Exchange/Refill, Size → S/M/L/XL) | L | Needs the client's admin doc (Product tab) first |
+| 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Built and tested end to end 2026-12-09 (retailer → admin approve). Committed e84ff355 |
+| 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Built 2026-12-09 from the client's rules doc. Migration 0107 applied; checked in the browser (rules page desktop + 375px, Gas product form, Variant Attributes). Not committed |
+| 6 | Variants and their attributes defined per type (Type → New/Exchange/Refill, Size → S/M/L/XL) | L | Admin side built with Phase 5 (Variant Attributes page, type's Variant List). Open: attribute options at add-to-cart |
 
 ---
 
@@ -137,7 +137,34 @@ Today there are "Advanced Product Rules" (`admin/product-rule-settings`, rules a
   - This governs sellers and admin alike.
 - The two-column Inventory Rules section in seller Create Product reads from this page.
 
+### Built (2026-12-09), from the client's rules doc
+
+The client's doc has three tables: rules × type, variant attributes, and the Inventory Count / Inventory Loose Unit lists.
+
+- `admin/product-rule-settings` is now **Inventory Rules** (sidebar renamed; "Advanced Product Rules" is gone).
+  - Columns are product types; rows are the doc's eight rules: Variant List, Empty Return, Expiry Tracking, Inventory Count, Loose Inventory, Minimum Order, Conversion, Delivery Charge.
+  - Variant List, Inventory Count and Loose Inventory are chips with "+ Add" (no limit). An empty Variant List or Inventory Count allows any; an empty Loose Inventory means off.
+  - Minimum Order is two checkboxes, Unit and Order (none ticked = off). Delivery Charge is Inventory or Order.
+  - Saved with `adminProductType.updateInventoryRules`, which also keeps the older switches in step (`returnablePackAvailable`, `expiryAvailable`, `conversionAvailable`, `inventoryLooseUnitAvailable`, `minimumOrderAvailable`).
+- New columns on `product_type_rule_setting` (migration `0107_type_inventory_rules.sql`): `variant_attributes`, `inventory_units`, `loose_units`, `minimum_order_basis`, `delivery_charge_basis`. The migration carries today's behaviour over: loose kg where loose was on, LPG gets Type/Size and Cylinder.
+- Units from the doc: Case added to Inventory Count, Cylinder added to Loose Inventory. The doc's examples (1, 2, 5 PCS…) show under each unit in "+ Add".
+- Shared rule logic in `packages/db/src/inventory-rules.ts` (`inventoryRulesFrom`, `applyInventoryRules`, delivery methods per basis).
+- Product forms (Catalog Add, Create Product, admin Products new/edit, retailer and wholesaler product edit) read the type's rules:
+  - A rule admin turned OFF shows greyed with "Off for this product type" and can't be ticked.
+  - The Variant Attribute, Inventory Unit and Loose Unit lists offer only the type's choices.
+  - Delivery Cost Counting offers Inventory methods (per product/unit/kg/litre/box, volume) or Order methods (fixed per order, area), plus Free.
+  - Minimum Order shows "Per unit / per order".
+- The server applies the same rules on every product save (admin configure, shop/warehouse configure, product create/update, shop/warehouse product edit), so a product can't keep a rule admin turned off.
+
+Interpretations to confirm with Rony:
+- Minimum Order Unit / Order: the minimum is counted per unit or per order. Checkout does not yet enforce a per-order minimum.
+- Delivery Charge Inventory / Order: which delivery methods belong to each.
+- Return Policy, Damage and Batch tracking are not in the doc. They stay the seller's choice.
+
 ## Phase 6: Variants and attributes per type
+
+**Admin side built with Phase 5:** `admin/variant-attributes` lists each variant and its attributes (add, edit, remove). "Add the client's list" adds the doc's entries (Type, Size (Fashion), Weight, Pack, Size, Colour, Size (Footwear), Brand, Storage, Quality) and merges options. A type's Variant List picks from these. Still open: showing a variant's attributes as options when a product is added to cart (the variant model change below).
+
 
 - Admin defines variants (Type, Size, Color, Storage, Brand, Quality…) and each variant's attributes. Examples: Type → New, Exchange, Refill. Size (fashion) → S, M, L, XL.
 - The type's rule column (Phase 5) picks which variants apply, through an "+ Add" button with a dropdown. There's no hard limit on the admin side. Product Create currently allows at most 2.

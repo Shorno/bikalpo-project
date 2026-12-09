@@ -12,6 +12,11 @@ import {
   type InventoryUnitCode,
   isDeliveryCostMethod,
 } from "@bikalpo-project/db/product-client-options";
+import {
+  applyInventoryRules,
+  deliveryMethodsFor,
+  inventoryRulesFrom,
+} from "@bikalpo-project/db/inventory-rules";
 import { suggestDeliveryCostUnit } from "@bikalpo-project/db/product-delivery";
 import type { VariantProductFamily } from "@bikalpo-project/db/variant-definition";
 import { useForm } from "@tanstack/react-form";
@@ -631,6 +636,11 @@ export default function ProductForm({
     [activeProductType?.ruleSettings],
   );
   const activeRuleDefaults = getRuleDefaultsFromSettings(activeRuleSettings);
+  // Admin's Inventory Rules for the product's type.
+  const inventoryRules = useMemo(
+    () => inventoryRulesFrom(activeProductType?.ruleSettings),
+    [activeProductType?.ruleSettings],
+  );
   const activeTypeName =
     (activeCoreProduct as any)?.category?.type?.name ??
     activeProductType?.name ??
@@ -1201,6 +1211,19 @@ export default function ProductForm({
     isEdit,
     ruleDefaultsAppliedTypeId,
   ]);
+
+  // What the type's Inventory Rules don't allow is turned off.
+  useEffect(() => {
+    if (!inventoryRules) return;
+    const current = form.state.values as Record<string, unknown>;
+    const next = applyInventoryRules(
+      current as Parameters<typeof applyInventoryRules>[0],
+      inventoryRules,
+    ) as Record<string, unknown>;
+    for (const [key, value] of Object.entries(next)) {
+      if (current[key] !== value) form.setFieldValue(key as any, value as any);
+    }
+  }, [form, inventoryRules]);
 
   // The client's defaults: a cylinder unit with Type / Size for LPG, pieces
   // otherwise. Saved values win.
@@ -2029,6 +2052,7 @@ export default function ProductForm({
                       }}
                       attributes={variantAttributes}
                       attributesLocked={usesLpgVariantTable}
+                      rules={inventoryRules}
                     />
                   )}
                 </form.Subscribe>
@@ -2053,6 +2077,11 @@ export default function ProductForm({
                           <FieldLabel>Delivery cost method</FieldLabel>
                           <DeliveryMethodSelect
                             value={method}
+                            methods={
+                              inventoryRules
+                                ? deliveryMethodsFor(inventoryRules)
+                                : undefined
+                            }
                             className="h-9 w-full"
                             onChange={(next) =>
                               form.setFieldValue(

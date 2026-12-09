@@ -37,6 +37,14 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+  DELIVERY_CHARGE_BASIS_CODES,
+  MINIMUM_ORDER_BASIS_CODES,
+} from "@bikalpo-project/db/inventory-rules";
+import {
+  INVENTORY_UNIT_CODES,
+  LOOSE_UNIT_CODES,
+} from "@bikalpo-project/db/product-client-options";
 import { adminProcedure, publicProcedure } from "../index";
 import { assertCatalogNameLength } from "./helpers/catalog-name-limits";
 import { nextSkuCode } from "./helpers/generate-sku";
@@ -85,6 +93,33 @@ const productTypeRuleSettingsSchema = z.object({
     .string()
     .regex(/^\d+(\.\d{1,2})?$/)
     .default("0"),
+});
+
+/** Admin Inventory Rules page: one type's rules from the client's table. */
+const inventoryRulesSchema = z.object({
+  productTypeId: z.number().int().positive(),
+  variantAttributes: z
+    .array(z.string().trim().min(1).max(50))
+    .max(20)
+    .transform((names) => [
+      ...new Map(names.map((name) => [name.toLowerCase(), name])).values(),
+    ]),
+  emptyReturn: z.boolean(),
+  expiryTracking: z.boolean(),
+  inventoryUnits: z
+    .array(z.enum(INVENTORY_UNIT_CODES))
+    .max(40)
+    .transform((units) => [...new Set(units)]),
+  looseUnits: z
+    .array(z.enum(LOOSE_UNIT_CODES))
+    .max(40)
+    .transform((units) => [...new Set(units)]),
+  minimumOrderBasis: z
+    .array(z.enum(MINIMUM_ORDER_BASIS_CODES))
+    .max(2)
+    .transform((bases) => [...new Set(bases)]),
+  conversion: z.boolean(),
+  deliveryChargeBasis: z.enum(DELIVERY_CHARGE_BASIS_CODES),
 });
 
 function decorateProductType<
@@ -690,6 +725,56 @@ export const adminProductTypeRouter = {
       return {
         ruleSettings: normalizeRuleSettings(settings!),
         message: "Rule settings saved successfully",
+      };
+    }),
+
+  /**
+   * Inventory Rules page: saves one type's column. The older switches that
+   * mean the same thing are kept in step with it.
+   */
+  updateInventoryRules: adminProcedure
+    .input(inventoryRulesSchema)
+    .handler(async ({ input }) => {
+      const type = await db.query.productType.findFirst({
+        where: eq(productType.id, input.productTypeId),
+        columns: { id: true, name: true, slug: true, inventoryBehaviour: true },
+      });
+      if (!type) {
+        throw new ORPCError("NOT_FOUND", { message: "Product type not found" });
+      }
+      const loose = input.looseUnits.length > 0;
+      const minimumOrder = input.minimumOrderBasis.length > 0;
+      const rules = {
+        variantAttributes: input.variantAttributes,
+        inventoryUnits: input.inventoryUnits,
+        looseUnits: input.looseUnits,
+        minimumOrderBasis: input.minimumOrderBasis,
+        deliveryChargeBasis: input.deliveryChargeBasis,
+        returnablePackAvailable: input.emptyReturn,
+        expiryAvailable: input.expiryTracking,
+        conversionAvailable: input.conversion,
+        inventoryLooseUnitAvailable: loose,
+        minimumOrderAvailable: minimumOrder,
+      };
+      // A rule turned off is off by default too.
+      const offDefaults = {
+        ...(input.emptyReturn ? {} : { returnablePackDefault: false }),
+        ...(input.expiryTracking ? {} : { expiryDefault: false }),
+        ...(input.conversion ? {} : { conversionDefault: false }),
+        ...(loose ? {} : { inventoryLooseUnitDefault: false }),
+        ...(minimumOrder ? {} : { minimumOrderDefault: false }),
+      };
+      const [settings] = await db
+        .insert(productTypeRuleSetting)
+        .values({ ...buildDefaultRuleSettings(type), ...rules, ...offDefaults })
+        .onConflictDoUpdate({
+          target: productTypeRuleSetting.productTypeId,
+          set: { ...rules, ...offDefaults, updatedAt: new Date() },
+        })
+        .returning();
+      return {
+        ruleSettings: normalizeRuleSettings(settings!),
+        message: `${type.name} rules saved`,
       };
     }),
 

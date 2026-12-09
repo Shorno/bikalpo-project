@@ -12,6 +12,11 @@ import {
   deliveryMethodFromUnit,
   isDeliveryCostMethod,
 } from "@bikalpo-project/db/product-client-options";
+import {
+  applyInventoryRules,
+  deliveryMethodsFor,
+  inventoryRulesFrom,
+} from "@bikalpo-project/db/inventory-rules";
 import { suggestDeliveryCostUnit } from "@bikalpo-project/db/product-delivery";
 import {
   getVariantDefinition,
@@ -304,12 +309,20 @@ export default function CoreProductConfigForm({
     () => new Map(existingBrands.map((brand) => [brand.brandId, brand])),
     [existingBrands],
   );
+  // Admin's Inventory Rules for this product's type.
+  const inventoryRules = useMemo(
+    () => inventoryRulesFrom(core?.category?.type?.ruleSettings),
+    [core],
+  );
   const defaultValues = useMemo<CoreProductConfigValues>(
     () => ({
-      template: normalizeTemplateDetails(
-        configuration?.template?.details,
-        core,
-        productFamily,
+      template: applyInventoryRules(
+        normalizeTemplateDetails(
+          configuration?.template?.details,
+          core,
+          productFamily,
+        ),
+        inventoryRules,
       ),
       brands: isSingleMode
         ? []
@@ -333,6 +346,7 @@ export default function CoreProductConfigForm({
       configuration?.template,
       core,
       isSingleMode,
+      inventoryRules,
     ],
   );
 
@@ -899,11 +913,14 @@ export default function CoreProductConfigForm({
       ...form.state.values,
       brands: lpgBrands ?? form.state.values.brands,
       template: {
-        ...mergeTemplateDetails(
-          form.state.values.template,
-          defaultValues.template,
-          core,
-          productFamily,
+        ...applyInventoryRules(
+          mergeTemplateDetails(
+            form.state.values.template,
+            defaultValues.template,
+            core,
+            productFamily,
+          ),
+          inventoryRules,
         ),
         // LPG: Variant attribute 1 is Type and 2 is Size, always.
         ...(lpgBrands ? { variantAttr1: "Type", variantAttr2: "Size" } : {}),
@@ -1450,6 +1467,7 @@ export default function CoreProductConfigForm({
                             }}
                             attributes={variantAttributes}
                             attributesLocked={usesLpgTable}
+                            rules={inventoryRules}
                           />
                         )}
                       </form.Subscribe>
@@ -1475,6 +1493,11 @@ export default function CoreProductConfigForm({
                                 <FieldLabel>Delivery cost method</FieldLabel>
                                 <DeliveryMethodSelect
                                   value={method}
+                                  methods={
+                                    inventoryRules
+                                      ? deliveryMethodsFor(inventoryRules)
+                                      : undefined
+                                  }
                                   className="h-9 w-full"
                                   onChange={(next) =>
                                     form.setFieldValue(

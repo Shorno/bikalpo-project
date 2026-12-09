@@ -12,6 +12,7 @@ export const INVENTORY_UNITS = {
   pkt: "Packet (PKT)",
   box: "Box (BOX)",
   ctn: "Carton (CTN)",
+  case: "Case (CASE)",
   set: "Set (SET)",
   pr: "Pair (PR)",
   doz: "Dozen (DOZ)",
@@ -56,6 +57,7 @@ export const INVENTORY_UNIT_VARIANT: Record<
   pkt: { container: "packet" },
   box: { container: "box" },
   ctn: { container: "carton" },
+  case: { container: "carton" },
   set: { container: "unit" },
   pr: { container: "pair" },
   doz: { container: "unit" },
@@ -126,6 +128,7 @@ export const LOOSE_UNITS = {
   ft: "Feet (FT)",
   in: "Inch (IN)",
   piece: "Piece (PCS)",
+  cyl: "Cylinder (CYL)",
 } as const satisfies Record<string, string>;
 
 export type LooseUnitCode = keyof typeof LOOSE_UNITS;

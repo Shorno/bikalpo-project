@@ -1,6 +1,10 @@
 import { brandProductName } from "./helpers/brand-product-name";
 import { withOwnerRetailPrices } from "./helpers/seller-variant-prices";
-import { withCoreTypeRuleSettings } from "./helpers/product-type-rules";
+import {
+  withCoreTypeRuleSettings,
+  withInventoryRules,
+  withInventoryRulesForProduct,
+} from "./helpers/product-type-rules";
 import { db } from "@bikalpo-project/db";
 import {
   RETAILER_BRAND_CREATION_MODE,
@@ -730,6 +734,10 @@ export const shopProductConfigEndpoints = {
     .input(configureSchema)
     .handler(async ({ context, input }) => {
       const shopId = shopTenantId(context.session.user);
+      input.details = await withInventoryRules(
+        input.coreProductId,
+        input.details,
+      );
       const brandIds = input.brands.map((row) => row.brandId);
       if (new Set(brandIds).size !== brandIds.length) {
         throw new ORPCError("BAD_REQUEST", {
@@ -1041,7 +1049,7 @@ export const shopProductConfigEndpoints = {
           brand: { columns: { id: true, name: true, slug: true } },
           category: {
             columns: { id: true, name: true, typeId: true },
-            with: { type: true },
+            with: { type: { with: { ruleSettings: true } } },
           },
           subCategory: { columns: { id: true, name: true } },
           coreProduct: { columns: { id: true, name: true, image: true } },
@@ -1085,6 +1093,10 @@ export const shopProductConfigEndpoints = {
     .input(updateSchema)
     .handler(async ({ context, input }) => {
       const shopId = shopTenantId(context.session.user);
+      input.details = await withInventoryRulesForProduct(
+        input.productId,
+        input.details,
+      );
       const optionIds = input.variants.map((row) => row.variantOptionId);
       if (new Set(optionIds).size !== optionIds.length) {
         throw new ORPCError("BAD_REQUEST", {

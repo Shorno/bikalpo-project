@@ -1,5 +1,8 @@
 import { brandProductName } from "./helpers/brand-product-name";
-import { withCoreTypeRuleSettings } from "./helpers/product-type-rules";
+import {
+  withCoreTypeRuleSettings,
+  withInventoryRules,
+} from "./helpers/product-type-rules";
 import { db } from "@bikalpo-project/db";
 import {
   shouldDeactivateOmittedBrands,
@@ -365,6 +368,7 @@ export const adminProductConfigRouter = {
     .input(configureSchema)
     .handler(async ({ context, input }) => {
       const { coreProductId, brands } = input;
+      input.details = await withInventoryRules(coreProductId, input.details);
 
       const brandIds = brands.map((b) => b.brandId);
       if (new Set(brandIds).size !== brandIds.length) {

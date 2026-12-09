@@ -59,6 +59,10 @@ import {
   deliveryColumns,
   deliveryDetailsShape,
 } from "./helpers/product-delivery";
+import {
+  withInventoryRules,
+  withInventoryRulesForProduct,
+} from "./helpers/product-type-rules";
 import { ensureCoreProductShortCode } from "./helpers/sellable-sku";
 import {
   applyGeneratedVariantExchangeSettings,
@@ -292,6 +296,12 @@ export const productRouter = {
     })
     .input(createProductSchema)
     .handler(async ({ context, input }) => {
+      if (input.coreProductId) {
+        Object.assign(
+          input,
+          await withInventoryRules(input.coreProductId, input),
+        );
+      }
       const {
         additionalImages = [],
         variantPrices = [],
@@ -744,6 +754,7 @@ export const productRouter = {
     })
     .input(updateProductSchema)
     .handler(async ({ input }) => {
+      Object.assign(input, await withInventoryRulesForProduct(input.id, input));
       const {
         id,
         additionalImages,

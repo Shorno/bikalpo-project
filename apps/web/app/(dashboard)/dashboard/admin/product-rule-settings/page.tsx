@@ -1,366 +1,549 @@
 "use client";
 
 import {
-  FULFILLMENT_UNIT_CODES,
-  type FulfillmentUnitCode,
-  INVENTORY_BEHAVIOUR_LABELS,
-} from "@bikalpo-project/db/fulfillment";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Save, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+  DELIVERY_CHARGE_BASES,
+  type DeliveryChargeBasis,
+  INVENTORY_UNIT_EXAMPLES,
+  LOOSE_UNIT_EXAMPLES,
+  MINIMUM_ORDER_BASES,
+  type MinimumOrderBasis,
+} from "@bikalpo-project/db/inventory-rules";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  INVENTORY_UNITS,
+  LOOSE_UNITS,
+} from "@bikalpo-project/db/product-client-options";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, Plus, X } from "lucide-react";
+import Link from "next/link";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { ADMIN_BASE } from "@/lib/routes";
+import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
-type TrackingType = "none" | "batch" | "serial";
-
-type RuleSettings = {
+/** One type's column, in the shape the client's rules table uses. */
+type TypeRules = {
   productTypeId: number;
-  trackingTypes: TrackingType[];
-  trackingAvailable: boolean;
-  defaultTrackingType: TrackingType;
-  returnPolicyAvailable: boolean;
-  returnPolicyDefault: boolean;
-  expiryAvailable: boolean;
-  expiryDefault: boolean;
-  damageAvailable: boolean;
-  damageDefault: boolean;
-  stockTrackingAvailable: boolean;
-  stockTrackingDefault: boolean;
-  minimumOrderAvailable: boolean;
-  minimumOrderDefault: boolean;
-  minimumOrderQtyDefault: string;
-  conversionAvailable: boolean;
-  conversionDefault: boolean;
-  inventoryLooseUnitAvailable: boolean;
-  inventoryLooseUnitDefault: boolean;
-  inventoryLooseUnitOptions: FulfillmentUnitCode[];
-  defaultInventoryLooseUnit: FulfillmentUnitCode;
-  returnablePackAvailable: boolean;
-  returnablePackDefault: boolean;
-  defaultPackDepositAmount: string;
+  variantAttributes: string[];
+  emptyReturn: boolean;
+  expiryTracking: boolean;
+  inventoryUnits: string[];
+  looseUnits: string[];
+  minimumOrderBasis: MinimumOrderBasis[];
+  conversion: boolean;
+  deliveryChargeBasis: DeliveryChargeBasis;
 };
 
 type ProductTypeRow = {
   id: number;
   name: string;
-  slug: string;
-  inventoryBehaviour: keyof typeof INVENTORY_BEHAVIOUR_LABELS;
-  ruleSettings?: RuleSettings | null;
+  ruleSettings?: {
+    variantAttributes?: string[];
+    returnablePackAvailable?: boolean;
+    expiryAvailable?: boolean;
+    inventoryUnits?: string[];
+    looseUnits?: string[];
+    minimumOrderBasis?: string[];
+    conversionAvailable?: boolean;
+    deliveryChargeBasis?: string;
+  } | null;
 };
 
-type VisibilityKey =
-  | "trackingAvailable"
-  | "returnPolicyAvailable"
-  | "expiryAvailable"
-  | "damageAvailable"
-  | "stockTrackingAvailable"
-  | "minimumOrderAvailable"
-  | "conversionAvailable"
-  | "inventoryLooseUnitAvailable"
-  | "returnablePackAvailable";
-
-const VISIBILITY_RULES: Array<{
-  key: VisibilityKey;
-  label: string;
-}> = [
-  { key: "trackingAvailable", label: "Tracking" },
-  { key: "returnPolicyAvailable", label: "Return" },
-  { key: "expiryAvailable", label: "Expiry" },
-  { key: "damageAvailable", label: "Damage" },
-  { key: "stockTrackingAvailable", label: "Stock" },
-  { key: "minimumOrderAvailable", label: "Minimum Order" },
-  { key: "conversionAvailable", label: "Conversion" },
-  { key: "inventoryLooseUnitAvailable", label: "Loose Unit" },
-  { key: "returnablePackAvailable", label: "Pack Return" },
-];
-
-function moneyValue(value: unknown, fallback = "0") {
-  const text = String(value ?? "").trim();
-  return text.length > 0 ? text : fallback;
-}
-
-function fallbackSettingsForType(type: ProductTypeRow): RuleSettings {
-  const isAutoBreak = type.inventoryBehaviour === "auto_break";
-  const isLooseConvert = type.inventoryBehaviour === "loose_convert";
-
+function rulesOf(type: ProductTypeRow): TypeRules {
+  const settings = type.ruleSettings ?? {};
   return {
     productTypeId: type.id,
-    trackingTypes: ["none", "batch"],
-    trackingAvailable: true,
-    defaultTrackingType: isLooseConvert ? "batch" : "none",
-    returnPolicyAvailable: true,
-    returnPolicyDefault: true,
-    expiryAvailable: true,
-    expiryDefault: isLooseConvert,
-    damageAvailable: true,
-    damageDefault: true,
-    stockTrackingAvailable: true,
-    stockTrackingDefault: true,
-    minimumOrderAvailable: true,
-    minimumOrderDefault: true,
-    minimumOrderQtyDefault: "1",
-    conversionAvailable: true,
-    conversionDefault: isAutoBreak || isLooseConvert,
-    inventoryLooseUnitAvailable: isLooseConvert,
-    inventoryLooseUnitDefault: isLooseConvert,
-    inventoryLooseUnitOptions: [...FULFILLMENT_UNIT_CODES],
-    defaultInventoryLooseUnit: "kg",
-    returnablePackAvailable: true,
-    returnablePackDefault: false,
-    defaultPackDepositAmount: "0",
-  };
-}
-
-function normalizeSettings(type: ProductTypeRow): RuleSettings {
-  const settings = type.ruleSettings ?? fallbackSettingsForType(type);
-  const trackingTypes = settings.trackingTypes?.length
-    ? settings.trackingTypes
-    : (["none"] as TrackingType[]);
-  const inventoryLooseUnitOptions = settings.inventoryLooseUnitOptions?.length
-    ? settings.inventoryLooseUnitOptions
-    : (["kg"] as FulfillmentUnitCode[]);
-
-  return {
-    ...settings,
-    productTypeId: type.id,
-    trackingTypes,
-    trackingAvailable: settings.trackingAvailable ?? true,
-    defaultTrackingType: trackingTypes.includes(settings.defaultTrackingType)
-      ? settings.defaultTrackingType
-      : trackingTypes[0]!,
-    inventoryLooseUnitOptions,
-    defaultInventoryLooseUnit: inventoryLooseUnitOptions.includes(
-      settings.defaultInventoryLooseUnit,
-    )
-      ? settings.defaultInventoryLooseUnit
-      : inventoryLooseUnitOptions[0]!,
-    minimumOrderQtyDefault: moneyValue(settings.minimumOrderQtyDefault, "1"),
-    defaultPackDepositAmount: moneyValue(
-      settings.defaultPackDepositAmount,
-      "0",
+    variantAttributes: settings.variantAttributes ?? [],
+    emptyReturn: settings.returnablePackAvailable ?? true,
+    expiryTracking: settings.expiryAvailable ?? true,
+    inventoryUnits: (settings.inventoryUnits ?? []).filter(
+      (unit) => unit in INVENTORY_UNITS,
     ),
+    looseUnits: (settings.looseUnits ?? []).filter(
+      (unit) => unit in LOOSE_UNITS,
+    ),
+    minimumOrderBasis: (settings.minimumOrderBasis ?? ["unit"]).filter(
+      (basis): basis is MinimumOrderBasis => basis in MINIMUM_ORDER_BASES,
+    ),
+    conversion: settings.conversionAvailable ?? true,
+    deliveryChargeBasis:
+      settings.deliveryChargeBasis === "order" ? "order" : "inventory",
   };
 }
 
-export default function ProductRuleSettingsPage() {
-  const queryClient = useQueryClient();
-  const [drafts, setDrafts] = useState<Record<number, RuleSettings>>({});
+const sameRules = (a: TypeRules, b: TypeRules) =>
+  JSON.stringify(a) === JSON.stringify(b);
 
+const unitName = (label: string) => label.replace(/\s*\([^)]*\)$/, "");
+
+/**
+ * Admin Inventory Rules, laid out as the client's table: each product type
+ * is a column and each rule a row. A rule turned OFF for a type can't be
+ * turned on in that type's products; ON leaves it to the seller.
+ */
+export default function InventoryRulesPage() {
+  const queryClient = useQueryClient();
   const typesQuery = useQuery(
     orpc.adminProductType.getAll.queryOptions({ input: {} }),
   );
-
-  const productTypes = useMemo(
+  const attributesQuery = useQuery(orpc.variantAttribute.list.queryOptions());
+  const types = useMemo(
     () => (typesQuery.data?.types ?? []) as ProductTypeRow[],
     [typesQuery.data],
   );
-
+  const saved = useMemo(
+    () => new Map(types.map((type) => [type.id, rulesOf(type)])),
+    [types],
+  );
+  const [drafts, setDrafts] = useState<Record<number, TypeRules>>({});
   useEffect(() => {
-    const next: Record<number, RuleSettings> = {};
-    for (const type of productTypes) {
-      next[type.id] = normalizeSettings(type);
-    }
-    setDrafts(next);
-  }, [productTypes]);
+    setDrafts(Object.fromEntries(saved));
+  }, [saved]);
+
+  const changedIds = types
+    .filter((type) => {
+      const draft = drafts[type.id];
+      const original = saved.get(type.id);
+      return draft && original && !sameRules(draft, original);
+    })
+    .map((type) => type.id);
 
   const saveMutation = useMutation({
-    mutationFn: (settings: RuleSettings) =>
-      orpc.adminProductType.updateRuleSettings.call(settings),
-    onSuccess: (result) => {
-      const settings = result.ruleSettings as RuleSettings;
-      setDrafts((current) => ({
-        ...current,
-        [settings.productTypeId]: settings,
-      }));
-      toast.success(result.message);
-      queryClient.invalidateQueries({ queryKey: ["adminProductType"] });
+    mutationFn: async (ids: number[]) => {
+      for (const id of ids) {
+        const draft = drafts[id];
+        // Unit codes were filtered to known ones in rulesOf.
+        if (draft) {
+          await orpc.adminProductType.updateInventoryRules.call(
+            draft as Parameters<
+              typeof orpc.adminProductType.updateInventoryRules.call
+            >[0],
+          );
+        }
+      }
+      return ids.length;
+    },
+    onSuccess: async (count) => {
+      toast.success(count === 1 ? "Rules saved" : `${count} types saved`);
+      await queryClient.invalidateQueries({ queryKey: ["adminProductType"] });
+      await queryClient.invalidateQueries({
+        queryKey: orpc.adminProductType.getAll.queryKey({ input: {} }),
+      });
     },
     onError: (error) => {
-      toast.error(error.message || "Rule settings could not be saved.");
+      toast.error(error.message || "The rules could not be saved");
     },
   });
 
-  const setVisibility = (
-    productTypeId: number,
-    key: VisibilityKey,
-    checked: boolean,
-  ) => {
+  const patch = (id: number, next: Partial<TypeRules>) =>
     setDrafts((current) => {
-      const draft = current[productTypeId];
-      if (!draft) return current;
-      return {
-        ...current,
-        [productTypeId]: { ...draft, [key]: checked },
-      };
+      const draft = current[id];
+      return draft ? { ...current, [id]: { ...draft, ...next } } : current;
     });
-  };
+
+  const attributeNames = (
+    (attributesQuery.data ?? []) as Array<{ name: string }>
+  ).map((attribute) => attribute.name);
+
+  const rows: Array<{
+    label: string;
+    help?: string;
+    cell: (rules: TypeRules) => ReactNode;
+  }> = [
+    {
+      label: "Variant List",
+      help: "Variants a product of this type can use. The first two are its Variant Attributes.",
+      cell: (rules) => (
+        <ChipList
+          values={rules.variantAttributes}
+          labelOf={(name) => name}
+          emptyText="Any"
+          options={attributeNames.filter(
+            (name) =>
+              !rules.variantAttributes.some(
+                (chosen) => chosen.toLowerCase() === name.toLowerCase(),
+              ),
+          )}
+          optionLabel={(name) => name}
+          onChange={(variantAttributes) =>
+            patch(rules.productTypeId, { variantAttributes })
+          }
+          ordered
+        />
+      ),
+    },
+    {
+      label: "Empty Return",
+      cell: (rules) => (
+        <OnOff
+          checked={rules.emptyReturn}
+          onChange={(emptyReturn) =>
+            patch(rules.productTypeId, { emptyReturn })
+          }
+        />
+      ),
+    },
+    {
+      label: "Expiry Tracking",
+      cell: (rules) => (
+        <OnOff
+          checked={rules.expiryTracking}
+          onChange={(expiryTracking) =>
+            patch(rules.productTypeId, { expiryTracking })
+          }
+        />
+      ),
+    },
+    {
+      label: "Inventory Count",
+      help: "Units the stock is counted in.",
+      cell: (rules) => (
+        <ChipList
+          values={rules.inventoryUnits}
+          labelOf={(code) =>
+            unitName(INVENTORY_UNITS[code as keyof typeof INVENTORY_UNITS])
+          }
+          emptyText="Any"
+          options={Object.keys(INVENTORY_UNITS).filter(
+            (code) => !rules.inventoryUnits.includes(code),
+          )}
+          optionLabel={(code) =>
+            INVENTORY_UNITS[code as keyof typeof INVENTORY_UNITS]
+          }
+          optionHint={(code) =>
+            INVENTORY_UNIT_EXAMPLES[code as keyof typeof INVENTORY_UNITS]
+          }
+          onChange={(inventoryUnits) =>
+            patch(rules.productTypeId, { inventoryUnits })
+          }
+        />
+      ),
+    },
+    {
+      label: "Loose Inventory",
+      help: "Leave empty when the type is not sold loose.",
+      cell: (rules) => (
+        <ChipList
+          values={rules.looseUnits}
+          labelOf={(code) =>
+            unitName(LOOSE_UNITS[code as keyof typeof LOOSE_UNITS])
+          }
+          emptyText="Off"
+          options={Object.keys(LOOSE_UNITS).filter(
+            (code) => !rules.looseUnits.includes(code),
+          )}
+          optionLabel={(code) => LOOSE_UNITS[code as keyof typeof LOOSE_UNITS]}
+          optionHint={(code) =>
+            LOOSE_UNIT_EXAMPLES[code as keyof typeof LOOSE_UNITS]
+          }
+          onChange={(looseUnits) => patch(rules.productTypeId, { looseUnits })}
+        />
+      ),
+    },
+    {
+      label: "Minimum Order",
+      help: "None ticked: no minimum order.",
+      cell: (rules) => (
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {(Object.keys(MINIMUM_ORDER_BASES) as MinimumOrderBasis[]).map(
+            (basis) => (
+              // biome-ignore lint/a11y/noLabelWithoutControl: Checkbox is the control.
+              <label
+                key={basis}
+                className="flex cursor-pointer items-center gap-2 text-sm"
+              >
+                <Checkbox
+                  checked={rules.minimumOrderBasis.includes(basis)}
+                  onCheckedChange={(checked) =>
+                    patch(rules.productTypeId, {
+                      minimumOrderBasis: (
+                        Object.keys(MINIMUM_ORDER_BASES) as MinimumOrderBasis[]
+                      ).filter((code) =>
+                        code === basis
+                          ? checked === true
+                          : rules.minimumOrderBasis.includes(code),
+                      ),
+                    })
+                  }
+                />
+                {MINIMUM_ORDER_BASES[basis]}
+              </label>
+            ),
+          )}
+        </div>
+      ),
+    },
+    {
+      label: "Conversion",
+      cell: (rules) => (
+        <OnOff
+          checked={rules.conversion}
+          onChange={(conversion) => patch(rules.productTypeId, { conversion })}
+        />
+      ),
+    },
+    {
+      label: "Delivery Charge",
+      help: "Inventory: counted from what is ordered. Order: once per order.",
+      cell: (rules) => (
+        <div
+          role="radiogroup"
+          aria-label="Delivery Charge"
+          className="inline-flex rounded-md border p-0.5"
+        >
+          {(Object.keys(DELIVERY_CHARGE_BASES) as DeliveryChargeBasis[]).map(
+            (basis) => (
+              <button
+                key={basis}
+                type="button"
+                role="radio"
+                aria-checked={rules.deliveryChargeBasis === basis}
+                onClick={() =>
+                  patch(rules.productTypeId, { deliveryChargeBasis: basis })
+                }
+                className={cn(
+                  "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                  rules.deliveryChargeBasis === basis
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {DELIVERY_CHARGE_BASES[basis]}
+              </button>
+            ),
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5 p-4 sm:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            <SlidersHorizontal className="h-5 w-5 text-muted-foreground" />
-            Rule Settings
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Inventory Rules
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Choose which Inventory &amp; Product Rules appear in product
-            add/edit. Product values stay on the product itself.
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Rules for each product type. A rule that is OFF here stays off in
+            that type&apos;s products. When it is ON, the seller turns it on or
+            off for each product.
           </p>
         </div>
-        <Badge variant="secondary" className="w-fit">
-          {productTypes.length} types
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`${ADMIN_BASE}/variant-attributes`}>
+              Variant Attributes
+            </Link>
+          </Button>
+          {changedIds.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={saveMutation.isPending}
+              onClick={() => setDrafts(Object.fromEntries(saved))}
+            >
+              Discard
+            </Button>
+          )}
+          <Button
+            size="sm"
+            disabled={changedIds.length === 0 || saveMutation.isPending}
+            onClick={() => saveMutation.mutate(changedIds)}
+          >
+            {saveMutation.isPending && (
+              <Loader2 className="size-4 animate-spin" />
+            )}
+            {changedIds.length > 1
+              ? `Save ${changedIds.length} types`
+              : "Save"}
+          </Button>
+        </div>
       </div>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Type Visibility Matrix</CardTitle>
-          <CardDescription>
-            Saved product values are not rewritten when these switches change.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {typesQuery.isLoading ? (
-            <RuleSettingsSkeleton />
-          ) : typesQuery.isError ? (
-            <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-              Rule settings could not be loaded.
-            </div>
-          ) : productTypes.length === 0 ? (
-            <div className="rounded-md border p-8 text-center text-sm text-muted-foreground">
-              No product types found.
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-md border">
-              <Table className="min-w-[980px]">
-                <TableHeader>
-                  <TableRow className="bg-muted/50">
-                    <TableHead className="w-[260px]">Type</TableHead>
-                    <TableHead>Visible Rules</TableHead>
-                    <TableHead className="w-[120px] text-right">Save</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {productTypes.map((type) => {
-                    const draft = drafts[type.id];
-                    if (!draft) return null;
-                    const visibleCount = VISIBILITY_RULES.filter(
-                      (rule) => draft[rule.key],
-                    ).length;
-                    const isSaving =
-                      saveMutation.isPending &&
-                      saveMutation.variables?.productTypeId === type.id;
-
+      {typesQuery.isLoading ? (
+        <Skeleton className="h-[480px] w-full rounded-lg" />
+      ) : typesQuery.isError ? (
+        <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+          The rules could not be loaded.
+        </p>
+      ) : types.length === 0 ? (
+        <p className="rounded-lg border p-8 text-center text-sm text-muted-foreground">
+          No product types yet.
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="bg-muted/50">
+                <th
+                  scope="col"
+                  className="sticky left-0 z-10 w-36 min-w-36 border-b border-r bg-muted px-3 py-2.5 text-left font-medium sm:w-48 sm:min-w-48"
+                >
+                  Rules
+                </th>
+                {types.map((type) => (
+                  <th
+                    key={type.id}
+                    scope="col"
+                    className="min-w-52 border-b px-3 py-2.5 text-left font-medium"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {type.name}
+                      {changedIds.includes(type.id) && (
+                        <span
+                          className="size-1.5 rounded-full bg-amber-500"
+                          title="Not saved"
+                        />
+                      )}
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.label} className="border-b last:border-b-0">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 border-r bg-background px-3 py-3 text-left align-top font-medium"
+                  >
+                    {row.label}
+                    {row.help && (
+                      <p className="mt-0.5 hidden text-xs font-normal leading-snug text-muted-foreground sm:block">
+                        {row.help}
+                      </p>
+                    )}
+                  </th>
+                  {types.map((type) => {
+                    const rules = drafts[type.id];
                     return (
-                      <TableRow key={type.id} className="align-top">
-                        <TableCell>
-                          <div className="space-y-1.5">
-                            <div className="font-medium">{type.name}</div>
-                            <div className="font-mono text-xs text-muted-foreground">
-                              {type.slug}
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              <Badge variant="outline" className="text-xs">
-                                {
-                                  INVENTORY_BEHAVIOUR_LABELS[
-                                    type.inventoryBehaviour
-                                  ]
-                                }
-                              </Badge>
-                              <Badge variant="secondary" className="text-xs">
-                                {visibleCount}/{VISIBILITY_RULES.length} shown
-                              </Badge>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                            {VISIBILITY_RULES.map((rule) => (
-                              <VisibilitySwitch
-                                checked={draft[rule.key]}
-                                key={rule.key}
-                                label={rule.label}
-                                onCheckedChange={(checked) =>
-                                  setVisibility(type.id, rule.key, checked)
-                                }
-                              />
-                            ))}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            size="sm"
-                            onClick={() => saveMutation.mutate(draft)}
-                            disabled={isSaving}
-                          >
-                            {isSaving ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Save className="h-4 w-4" />
-                            )}
-                            <span className="sr-only">Save {type.name}</span>
-                          </Button>
-                        </TableCell>
-                      </TableRow>
+                      <td key={type.id} className="px-3 py-3 align-top">
+                        {rules ? row.cell(rules) : null}
+                      </td>
                     );
                   })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
 
-function VisibilitySwitch({
+function OnOff({
   checked,
-  label,
-  onCheckedChange,
+  onChange,
 }: {
   checked: boolean;
-  label: string;
-  onCheckedChange: (checked: boolean) => void;
+  onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex min-h-10 items-center justify-between gap-3 rounded-md border bg-background px-3 py-2 text-sm">
-      <span className="font-medium">{label}</span>
-      <Switch
-        aria-label={`${label} visibility`}
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-      />
+    // biome-ignore lint/a11y/noLabelWithoutControl: Switch is the control.
+    <label className="inline-flex cursor-pointer items-center gap-2">
+      <Switch checked={checked} onCheckedChange={onChange} />
+      <span
+        className={cn(
+          "w-7 text-xs font-medium",
+          checked ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {checked ? "ON" : "OFF"}
+      </span>
     </label>
   );
 }
 
-function RuleSettingsSkeleton() {
+/** Chosen values as removable chips, with "+ Add" for the rest. */
+function ChipList({
+  values,
+  labelOf,
+  emptyText,
+  options,
+  optionLabel,
+  optionHint,
+  onChange,
+  ordered = false,
+}: {
+  values: string[];
+  labelOf: (value: string) => string;
+  emptyText: string;
+  options: string[];
+  optionLabel: (value: string) => string;
+  optionHint?: (value: string) => string | undefined;
+  onChange: (values: string[]) => void;
+  /** Shows 1, 2… before each chip: the order is the attribute order. */
+  ordered?: boolean;
+}) {
   return (
-    <div className="space-y-3">
-      {Array.from({ length: 5 }).map((_, index) => (
-        <Skeleton className="h-20 w-full" key={index} />
+    <div className="flex flex-wrap items-center gap-1.5">
+      {values.length === 0 && (
+        <span className="text-xs text-muted-foreground">{emptyText}</span>
+      )}
+      {values.map((value, index) => (
+        <span
+          key={value}
+          className="inline-flex h-7 items-center gap-1 rounded-md border bg-muted/40 pl-2 pr-1 text-xs"
+        >
+          {ordered && (
+            <span className="tabular-nums text-muted-foreground">
+              {index + 1}.
+            </span>
+          )}
+          {labelOf(value)}
+          <button
+            type="button"
+            aria-label={`Remove ${labelOf(value)}`}
+            onClick={() => onChange(values.filter((item) => item !== value))}
+            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="size-3" />
+          </button>
+        </span>
       ))}
+      {options.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs"
+            >
+              <Plus className="size-3" />
+              Add
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-72 w-56 overflow-y-auto">
+            {options.map((option) => (
+              <DropdownMenuItem
+                key={option}
+                onSelect={() => onChange([...values, option])}
+                className="flex flex-col items-start gap-0"
+              >
+                <span>{optionLabel(option)}</span>
+                {optionHint?.(option) && (
+                  <span className="text-[11px] opacity-70">
+                    {optionHint(option)}
+                  </span>
+                )}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }

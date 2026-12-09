@@ -6,6 +6,12 @@ import {
   type VariantOptionLike,
 } from "@bikalpo-project/db/variant-definition";
 import {
+  attributeAllowed,
+  deliveryMethodsFor,
+  MINIMUM_ORDER_BASES,
+  type TypeInventoryRules,
+} from "@bikalpo-project/db/inventory-rules";
+import {
   DELIVERY_COST_METHODS,
   INVENTORY_UNITS,
   LOOSE_UNITS,
@@ -22,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
 // ── Grid ────────────────────────────────────────────────────────
 
@@ -402,10 +409,12 @@ function EnableHeader({
   label,
   checked,
   onChange,
+  locked = false,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  locked?: boolean;
 }) {
   const id = useId();
   return (
@@ -413,11 +422,15 @@ function EnableHeader({
       <p className="min-w-0 text-[13px] font-medium leading-tight">{label}</p>
       <label
         htmlFor={id}
-        className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"
+        className={cn(
+          "flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground",
+          locked ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+        )}
       >
         <Checkbox
           id={id}
-          checked={checked}
+          checked={locked ? false : checked}
+          disabled={locked}
           onCheckedChange={(next) => onChange(next === true)}
         />
         Enable
@@ -430,16 +443,29 @@ function EnableCell({
   label,
   checked,
   onChange,
+  locked = false,
   children,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Admin's Inventory Rules turned this off for the product's type. */
+  locked?: boolean;
   children?: ReactNode;
 }) {
   return (
     <div className="min-w-0 space-y-2 bg-card p-3">
-      <EnableHeader label={label} checked={checked} onChange={onChange} />
+      <EnableHeader
+        label={label}
+        checked={checked}
+        onChange={onChange}
+        locked={locked}
+      />
+      {locked && (
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Off for this product type
+        </p>
+      )}
       {children}
     </div>
   );
@@ -461,28 +487,45 @@ export function ClientRulesGrid({
   onChange,
   attributes,
   attributesLocked = false,
+  rules = null,
 }: {
   values: ClientRuleValues;
   onChange: (patch: Partial<ClientRuleValues>) => void;
   attributes: Array<{ name: string }>;
   /** LPG: the two attributes are fixed to Type and Size. */
   attributesLocked?: boolean;
+  /** Admin's Inventory Rules for the product's type. */
+  rules?: TypeInventoryRules | null;
 }) {
+  // The type's Variant List, in admin's order; without one, every attribute.
+  const attributeNames = rules?.variantAttributes.length
+    ? rules.variantAttributes
+    : attributes
+        .map((attribute) => attribute.name)
+        .filter((name) => !rules || attributeAllowed(rules, name));
   const savedOnly = [values.variantAttr1, values.variantAttr2].filter(
     (name, index, all) =>
-      name &&
-      all.indexOf(name) === index &&
-      !attributes.some((attribute) => attribute.name === name),
+      name && all.indexOf(name) === index && !attributeNames.includes(name),
   );
   const attributeOptions = [
     { value: NO_ATTRIBUTE, label: "Select attribute" },
-    ...attributes.map((attribute) => ({
-      value: attribute.name,
-      label: attribute.name,
-    })),
+    ...attributeNames.map((name) => ({ value: name, label: name })),
     // A saved attribute that is no longer listed still shows.
     ...savedOnly.map((name) => ({ value: name, label: name })),
   ];
+  const unitCodes = rules?.inventoryUnits.length
+    ? rules.inventoryUnits.filter((code) => code in INVENTORY_UNITS)
+    : Object.keys(INVENTORY_UNITS);
+  const inventoryUnit = unitCodes.includes(values.inventoryUnit)
+    ? values.inventoryUnit
+    : (unitCodes[0] ?? "pcs");
+  const looseCodes = rules
+    ? rules.looseUnits.filter((code) => code in LOOSE_UNITS)
+    : Object.keys(LOOSE_UNITS);
+  const looseUnit = looseCodes.includes(values.inventoryLooseUnit)
+    ? values.inventoryLooseUnit
+    : (looseCodes[0] ?? "kg");
+  const minimumOrderBases = rules?.minimumOrderBasis ?? [];
   const conversionInvalid =
     values.conversionEnabled &&
     values.conversionRule.trim() !== "" &&
@@ -516,40 +559,47 @@ export function ClientRulesGrid({
       <RuleCell label="Inventory Unit">
         <RuleSelect
           label="Inventory Unit"
-          value={values.inventoryUnit || "pcs"}
-          options={Object.entries(INVENTORY_UNITS).map(([value, label]) => ({
-            value,
-            label,
+          value={inventoryUnit}
+          options={unitCodes.map((code) => ({
+            value: code,
+            label: INVENTORY_UNITS[code as keyof typeof INVENTORY_UNITS],
           }))}
+          disabled={unitCodes.length === 1}
           onChange={(inventoryUnit) => onChange({ inventoryUnit })}
         />
       </RuleCell>
       <EnableCell
         label="Inventory Loose Unit"
         checked={values.inventoryLooseUnitEnabled}
+        locked={looseCodes.length === 0}
         onChange={(inventoryLooseUnitEnabled) =>
-          onChange({ inventoryLooseUnitEnabled })
+          onChange(
+            inventoryLooseUnitEnabled
+              ? { inventoryLooseUnitEnabled, inventoryLooseUnit: looseUnit }
+              : { inventoryLooseUnitEnabled },
+          )
         }
       >
-        <RuleSelect
-          label="Inventory loose unit"
-          value={
-            values.inventoryLooseUnit in LOOSE_UNITS
-              ? values.inventoryLooseUnit
-              : "kg"
-          }
-          options={Object.entries(LOOSE_UNITS).map(([value, label]) => ({
-            value,
-            label,
-          }))}
-          disabled={!values.inventoryLooseUnitEnabled}
-          onChange={(inventoryLooseUnit) => onChange({ inventoryLooseUnit })}
-        />
+        {looseCodes.length > 0 && (
+          <RuleSelect
+            label="Inventory loose unit"
+            value={looseUnit}
+            options={looseCodes.map((code) => ({
+              value: code,
+              label: LOOSE_UNITS[code as keyof typeof LOOSE_UNITS],
+            }))}
+            disabled={
+              !values.inventoryLooseUnitEnabled || looseCodes.length === 0
+            }
+            onChange={(inventoryLooseUnit) => onChange({ inventoryLooseUnit })}
+          />
+        )}
       </EnableCell>
 
       <EnableCell
         label="Conversion"
         checked={values.conversionEnabled}
+        locked={rules ? !rules.conversion : false}
         onChange={(conversionEnabled) => onChange({ conversionEnabled })}
       >
         <Input
@@ -577,6 +627,7 @@ export function ClientRulesGrid({
       <EnableCell
         label="Empty Pack Return"
         checked={values.isReturnablePack}
+        locked={rules ? !rules.emptyReturn : false}
         onChange={(isReturnablePack) => onChange({ isReturnablePack })}
       >
         <Input
@@ -622,6 +673,7 @@ export function ClientRulesGrid({
       <EnableCell
         label="Expiry Tracking"
         checked={values.expiryEnabled}
+        locked={rules ? !rules.expiryTracking : false}
         onChange={(expiryEnabled) =>
           onChange(
             expiryEnabled && values.trackingType !== "batch"
@@ -634,6 +686,7 @@ export function ClientRulesGrid({
       <EnableCell
         label="Minimum Order Qty"
         checked={values.minimumOrderEnabled}
+        locked={rules ? minimumOrderBases.length === 0 : false}
         onChange={(minimumOrderEnabled) => onChange({ minimumOrderEnabled })}
       >
         <Input
@@ -647,10 +700,19 @@ export function ClientRulesGrid({
             if (next !== null) onChange({ minimumOrderQty: next });
           }}
         />
+        {minimumOrderBases.length > 0 && (
+          <p className="text-[11px] text-muted-foreground">
+            Per{" "}
+            {minimumOrderBases
+              .map((basis) => MINIMUM_ORDER_BASES[basis].toLowerCase())
+              .join(" or ")}
+          </p>
+        )}
       </EnableCell>
       <RuleCell label="Delivery Cost Counting">
         <DeliveryMethodSelect
           value={values.deliveryCostMethod}
+          methods={rules ? deliveryMethodsFor(rules) : undefined}
           onChange={(deliveryCostMethod) => onChange({ deliveryCostMethod })}
         />
       </RuleCell>
@@ -662,22 +724,28 @@ export function ClientRulesGrid({
 export function DeliveryMethodSelect({
   value,
   onChange,
+  methods,
   className = "h-8 w-full text-xs",
 }: {
   value: string;
   onChange: (value: string) => void;
+  /** The methods the product type's Delivery Charge rule allows. */
+  methods?: string[];
   className?: string;
 }) {
+  const entries = Object.entries(DELIVERY_COST_METHODS).filter(
+    ([code]) => !methods || methods.includes(code),
+  );
   return (
     <Select
-      value={value in DELIVERY_COST_METHODS ? value : "free"}
+      value={entries.some(([code]) => code === value) ? value : "free"}
       onValueChange={(next) => next && onChange(next)}
     >
       <SelectTrigger aria-label="Delivery cost method" className={className}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {Object.entries(DELIVERY_COST_METHODS).map(([code, method]) => (
+        {entries.map(([code, method]) => (
           <SelectItem key={code} value={code}>
             {method.label}
           </SelectItem>

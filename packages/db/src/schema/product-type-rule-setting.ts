@@ -91,6 +91,29 @@ export const productTypeRuleSetting = pgTable("product_type_rule_setting", {
     scale: 2,
   }).default("0"),
 
+  // Inventory Rules page (the client's rules table).
+  /** Variant List: attribute names. Empty: any attribute. */
+  variantAttributes: jsonb("variant_attributes")
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  /** Inventory Count unit codes. Empty: any unit. */
+  inventoryUnits: jsonb("inventory_units")
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  /** Loose Inventory unit codes. Empty: no loose inventory. */
+  looseUnits: jsonb("loose_units").$type<string[]>().default([]).notNull(),
+  /** Minimum Order: "unit" and/or "order". Empty: no minimum order. */
+  minimumOrderBasis: jsonb("minimum_order_basis")
+    .$type<string[]>()
+    .default(["unit"])
+    .notNull(),
+  /** Delivery Charge: "inventory" or "order". */
+  deliveryChargeBasis: varchar("delivery_charge_basis", { length: 20 })
+    .default("inventory")
+    .notNull(),
+
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

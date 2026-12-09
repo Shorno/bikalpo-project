@@ -1,9 +1,19 @@
 import {
   buildProductTypeFulfillmentProfile,
+  db,
   FULFILLMENT_UNIT_CODES,
   type INVENTORY_BEHAVIOURS,
 } from "@bikalpo-project/db";
-import type { productTypeRuleSetting } from "@bikalpo-project/db/schema";
+import {
+  applyInventoryRules,
+  inventoryRulesFrom,
+} from "@bikalpo-project/db/inventory-rules";
+import {
+  coreProductIdentity,
+  product,
+  type productTypeRuleSetting,
+} from "@bikalpo-project/db/schema";
+import { eq } from "drizzle-orm";
 
 export const TRACKING_TYPES = ["none", "batch", "serial"] as const;
 const ALL_UNIT_CODES = [...FULFILLMENT_UNIT_CODES];
@@ -65,6 +75,11 @@ export function buildDefaultRuleSettings<
     returnablePackAvailable: true,
     returnablePackDefault: profile.supportsEmptyReturn,
     defaultPackDepositAmount: "0",
+    variantAttributes: type.slug === "lpg" ? ["Type", "Size"] : [],
+    inventoryUnits: type.slug === "lpg" ? ["cyl"] : [],
+    looseUnits: hasLoose ? ["kg"] : [],
+    minimumOrderBasis: ["unit"],
+    deliveryChargeBasis: "inventory",
   };
 }
 
@@ -82,6 +97,11 @@ export function normalizeRuleSettings(
     inventoryLooseUnitOptions: settings.inventoryLooseUnitOptions?.length
       ? settings.inventoryLooseUnitOptions
       : ["kg"],
+    variantAttributes: settings.variantAttributes ?? [],
+    inventoryUnits: settings.inventoryUnits ?? [],
+    looseUnits: settings.looseUnits ?? [],
+    minimumOrderBasis: settings.minimumOrderBasis ?? ["unit"],
+    deliveryChargeBasis: settings.deliveryChargeBasis ?? "inventory",
   };
 }
 
@@ -120,4 +140,46 @@ export function withCoreTypeRuleSettings<
       type: { ...type, ruleSettings: resolveTypeRuleSettings(type) },
     },
   };
+}
+
+/** The Inventory Rules of a product name's type, or null without a type. */
+export async function inventoryRulesForCore(coreProductId: number) {
+  const core = await db.query.coreProductIdentity.findFirst({
+    where: eq(coreProductIdentity.id, coreProductId),
+    columns: { id: true },
+    with: {
+      category: {
+        columns: { id: true },
+        with: { type: { with: { ruleSettings: true } } },
+      },
+    },
+  });
+  const type = core?.category?.type;
+  return type ? inventoryRulesFrom(resolveTypeRuleSettings(type)) : null;
+}
+
+/**
+ * Product save: turns off what admin's Inventory Rules do not allow for
+ * the product's type (the form already greys these out).
+ */
+export async function withInventoryRules<
+  T extends Parameters<typeof applyInventoryRules>[0],
+>(coreProductId: number, details: T): Promise<T> {
+  return applyInventoryRules(
+    details,
+    await inventoryRulesForCore(coreProductId),
+  );
+}
+
+/** Product edit: the same rules, found from the product's name. */
+export async function withInventoryRulesForProduct<
+  T extends Parameters<typeof applyInventoryRules>[0],
+>(productId: number, details: T): Promise<T> {
+  const row = await db.query.product.findFirst({
+    where: eq(product.id, productId),
+    columns: { coreProductId: true },
+  });
+  return row?.coreProductId
+    ? withInventoryRules(row.coreProductId, details)
+    : details;
 }
