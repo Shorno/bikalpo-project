@@ -2,7 +2,7 @@
 
 import { CLIENT_DOC_VARIANT_ATTRIBUTES } from "@bikalpo-project/db/inventory-rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -22,51 +22,86 @@ import { ADMIN_BASE } from "@/lib/routes";
 import { orpc } from "@/utils/orpc";
 
 type Attribute = { id: number; name: string; options: string[] };
-type Editing = { id: number | null; name: string; options: string };
+/** The name dialog: a new variant (id null) or a rename. */
+type Naming = { id: number | null; name: string };
 
-const splitOptions = (text: string) =>
-  text
-    .split(",")
-    .map((option) => option.trim())
-    .filter(Boolean);
+const OPTION_LIMIT = 30;
 
 const sameName = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
  * Variant attributes (the client's "VARIANT ATTRIBUTE" table): each
- * attribute and its options. Inventory Rules picks which ones a type uses.
+ * variant and its attributes, shown as chips. "+ Add" adds one attribute at
+ * a time and × removes one; each change saves at once.
  */
 export default function VariantAttributesPage() {
   const queryClient = useQueryClient();
+  const listKey = orpc.variantAttribute.list.queryKey();
   const listQuery = useQuery(orpc.variantAttribute.list.queryOptions());
   const attributes = (listQuery.data ?? []) as Attribute[];
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const [naming, setNaming] = useState<Naming | null>(null);
   const [removing, setRemoving] = useState<Attribute | null>(null);
+  const [addingTo, setAddingTo] = useState<number | null>(null);
 
-  const refresh = () =>
-    queryClient.invalidateQueries({
-      queryKey: orpc.variantAttribute.list.queryKey(),
-    });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: listKey });
 
-  const saveMutation = useMutation({
-    mutationFn: (value: Editing) => {
-      const options = splitOptions(value.options);
-      return value.id
-        ? orpc.variantAttribute.update.call({
-            id: value.id,
-            name: value.name.trim(),
-            options,
-          })
-        : orpc.variantAttribute.upsert.call({
-            name: value.name.trim(),
-            options,
-          });
+  // A variant's attribute list. The row changes at once; a failed save puts
+  // the saved list back.
+  const optionsMutation = useMutation({
+    mutationFn: (next: Attribute) =>
+      orpc.variantAttribute.update.call({
+        id: next.id,
+        name: next.name,
+        options: next.options,
+      }),
+    onMutate: (next) => {
+      queryClient.setQueryData(listKey, (current: Attribute[] | undefined) =>
+        current?.map((row) => (row.id === next.id ? next : row)),
+      );
     },
-    onSuccess: async (saved) => {
-      toast.success(`${saved.name} saved`);
-      setEditing(null);
+    onError: async (error) => {
+      toast.error(error.message || "Could not save");
       await refresh();
+    },
+    onSettled: refresh,
+  });
+
+  const setOptions = (attribute: Attribute, options: string[]) =>
+    optionsMutation.mutate({ ...attribute, options });
+
+  const removeOption = (attribute: Attribute, option: string) => {
+    setOptions(
+      attribute,
+      attribute.options.filter((item) => item !== option),
+    );
+    toast(`${option} removed from ${attribute.name}`, {
+      action: {
+        label: "Undo",
+        onClick: () => setOptions(attribute, attribute.options),
+      },
+    });
+  };
+
+  const nameMutation = useMutation({
+    mutationFn: (value: Naming) => {
+      const name = value.name.trim();
+      if (value.id) {
+        const current = attributes.find((row) => row.id === value.id);
+        return orpc.variantAttribute.update.call({
+          id: value.id,
+          name,
+          options: current?.options ?? [],
+        });
+      }
+      return orpc.variantAttribute.upsert.call({ name, options: [] });
+    },
+    onSuccess: async (saved, value) => {
+      toast.success(value.id ? "Renamed" : `${saved.name} added`);
+      setNaming(null);
+      await refresh();
+      // A new variant opens its "+ Add" straight away.
+      if (!value.id) setAddingTo(saved.id);
     },
     onError: (error) => toast.error(error.message || "Could not save"),
   });
@@ -74,16 +109,16 @@ export default function VariantAttributesPage() {
   const removeMutation = useMutation({
     mutationFn: (attribute: Attribute) =>
       orpc.variantAttribute.remove.call({ id: attribute.id }),
-    onSuccess: async () => {
-      toast.success(`${removing?.name ?? "Attribute"} removed`);
+    onSuccess: async (_, attribute) => {
+      toast.success(`${attribute.name} removed`);
       setRemoving(null);
       await refresh();
     },
     onError: (error) => toast.error(error.message || "Could not remove"),
   });
 
-  // The client's list: attributes it names that are missing here, or that
-  // are missing some of its examples.
+  // The client's list: variants it names that are missing here, or that are
+  // missing some of its attributes.
   const missingFromDoc = CLIENT_DOC_VARIANT_ATTRIBUTES.filter((entry) => {
     const found = attributes.find((attribute) =>
       sameName(attribute.name, entry.name),
@@ -109,10 +144,10 @@ export default function VariantAttributesPage() {
   });
 
   const nameTaken =
-    editing !== null &&
+    naming !== null &&
     attributes.some(
       (attribute) =>
-        attribute.id !== editing.id && sameName(attribute.name, editing.name),
+        attribute.id !== naming.id && sameName(attribute.name, naming.name),
     );
 
   return (
@@ -148,10 +183,7 @@ export default function VariantAttributesPage() {
               Add the client&apos;s list ({missingFromDoc.length})
             </Button>
           )}
-          <Button
-            size="sm"
-            onClick={() => setEditing({ id: null, name: "", options: "" })}
-          >
+          <Button size="sm" onClick={() => setNaming({ id: null, name: "" })}>
             <Plus className="size-4" />
             Add variant
           </Button>
@@ -173,13 +205,13 @@ export default function VariantAttributesPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-muted/50 text-left">
-                <th scope="col" className="w-40 px-3 py-2.5 font-medium">
+                <th scope="col" className="w-28 px-3 py-2.5 font-medium sm:w-40">
                   Name
                 </th>
                 <th scope="col" className="px-3 py-2.5 font-medium">
                   Attributes
                 </th>
-                <th scope="col" className="w-20 px-3 py-2.5">
+                <th scope="col" className="w-10 px-2 py-2.5 sm:w-20">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -187,31 +219,60 @@ export default function VariantAttributesPage() {
             <tbody>
               {attributes.map((attribute) => (
                 <tr key={attribute.id} className="border-t align-top">
-                  <td className="px-3 py-2.5 font-medium">{attribute.name}</td>
+                  <td className="px-3 py-3 font-medium">{attribute.name}</td>
                   <td className="px-3 py-2.5">
-                    {attribute.options.length > 0 ? (
-                      <span className="text-muted-foreground">
-                        {attribute.options.join(", ")}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        No attributes
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {attribute.options.map((option) => (
+                        <span
+                          key={option}
+                          className="inline-flex h-7 items-center gap-0.5 rounded-md border bg-muted/40 pl-2 pr-0.5 text-xs"
+                        >
+                          {option}
+                          <button
+                            type="button"
+                            aria-label={`Remove ${option} from ${attribute.name}`}
+                            onClick={() => removeOption(attribute, option)}
+                            className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </span>
+                      ))}
+                      {addingTo === attribute.id ? (
+                        <AddOption
+                          attribute={attribute}
+                          onAdd={(option) =>
+                            setOptions(attribute, [
+                              ...attribute.options,
+                              option,
+                            ])
+                          }
+                          onClose={() => setAddingTo(null)}
+                        />
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 gap-1 px-2 text-xs"
+                          aria-label={`Add an attribute to ${attribute.name}`}
+                          onClick={() => setAddingTo(attribute.id)}
+                        >
+                          <Plus className="size-3" />
+                          Add
+                        </Button>
+                      )}
+                    </div>
                   </td>
-                  <td className="px-2 py-1.5">
-                    <div className="flex justify-end">
+                  <td className="px-1 py-1.5 sm:px-2">
+                    <div className="flex flex-col items-end sm:flex-row sm:justify-end">
                       <Button
                         variant="ghost"
                         size="icon"
                         className="size-8"
-                        aria-label={`Edit ${attribute.name}`}
+                        aria-label={`Rename ${attribute.name}`}
                         onClick={() =>
-                          setEditing({
-                            id: attribute.id,
-                            name: attribute.name,
-                            options: attribute.options.join(", "),
-                          })
+                          setNaming({ id: attribute.id, name: attribute.name })
                         }
                       >
                         <Pencil className="size-3.5" />
@@ -235,38 +296,39 @@ export default function VariantAttributesPage() {
       )}
 
       <Dialog
-        open={editing !== null}
-        onOpenChange={(open) => !open && setEditing(null)}
+        open={naming !== null}
+        onOpenChange={(open) => !open && setNaming(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>
-              {editing?.id ? "Edit variant" : "Add variant"}
+              {naming?.id ? "Rename variant" : "Add variant"}
             </DialogTitle>
             <DialogDescription>
-              For example Type with New, Exchange, Refill.
+              {naming?.id
+                ? "Products already saved keep the old name."
+                : "Then add its attributes with + Add."}
             </DialogDescription>
           </DialogHeader>
-          {editing && (
+          {naming && (
             <form
-              id="variant-attribute-form"
-              className="space-y-4"
+              id="variant-name-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (!editing.name.trim() || nameTaken) return;
-                saveMutation.mutate(editing);
+                if (!naming.name.trim() || nameTaken) return;
+                nameMutation.mutate(naming);
               }}
             >
               <Field>
-                <FieldLabel htmlFor="attribute-name">Name</FieldLabel>
+                <FieldLabel htmlFor="variant-name">Name</FieldLabel>
                 <Input
-                  id="attribute-name"
-                  value={editing.name}
+                  id="variant-name"
+                  value={naming.name}
                   maxLength={50}
                   placeholder="Size (Fashion)"
                   aria-invalid={nameTaken || undefined}
                   onChange={(event) =>
-                    setEditing({ ...editing, name: event.target.value })
+                    setNaming({ ...naming, name: event.target.value })
                   }
                 />
                 {nameTaken && (
@@ -275,35 +337,23 @@ export default function VariantAttributesPage() {
                   </FieldDescription>
                 )}
               </Field>
-              <Field>
-                <FieldLabel htmlFor="attribute-options">Attributes</FieldLabel>
-                <Input
-                  id="attribute-options"
-                  value={editing.options}
-                  placeholder="S, M, L, XL"
-                  onChange={(event) =>
-                    setEditing({ ...editing, options: event.target.value })
-                  }
-                />
-                <FieldDescription>Separate them with commas.</FieldDescription>
-              </Field>
             </form>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setEditing(null)}>
+            <Button variant="ghost" onClick={() => setNaming(null)}>
               Cancel
             </Button>
             <Button
               type="submit"
-              form="variant-attribute-form"
+              form="variant-name-form"
               disabled={
-                !editing?.name.trim() || nameTaken || saveMutation.isPending
+                !naming?.name.trim() || nameTaken || nameMutation.isPending
               }
             >
-              {saveMutation.isPending && (
+              {nameMutation.isPending && (
                 <Loader2 className="size-4 animate-spin" />
               )}
-              Save
+              {naming?.id ? "Save" : "Add"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -339,5 +389,75 @@ export default function VariantAttributesPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/**
+ * "+ Add" opened: type one attribute and press Enter. The box stays open
+ * for the next one; Escape, or leaving it empty, closes it.
+ */
+function AddOption({
+  attribute,
+  onAdd,
+  onClose,
+}: {
+  attribute: Attribute;
+  onAdd: (option: string) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState("");
+  const option = value.trim();
+  const duplicate =
+    option !== "" && attribute.options.some((saved) => sameName(saved, option));
+
+  const add = () => {
+    if (!option || duplicate) return;
+    onAdd(option);
+    setValue("");
+  };
+
+  return (
+    <span className="inline-flex flex-col">
+      <span className="inline-flex items-center gap-1">
+        <Input
+          // biome-ignore lint/a11y/noAutofocus: opened by the user's click on + Add.
+          autoFocus
+          aria-label={`New attribute for ${attribute.name}`}
+          aria-invalid={duplicate || undefined}
+          value={value}
+          maxLength={OPTION_LIMIT}
+          placeholder="Type, press Enter"
+          className="h-7 w-36 px-2 text-xs"
+          onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add();
+            } else if (event.key === "Escape") {
+              onClose();
+            }
+          }}
+          onBlur={() => {
+            if (!option) onClose();
+          }}
+        />
+        <Button
+          type="button"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          disabled={!option || duplicate}
+          // Keeps focus in the box so a click adds instead of closing it.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={add}
+        >
+          Add
+        </Button>
+      </span>
+      {duplicate && (
+        <span className="mt-1 text-[11px] text-destructive">
+          Already added
+        </span>
+      )}
+    </span>
   );
 }
