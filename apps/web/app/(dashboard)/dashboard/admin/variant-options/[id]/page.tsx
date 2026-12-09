@@ -70,7 +70,7 @@ export default function VariantDetailPage() {
 
       <SetupMetricStrip
         metrics={[
-          { label: "Core Identities", value: option.coreIdentityUsageCount },
+          { label: "Product Names", value: option.coreIdentityUsageCount },
           { label: "Products", value: option.productUsageCount },
           {
             label: "Delivered orders",
@@ -138,7 +138,7 @@ export default function VariantDetailPage() {
       </div>
 
       <SetupSection
-        description="Core Identities and product records that currently use this option."
+        description="Product names and brand products that currently use this option."
         title="Usage"
       >
         {option.configuredProducts.length === 0 ? (
@@ -151,7 +151,7 @@ export default function VariantDetailPage() {
             <TableHeader className="bg-muted/40">
               <TableRow>
                 <TableHead>Product</TableHead>
-                <TableHead>Core Identity</TableHead>
+                <TableHead>Product Name</TableHead>
                 <TableHead>Category</TableHead>
                 <TableHead>Status</TableHead>
               </TableRow>

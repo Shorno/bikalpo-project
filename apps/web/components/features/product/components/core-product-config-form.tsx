@@ -809,7 +809,7 @@ export default function CoreProductConfigForm({
     if (adapter?.onCreateVariant) {
       created = await adapter.onCreateVariant(definition);
     } else {
-      if (!typeId) throw new Error("This core product has no Product Type");
+      if (!typeId) throw new Error("This product has no Product Type");
       created = (await orpc.adminVariantOption.create.call({
         definition,
         typeId,
@@ -1185,7 +1185,7 @@ export default function CoreProductConfigForm({
                       title="Product Information"
                       description={
                         adapter?.identityDescription ??
-                        "The core product this listing is based on."
+                        "Type, Category, Sub category and Product Name."
                       }
                     >
                       {/* Display name and slug are not shown: like admin
@@ -1789,7 +1789,7 @@ export default function CoreProductConfigForm({
               family={productFamily}
               scopeLabel={
                 adapter?.variantScopeLabel ??
-                "Adds a variant for this core product's category. It is selected for this brand."
+                "Adds a variant for this product's category. It is selected for this brand."
               }
               onCreate={createVariantForBrand}
             />
@@ -2053,7 +2053,7 @@ function EditorError() {
   return (
     <div className="flex min-h-[70vh] items-center justify-center bg-muted/30 p-4">
       <div className="w-full max-w-md rounded-xl border bg-card p-6 text-center">
-        <h1 className="text-base font-semibold">Core product unavailable</h1>
+        <h1 className="text-base font-semibold">Product unavailable</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           These brand products could not be loaded. They may have been removed.
         </p>

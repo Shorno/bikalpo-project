@@ -62,7 +62,7 @@ const coreIdentityColumns: ColumnDef<BrandCoreIdentityRow, unknown>[] = [
   },
   {
     accessorKey: "name",
-    header: "Core Product Name",
+    header: "Product Name",
     enableSorting: false,
     cell: ({ row }) => (
       <Link
@@ -191,8 +191,8 @@ export default function BrandDetailPage() {
         <SetupEntityTable
           columns={coreIdentityColumns}
           data={brand.coreIdentities}
-          emptyDescription="Core Products will appear here after this Brand is configured on a product."
-          emptyTitle="No Core Products found"
+          emptyDescription="Products will appear here after this brand is added to a product."
+          emptyTitle="No products found"
           getRowId={(row) => String(row.id)}
           mobile={{
             columns: [

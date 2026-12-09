@@ -120,7 +120,7 @@ export function CoreProductBrandManagement({
             <p className="text-sm text-muted-foreground">
               {[core.categoryName, core.subCategoryName]
                 .filter(Boolean)
-                .join(" · ") || "Core product"}
+                .join(" · ") || "Product"}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               {isSingleMode

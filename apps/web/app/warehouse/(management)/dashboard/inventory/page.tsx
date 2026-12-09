@@ -522,7 +522,7 @@ export default function WarehouseInventoryPage() {
             <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
               <div className="hidden grid-cols-[1.1fr_0.45fr_0.45fr_1.9fr_42px] gap-4 border-b border-zinc-200 bg-zinc-50 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-zinc-500 lg:grid">
                 <span>Category</span>
-                <span>Core</span>
+                <span>Products</span>
                 <span>Brands</span>
                 <span>Stock summary</span>
                 <span />
@@ -557,7 +557,7 @@ export default function WarehouseInventoryPage() {
                             )}
                           </span>
                           <DataField
-                            label="Core"
+                            label="Products"
                             value={numberFormatter.format(
                               category.productCount,
                             )}

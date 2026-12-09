@@ -28,12 +28,12 @@ export default function DeleteCoreProductDialog({
         queryClient.invalidateQueries({
           queryKey: orpc.adminCoreProduct.getAll.key(),
         });
-        toast.success(result.message || "Core product deleted successfully");
+        toast.success(result.message || "Product deleted successfully");
         onOpenChange(false);
         onDeleted?.();
       },
       onError: (error: any) => {
-        toast.error(error.message || "Failed to delete core product");
+        toast.error(error.message || "Failed to delete product");
       },
     }),
   );

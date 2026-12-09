@@ -1372,7 +1372,7 @@ export default function ProductForm({
   };
 
   const identityDescription = isEdit
-    ? "The core product this listing is based on."
+    ? "Type, Category, Sub category and Product Name."
     : isCoreIdentityLocked
       ? "This product is based on the selected product."
       : "Type, Category, Sub category and a new, unique Product Name.";

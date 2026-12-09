@@ -354,7 +354,7 @@ export function SalesmanEstimateForm({
     },
     catalogFilters.coreProductId && {
       key: "core",
-      group: "Core product",
+      group: "Product",
       label:
         filterOptions.coreProducts.find(
           (option) => option.id === catalogFilters.coreProductId,
@@ -552,10 +552,10 @@ export function SalesmanEstimateForm({
                   disabled={filterOptions.coreProducts.length === 0}
                 >
                   <SelectTrigger className="h-9 w-full">
-                    <SelectValue placeholder="All core products" />
+                    <SelectValue placeholder="All products" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All core products</SelectItem>
+                    <SelectItem value="all">All products</SelectItem>
                     {filterOptions.coreProducts.map((option) => (
                       <SelectItem key={option.id} value={String(option.id)}>
                         {option.name}

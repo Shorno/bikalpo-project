@@ -56,6 +56,23 @@ type OrderLineForCode = {
  * 2026-12). Null when the size has no size code.
  */
 export function orderLineProductCode(line: OrderLineForCode): string | null {
+  return orderLineCode(line)?.code ?? null;
+}
+
+/**
+ * The Type an order line was bought as ("New" or "Exchange"), or null when
+ * the product is sold without a Type. Shown as the second variant on the
+ * Purchase Order detail (client, 2026-12-09).
+ */
+export function orderLineSaleType(line: OrderLineForCode): string | null {
+  const code = orderLineCode(line);
+  if (code) return code.saleType;
+  // A size without a size code still shows New / Exchange for cylinders.
+  if (!line.variant?.exchangeEnabled) return null;
+  return line.cylinderSaleMode === "exchange" ? "Exchange" : "New";
+}
+
+function orderLineCode(line: OrderLineForCode) {
   const variant = line.variant;
   const optionId = variant?.sourceVariantOptionId;
   if (!variant || optionId == null) return null;
@@ -79,7 +96,7 @@ export function orderLineProductCode(line: OrderLineForCode): string | null {
     // Products sold without a Type have a single code.
     codes.find((code) => code.saleType === null) ??
     null
-  )?.code ?? null;
+  );
 }
 
 type OrderLineForLabel = {
@@ -96,6 +113,15 @@ type OrderLineForLabel = {
  * An order line's variant as "Brand + Variant", e.g. "ACI + 50KG" (client,
  * 2026-12). The size is the short one the Products list shows.
  */
+/** An order line's size alone, e.g. "12KG"; null when it has none. */
+export function orderLineSize(line: OrderLineForLabel): string | null {
+  const size = shortVariantLabel(
+    line.variant?.sourceVariantOption ?? null,
+    line.productSize || line.variant?.unitLabel,
+  );
+  return size === "—" ? null : size;
+}
+
 export function orderLineVariantLabel(line: OrderLineForLabel): string {
   const brand = line.variant?.brand?.name ?? line.product?.brand?.name;
   const size = shortVariantLabel(

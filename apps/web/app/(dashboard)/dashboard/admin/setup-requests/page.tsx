@@ -159,7 +159,7 @@ type RequestStats = {
 const requestTypeLabels: Record<RequestType, string> = {
   brand: "Brand",
   variant_option: "Variant",
-  core_product: "Core Product",
+  core_product: "Product Name",
 };
 
 const statusLabels: Record<RequestStatus, string> = {
@@ -279,7 +279,7 @@ function mappingRows(
           ? findSubCategory(options, payload.subCategoryId)?.name || "Not found"
           : "None",
       },
-      { label: "Core Identity", value: payload.name || "New core product" },
+      { label: "Product Name", value: payload.name || "New product name" },
     ];
   }
 
@@ -299,7 +299,7 @@ function mappingRows(
           : "All categories in type",
       },
       { label: "Sub Category", value: "All matching sub categories" },
-      { label: "Core Identity", value: "All matching core products" },
+      { label: "Product Name", value: "All matching products" },
     ];
   }
 
@@ -307,7 +307,7 @@ function mappingRows(
     { label: "Type", value: "Global catalog" },
     { label: "Category", value: "Not captured in current brand request" },
     { label: "Sub Category", value: "Not captured in current brand request" },
-    { label: "Core Identity", value: "Not captured in current brand request" },
+    { label: "Product Name", value: "Not captured in current brand request" },
   ];
 }
 
@@ -320,7 +320,7 @@ function parentMapping(
   return rows
     .filter(
       (row) =>
-        row.label !== "Core Identity" || request.requestType === "core_product",
+        row.label !== "Product Name" || request.requestType === "core_product",
     )
     .map((row) => row.value)
     .filter(Boolean)
@@ -382,7 +382,7 @@ function payloadSummary(
   }
 
   return [
-    { label: "Core Product Name", value: payload.name },
+    { label: "Product Name", value: payload.name },
     { label: "SKU", value: payload.sku || "Auto-generate" },
     { label: "Slug", value: payload.slug },
     { label: "Image", value: payload.image || null, fieldType: "image" },
@@ -608,7 +608,7 @@ export default function AdminSetupRequestsPage() {
               { value: "all", label: "All types" },
               { value: "brand", label: "Brand" },
               { value: "variant_option", label: "Variant" },
-              { value: "core_product", label: "Core Identity" },
+              { value: "core_product", label: "Product Name" },
             ],
           },
           {

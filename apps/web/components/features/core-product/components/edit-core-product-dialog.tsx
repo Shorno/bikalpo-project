@@ -74,11 +74,11 @@ export default function EditCoreProductDialog({
         queryClient.invalidateQueries({
           queryKey: orpc.adminCoreProduct.getById.key(),
         });
-        toast.success(result.message || "Core product updated successfully");
+        toast.success(result.message || "Product updated successfully");
         onOpenChange(false);
       },
       onError: (error: any) => {
-        toast.error(error.message || "Failed to update core product");
+        toast.error(error.message || "Failed to update product");
       },
     }),
   );
@@ -189,7 +189,7 @@ export default function EditCoreProductDialog({
           <form.Field name="sku">
             {(field) => (
               <Field>
-                <FieldLabel htmlFor={field.name}>Core code *</FieldLabel>
+                <FieldLabel htmlFor={field.name}>Code *</FieldLabel>
                 <Input
                   id={field.name}
                   value={field.state.value}

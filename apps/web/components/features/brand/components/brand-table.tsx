@@ -101,7 +101,7 @@ export default function BrandTable({ columns, data }: BrandTableProps) {
         columns={columns}
         data={filteredData}
         emptyAction={data.length === 0 ? <NewBrandDialog /> : undefined}
-        emptyDescription="Create a brand to associate it with configured Core Identities and products."
+        emptyDescription="Create a brand to associate it with products."
         emptyTitle="No brands found"
         getRowId={(row) => String(row.id)}
         mobile={{

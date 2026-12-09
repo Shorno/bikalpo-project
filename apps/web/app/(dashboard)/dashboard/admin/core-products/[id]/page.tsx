@@ -39,7 +39,7 @@ export default function CoreProductDetailPage() {
       void refetch();
     },
     onError: (error) =>
-      toast.error(error.message || "Failed to update Core Identity status."),
+      toast.error(error.message || "Failed to update product status."),
   });
 
   if (isLoading) {
@@ -66,7 +66,7 @@ export default function CoreProductDetailPage() {
         backHref={`${ADMIN_BASE}/core-products`}
         backLabel="Back to Products"
         code={`ID ${identity.id}`}
-        name="Core Product Details"
+        name="Product Details"
       />
       <EditCoreProductDialog
         coreProduct={identity}

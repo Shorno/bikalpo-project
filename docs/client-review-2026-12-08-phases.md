@@ -8,7 +8,7 @@ Source: the meeting transcript the user pasted on 2026-12-08 (Rony bhai is Speak
 |---|---|---|---|
 | 1 | Quick UI fixes: Product Catalog header, list default 30, product detail labels and rules grid | S | Built and checked in the browser at 375px, wholesaler and retailer, 2026-12-08. Committed 18daca26 |
 | 2 | Purchase Orders list and detail layout | S–M | Built and checked in the browser (retailer, 375px and 1280px), 2026-12-08. Committed 748d1b02. Open: "order placed", Rony's text list |
-| 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Built and checked in the browser (retailer, wholesaler, admin), 2026-12-08. Variant/attribute limit moves to Phase 6 |
+| 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Committed 44b78222; wording follow-up 2026-12-09. Variant/attribute limit moves to Phase 6 |
 | 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Not started |
 | 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Not started |
 | 6 | Variants and their attributes defined per type (Type → New/Exchange/Refill, Size → S/M/L/XL) | L | Needs the client's admin doc (Product tab) first |
@@ -56,7 +56,21 @@ Rony said he would send a text list of the remaining purchase issues. Fold it in
 - "Yearly" now means the 12 months up to and including this one, e.g. Jan '26–Dec '26 in December 2026, in `overviewPeriods` (`packages/api/src/routers/helpers/purchase-order-board.ts`). The chart labels carry the year. The Due % compares against the 12 months before.
 - Detail: the Note sits inside Product Details, left of Subtotal → Grand Total; on mobile it comes after the totals. Upload Proof is its own panel, level with Payment Summary. Payment Summary and the totals block share one 20rem right-hand column, so their edges line up. `PurchaseOrderNotes` takes `part="note" | "proofs"`.
 - The retailer and wholesaler share these components. Only the retailer pages were clicked through.
-- Not done: "remove order placed…" (unclear), and Rony's text list.
+- "Remove order placed…" turned out to be the description line, already gone.
+
+**Rony's text list (built 2026-12-09, not committed yet):**
+- List:
+  - Last Order Status removed.
+  - 30 rows a page.
+  - Figures use the app font, not monospace. Consolas drew the 0 slashed and the ৳ heavy, probably his "front (font) may be an error".
+  - Purchase opens the manual purchase (retailer *Manual Purchase / Add Stock*, wholesaler *Quick Purchase*). Pay stays on Payable (it has the Pay Supplier form). Supplier opens the retailer's *My Warehouses* (connected wholesalers); the wholesaler's stays on Suppliers.
+- Detail (phone):
+  - Product table: "Product Name - Size" with the Product Code under it, then the Type (New / Exchange, `orderLineSaleType`), then the rate with "× qty" under it. Desktop unchanged.
+  - Order Tracking: step on the left, date on the right (`OrderFlowStepper splitOnMobile`).
+  - Buttons: Invoice / Payment / Cancel / Receive / Call in one row. Invoice opens the invoice when there is one, otherwise scrolls to the list.
+  - Invoice list: a view icon before the status opens the invoice (lines, qty, rate, total). An undelivered invoice shows its OTP under the status; other OTPs stay under Order Tracking. The summary now returns each invoice's `lines` and `createdAt`.
+- Checked as retailer at 375px and 1440px. The wholesaler has no purchase orders to open. No order had an OTP, so the OTP cell is unseen.
+- Open: "writing address and list select" for the delivery location (unclear), and whether Qty belongs in the phone product table.
 
 ## Phase 3: Create Product, "Product Name"
 
@@ -82,7 +96,9 @@ Decision: the "code/core product" is no longer a separate concept for users. **E
 - A seller name that clashes with an admin product says to add it from the Product Catalog. If a save fails after the name was saved, the retry reuses that name.
 - Admin Products page: the Create button and `new-core-product-dialog.tsx` are gone. The admin dialogs for Type, Category, Sub category and Product cap their name inputs.
 - The retailer sidebar's Create Product now opens `/dashboard/product-catalog/add/new` (the wholesaler's already did), and the old `/dashboard/products/create` redirects there.
-- Checked in the browser as retailer, wholesaler and admin (1440px). Nothing was saved, since the DB is production, so a full save from the new seller page is not tested yet.
+- Checked in the browser as retailer, wholesaler and admin (1440px). A full save was tested once as retailer and once as wholesaler (2026-12-08/09); both saved the name, then the brand product as a draft, and opened its page. The test rows were then deleted.
+- Committed 44b78222.
+- Follow-up (2026-12-09): the remaining "Core Product" / "Core Identity" wording on retailer, wholesaler and admin pages, toasts and seller-facing API errors now says Product / Product Name. The unused legacy `components/products/step-*` and `request-setup-modal` were left as they are.
 
 ## Phase 4: Catalog Add locks, seller approval request
 

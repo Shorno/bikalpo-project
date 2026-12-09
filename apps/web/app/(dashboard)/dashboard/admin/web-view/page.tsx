@@ -405,7 +405,7 @@ export default function AdminWebViewPage() {
         </div>
         <div className="grid grid-cols-3 divide-x border-t bg-muted/30">
           <StatItem icon={Package} label="Product Cards" value={stats.cards} />
-          <StatItem icon={Layers3} label="Core Products" value={stats.products} />
+          <StatItem icon={Layers3} label="Products" value={stats.products} />
           <StatItem icon={Tags} label="Brands" value={stats.brands} />
         </div>
       </header>

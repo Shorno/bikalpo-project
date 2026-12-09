@@ -946,8 +946,8 @@ export default function WarehouseQuickPurchasePage() {
                     }}
                   >
                     <SelectField
-                      label="Core Identity"
-                      placeholder="Select identity"
+                      label="Product Name"
+                      placeholder="Select product"
                       options={options?.coreProducts ?? []}
                     />
                   </Select>

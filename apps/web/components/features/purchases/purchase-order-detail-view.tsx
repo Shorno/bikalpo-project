@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   Check,
   CreditCard,
+  Eye,
   FileText,
   KeyRound,
   Package,
@@ -15,7 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
 import {
   formatRetailerOrderItemQuantity,
@@ -23,6 +24,13 @@ import {
   getRetailerOrderItemOrderedQty,
 } from "@/components/features/orders/retailer-order-fulfillment";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -147,6 +155,22 @@ export function PurchaseOrderDetailView({
     grandTotal,
     percent,
   } = purchaseCharges(order);
+  const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null);
+  const viewInvoice =
+    purchase.invoices.find((invoice) => invoice.id === viewInvoiceId) ?? null;
+  // An undelivered invoice shows its OTP in the Status column (client
+  // 2026-12-09); any other OTP stays under Order Tracking.
+  const otpByInvoice = new Map(
+    handoffOtps.map((handoff) => [handoff.invoiceId, handoff]),
+  );
+  const listedInvoiceIds = new Set(
+    purchase.invoices
+      .filter((invoice) => invoice.stage !== "delivered")
+      .map((invoice) => invoice.id),
+  );
+  const trackingOtps = handoffOtps.filter(
+    (handoff) => !listedInvoiceIds.has(handoff.invoiceId),
+  );
   const showInvoiceActions =
     !!actions.onReceiveInvoice &&
     purchase.invoices.some((invoice) => invoice.canReceive || invoice.received);
@@ -161,7 +185,7 @@ export function PurchaseOrderDetailView({
           </Link>
         </Button>
         <h1 className="min-w-0 truncate text-base font-semibold sm:text-lg">
-          Order <span className="font-mono">#{order.orderNumber}</span>
+          Order #{order.orderNumber}
         </h1>
       </header>
 
@@ -210,7 +234,7 @@ export function PurchaseOrderDetailView({
           <Field label="Supplier">
             {order.supplierName}
             {order.supplierPhone ? (
-              <span className="font-mono text-muted-foreground">
+              <span className="text-muted-foreground">
                 {" "}
                 ({order.supplierPhone})
               </span>
@@ -243,13 +267,22 @@ export function PurchaseOrderDetailView({
       </Panel>
 
       <Panel title="Product Details" flush>
-        <Table className={isMobile ? "text-xs" : undefined}>
+        <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+          {isMobile ? (
+            <colgroup>
+              <col className="w-[52%]" />
+              <col className="w-[20%]" />
+              <col className="w-[28%]" />
+            </colgroup>
+          ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               {isMobile ? null : <TableHead>Product Code</TableHead>}
               <TableHead>Product</TableHead>
-              {isMobile ? null : <TableHead>Variant</TableHead>}
-              <TableHead className="text-right">Qty</TableHead>
+              <TableHead>{isMobile ? "Type" : "Variant"}</TableHead>
+              {isMobile ? null : (
+                <TableHead className="text-right">Qty</TableHead>
+              )}
               <TableHead className="text-right">Rate</TableHead>
               {isMobile ? null : (
                 <TableHead className="text-right">Value</TableHead>
@@ -270,54 +303,65 @@ export function PurchaseOrderDetailView({
                 item.productSize ||
                 item.variant?.unitLabel ||
                 "—";
+              const quantity = (
+                <>
+                  {formatRetailerOrderItemQuantity(qty, item)}
+                  {ordered !== qty ? (
+                    <span
+                      className="text-muted-foreground"
+                      title="Ordered quantity"
+                    >
+                      {" "}
+                      ({ordered})
+                    </span>
+                  ) : null}
+                </>
+              );
+              if (isMobile) {
+                // Phone (client 2026-12-09): "Product - variant 1" with the
+                // Product Code under it, then variant 2 (the Type), then the
+                // rate with the quantity under it.
+                return (
+                  <TableRow key={item.id}>
+                    <TableCell className="whitespace-normal align-top">
+                      <span className="block font-medium">
+                        {item.productName}
+                        {item.variantSize ? ` - ${item.variantSize}` : ""}
+                      </span>
+                      <span className="block tabular-nums text-muted-foreground">
+                        {productCode}
+                      </span>
+                    </TableCell>
+                    <TableCell className="whitespace-normal align-top">
+                      {item.saleType ?? "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-right align-top tabular-nums">
+                      <span className="block">{money(rate)}</span>
+                      <span className="block text-muted-foreground">
+                        × {quantity}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                );
+              }
               return (
                 <TableRow key={item.id}>
-                  {isMobile ? null : (
-                    <TableCell className="font-mono tabular-nums text-muted-foreground">
-                      {productCode}
-                    </TableCell>
-                  )}
-                  <TableCell
-                    className={isMobile ? "whitespace-normal" : "font-medium"}
-                  >
-                    {isMobile ? (
-                      <>
-                        <span className="block font-medium">
-                          {item.productName}
-                        </span>
-                        <span className="block text-muted-foreground">
-                          {variant} ·{" "}
-                          <span className="font-mono">{productCode}</span>
-                        </span>
-                      </>
-                    ) : (
-                      item.productName
-                    )}
+                  <TableCell className="tabular-nums text-muted-foreground">
+                    {productCode}
                   </TableCell>
-                  {isMobile ? null : <TableCell>{variant}</TableCell>}
-                  <TableCell className="whitespace-nowrap text-right font-mono tabular-nums">
-                    {formatRetailerOrderItemQuantity(qty, item)}
-                    {ordered !== qty ? (
-                      <span
-                        className={cn(
-                          "text-muted-foreground",
-                          isMobile && "block",
-                        )}
-                        title="Ordered quantity"
-                      >
-                        {" "}
-                        ({ordered})
-                      </span>
-                    ) : null}
+                  <TableCell className="font-medium">
+                    {item.productName}
                   </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">
+                  <TableCell>{variant}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right tabular-nums">
+                    {quantity}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
                     {money(rate)}
                   </TableCell>
-                  {isMobile ? null : (
-                    <TableCell className="text-right font-mono tabular-nums">
-                      {money(qty * rate)}
-                    </TableCell>
-                  )}
+                  <TableCell className="text-right tabular-nums">
+                    {money(qty * rate)}
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -382,10 +426,15 @@ export function PurchaseOrderDetailView({
       </div>
 
       <Panel title="Order Tracking">
-        <OrderFlowStepper variant="inline" steps={purchase.tracking} showTime />
-        {handoffOtps.length > 0 ? (
+        <OrderFlowStepper
+          variant="inline"
+          steps={purchase.tracking}
+          showTime
+          splitOnMobile
+        />
+        {trackingOtps.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
-            {handoffOtps.map((handoff) => (
+            {trackingOtps.map((handoff) => (
               <div
                 key={handoff.invoiceId}
                 className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
@@ -394,7 +443,7 @@ export function PurchaseOrderDetailView({
                 <span className="text-muted-foreground">
                   {handoff.label} · {handoff.invoiceNumber}
                 </span>
-                <output className="font-mono text-base font-bold tracking-[0.18em] tabular-nums">
+                <output className="text-base font-bold tracking-[0.18em] tabular-nums">
                   {handoff.otp}
                 </output>
               </div>
@@ -403,24 +452,28 @@ export function PurchaseOrderDetailView({
         ) : null}
       </Panel>
 
-      <section
-        aria-label="Actions"
-        className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
-      >
+      {/* One row, short labels (client 2026-12-09). */}
+      <section aria-label="Actions" className="flex gap-2 [&>*]:min-w-0">
         <Button
           variant="outline"
+          className={ACTION_BUTTON}
           disabled={purchase.invoices.length === 0}
-          onClick={() =>
+          onClick={() => {
+            // One invoice opens it; several scroll to the invoice list.
+            if (purchase.invoices.length === 1) {
+              setViewInvoiceId(purchase.invoices[0].id);
+              return;
+            }
             document
               .getElementById("order-invoices")
-              ?.scrollIntoView({ behavior: "smooth", block: "start" })
-          }
+              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
         >
           <FileText className="size-4" />
-          View Invoice
+          Invoice
         </Button>
         {payment.due > 0 && purchase.invoices.length > 0 ? (
-          <Button asChild>
+          <Button asChild className={ACTION_BUTTON}>
             <Link href={actions.paymentHref}>
               <CreditCard className="size-4" />
               Payment
@@ -430,7 +483,7 @@ export function PurchaseOrderDetailView({
         {actions.onCancel ? (
           <Button
             variant="outline"
-            className="text-red-700 hover:text-red-800"
+            className={cn(ACTION_BUTTON, "text-red-700 hover:text-red-800")}
             onClick={actions.onCancel}
           >
             <XCircle className="size-4" />
@@ -438,16 +491,20 @@ export function PurchaseOrderDetailView({
           </Button>
         ) : null}
         {actions.onReceive ? (
-          <Button variant="outline" onClick={actions.onReceive}>
+          <Button
+            variant="outline"
+            className={ACTION_BUTTON}
+            onClick={actions.onReceive}
+          >
             <PackageCheck className="size-4" />
             Receive
           </Button>
         ) : null}
         {order.supplierPhone ? (
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className={ACTION_BUTTON}>
             <a href={`tel:${order.supplierPhone}`}>
               <Phone className="size-4" />
-              Call Supplier
+              Call
             </a>
           </Button>
         ) : null}
@@ -477,26 +534,57 @@ export function PurchaseOrderDetailView({
             <TableBody>
               {purchase.invoices.map((invoice) => (
                 <TableRow key={invoice.id}>
-                  <TableCell className="font-mono font-medium tabular-nums">
+                  <TableCell className="font-medium tabular-nums">
                     {invoice.invoiceNumber}
                     {isMobile ? (
-                      <span className="block font-sans font-normal text-muted-foreground">
+                      <span className="block font-normal text-muted-foreground">
                         {invoice.location}
                       </span>
                     ) : null}
                   </TableCell>
                   {isMobile ? null : <TableCell>{invoice.location}</TableCell>}
-                  <TableCell className="text-right font-mono tabular-nums">
+                  <TableCell className="text-right tabular-nums">
                     {invoice.items}
                   </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">
+                  <TableCell className="text-right tabular-nums">
                     {money(invoice.amount)}
                   </TableCell>
                   <TableCell>
-                    <PurchaseOrderStatusBadge
-                      status={invoice.stage}
-                      iconOnly={isMobile}
-                    />
+                    {/* View icon in front of the status (client 2026-12-09). */}
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={`View invoice ${invoice.invoiceNumber}`}
+                        title="View invoice"
+                        onClick={() => setViewInvoiceId(invoice.id)}
+                      >
+                        <Eye className="size-4" />
+                      </Button>
+                      <PurchaseOrderStatusBadge
+                        status={invoice.stage}
+                        iconOnly={isMobile}
+                      />
+                    </div>
+                    {invoice.stage !== "delivered" &&
+                    otpByInvoice.has(invoice.id) ? (
+                      <div className="mt-1 flex items-center gap-1 whitespace-nowrap">
+                        <KeyRound
+                          className="size-3.5 shrink-0 text-blue-700"
+                          aria-hidden="true"
+                        />
+                        <span className="sr-only">
+                          {otpByInvoice.get(invoice.id)?.label}
+                        </span>
+                        <output
+                          className="text-sm font-bold tracking-[0.15em] tabular-nums"
+                          title={otpByInvoice.get(invoice.id)?.label}
+                        >
+                          {otpByInvoice.get(invoice.id)?.otp}
+                        </output>
+                      </div>
+                    ) : null}
                   </TableCell>
                   {showInvoiceActions ? (
                     <TableCell className="text-right">
@@ -524,8 +612,85 @@ export function PurchaseOrderDetailView({
         )}
       </Panel>
 
+      <InvoiceDialog
+        invoice={viewInvoice}
+        onClose={() => setViewInvoiceId(null)}
+      />
+
       {children}
     </div>
+  );
+}
+
+const ACTION_BUTTON =
+  "h-9 flex-1 px-2 text-xs sm:flex-none sm:px-3 sm:text-sm max-[380px]:[&_svg]:hidden";
+
+type PurchaseOrderInvoice = PurchaseOrderSummary["invoices"][number];
+
+/** One invoice's lines, opened from the invoice list's view icon. */
+function InvoiceDialog({
+  invoice,
+  onClose,
+}: {
+  invoice: PurchaseOrderInvoice | null;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={!!invoice} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        {invoice ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="tabular-nums">
+                Invoice {invoice.invoiceNumber}
+              </DialogTitle>
+              <DialogDescription>
+                {formatDateTime(invoice.createdAt)} · {invoice.location}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex items-center justify-between gap-2">
+              <PurchaseOrderStatusBadge status={invoice.stage} />
+              {invoice.received ? (
+                <span className="text-xs text-muted-foreground">Received</span>
+              ) : null}
+            </div>
+            <Table className="text-xs sm:text-sm">
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableHead>Product</TableHead>
+                  <TableHead className="text-right">Qty</TableHead>
+                  <TableHead className="text-right">Rate</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {invoice.lines.map((line) => (
+                  <TableRow key={line.id}>
+                    <TableCell className="whitespace-normal">
+                      {line.productName || "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">
+                      {line.quantity}
+                      {line.quantityUnit ? ` ${line.quantityUnit}` : ""}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {money(line.unitPrice)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {money(line.lineTotal)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <div className="flex items-center justify-between border-t pt-3 text-sm font-semibold">
+              <span>Invoice total</span>
+              <span className="tabular-nums">{money(invoice.amount)}</span>
+            </div>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -600,7 +765,7 @@ function Field({
     <div className="grid grid-cols-[9rem_1fr] gap-2">
       <dt className="text-muted-foreground">{label}</dt>
       <dd
-        className={cn("min-w-0 font-medium", mono && "font-mono tabular-nums")}
+        className={cn("min-w-0 font-medium", mono && "tabular-nums")}
       >
         {children}
       </dd>
@@ -629,7 +794,7 @@ function Amount({
       <dt className={total ? undefined : "text-muted-foreground"}>{label}</dt>
       <dd
         className={cn(
-          "font-mono tabular-nums",
+          "tabular-nums",
           emphasis && "font-semibold text-red-700",
         )}
       >

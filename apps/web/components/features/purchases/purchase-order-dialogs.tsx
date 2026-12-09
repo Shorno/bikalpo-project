@@ -96,7 +96,7 @@ export function ReceiveOrderDialog({
                   inputMode="numeric"
                   pattern="[0-9]*"
                   className={cn(
-                    "h-9 w-20 text-center font-mono text-sm tabular-nums",
+                    "h-9 w-20 text-center text-sm tabular-nums",
                     !matches && "border-amber-300 focus-visible:ring-amber-200",
                   )}
                   value={currentQuantity}
@@ -266,7 +266,7 @@ export function ReceiveShipmentDialog({
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     Shipped:{" "}
-                    <span className="font-mono tabular-nums">
+                    <span className="tabular-nums">
                       {item.quantity}
                     </span>
                   </p>
@@ -280,7 +280,7 @@ export function ReceiveShipmentDialog({
                   inputMode="numeric"
                   pattern="[0-9]*"
                   className={cn(
-                    "h-9 w-20 text-center font-mono text-sm tabular-nums",
+                    "h-9 w-20 text-center text-sm tabular-nums",
                     current !== item.quantity &&
                       "border-amber-300 focus-visible:ring-amber-200",
                   )}

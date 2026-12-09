@@ -167,13 +167,13 @@ export default function InventoryCategoryDetailPage() {
               {categoryName}
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Core products in this category, grouped at total stock level
+              Products in this category, grouped at total stock level
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:flex">
             <SummaryPill
               icon={Package}
-              label="Core Products"
+              label="Products"
               value={formatNumber(totalCount)}
             />
             <SummaryPill
@@ -194,7 +194,7 @@ export default function InventoryCategoryDetailPage() {
               setSearch(event.target.value);
               setPage(1);
             }}
-            placeholder="Search core product / SKU"
+            placeholder="Search product / SKU"
             className="h-10 pl-9"
           />
         </div>
@@ -206,13 +206,13 @@ export default function InventoryCategoryDetailPage() {
             <Package className="h-4 w-4" />
           </span>
           <h2 className="text-sm font-bold uppercase tracking-normal text-slate-900">
-            Core Product Total Stock
+            Product Total Stock
           </h2>
         </div>
 
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
           <div className="grid grid-cols-[1.5fr_0.8fr_1.2fr_0.6fr] border-b bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-normal text-slate-500">
-            <span>Core Product</span>
+            <span>Product</span>
             <span>Catalog ID</span>
             <span>Stock</span>
             <span>Status</span>
@@ -227,8 +227,8 @@ export default function InventoryCategoryDetailPage() {
           ) : items.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
               {search
-                ? "No core products match this search"
-                : "No core products found"}
+                ? "No products match this search"
+                : "No products found"}
             </div>
           ) : (
             <div className="divide-y divide-slate-100">

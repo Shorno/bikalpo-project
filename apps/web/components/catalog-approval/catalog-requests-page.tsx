@@ -30,7 +30,7 @@ type CatalogApprovalRequest = {
 const requestLabels: Record<RequestType, string> = {
   brand: "Brand",
   variant_option: "Variant",
-  core_product: "Core Product",
+  core_product: "Product Name",
 };
 
 function statusIcon(status: RequestStatus) {

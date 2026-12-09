@@ -16,6 +16,9 @@ type OrderFlowStepperProps = {
   variant?: "card" | "inline";
   /** Show the time beside the date (purchase order tracking). */
   showTime?: boolean;
+  /** Phone layout: the step on the left and its date on the right, on one
+   * line (purchase order tracking, client 2026-12-09). */
+  splitOnMobile?: boolean;
 };
 
 function formatShortDate(value?: string | Date | null) {
@@ -117,9 +120,11 @@ function StepNode({
 function InlineStepper({
   steps,
   showTime,
+  splitOnMobile,
 }: {
   steps: OrderFlowStep[];
   showTime?: boolean;
+  splitOnMobile?: boolean;
 }) {
   const currentIndex = getCurrentIndex(steps);
 
@@ -200,7 +205,13 @@ function InlineStepper({
                   />
                 )}
               </div>
-              <div className="pb-5 pt-1">
+              <div
+                className={cn(
+                  "pb-5 pt-1",
+                  splitOnMobile &&
+                    "flex min-w-0 flex-1 items-baseline justify-between gap-3",
+                )}
+              >
                 <p
                   className={cn(
                     "text-sm font-medium",
@@ -222,7 +233,12 @@ function InlineStepper({
                 >
                   {step.label}
                 </p>
-                <time className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
+                <time
+                  className={cn(
+                    "block text-xs tabular-nums text-muted-foreground",
+                    splitOnMobile ? "shrink-0 text-right" : "mt-0.5",
+                  )}
+                >
                   {step.date
                     ? formatStepDate(step.date, showTime)
                     : step.completed
@@ -244,11 +260,16 @@ export function OrderFlowStepper({
   steps,
   variant = "card",
   showTime,
+  splitOnMobile,
 }: OrderFlowStepperProps) {
   if (variant === "inline") {
     return (
       <div className="py-1">
-        <InlineStepper steps={steps} showTime={showTime} />
+        <InlineStepper
+          steps={steps}
+          showTime={showTime}
+          splitOnMobile={splitOnMobile}
+        />
       </div>
     );
   }
@@ -261,7 +282,11 @@ export function OrderFlowStepper({
         </h2>
       </header>
       <div className="p-5">
-        <InlineStepper steps={steps} showTime={showTime} />
+        <InlineStepper
+          steps={steps}
+          showTime={showTime}
+          splitOnMobile={splitOnMobile}
+        />
       </div>
     </section>
   );

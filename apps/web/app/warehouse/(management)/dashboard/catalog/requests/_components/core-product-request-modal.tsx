@@ -62,7 +62,7 @@ export default function CoreProductRequestModal() {
         payload,
       }),
     onSuccess: async (result) => {
-      toast.success(result.message || "Core product request submitted");
+      toast.success(result.message || "Product name request submitted");
       await queryClient.invalidateQueries({
         queryKey: orpc.catalogRequest.getMyRequests.key(),
       });
@@ -106,14 +106,14 @@ export default function CoreProductRequestModal() {
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="gap-1.5">
           <FileText className="h-4 w-4" />
-          New Core Product
+          New Product Name
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Request a Core Product</DialogTitle>
+          <DialogTitle>Request a Product Name</DialogTitle>
           <DialogDescription>
-            Submit a new core product identity for admin approval.
+            Submit a new product name for admin approval.
           </DialogDescription>
         </DialogHeader>
         <form

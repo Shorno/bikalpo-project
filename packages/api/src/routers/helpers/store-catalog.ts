@@ -97,7 +97,7 @@ export async function createStoreVariant(
   if (!core || !typeId) {
     throw new ORPCError("NOT_FOUND", {
       message: input.coreProductId
-        ? "Core product not found"
+        ? "Product not found"
         : "This category has no Product Type",
     });
   }
@@ -464,7 +464,7 @@ export async function createStoreCoreProduct(
       });
     if (!created) {
       throw new ORPCError("INTERNAL_SERVER_ERROR", {
-        message: "The core identity could not be added",
+        message: "The product name could not be added",
       });
     }
     await ensureCoreProductShortCode(database, created.id);

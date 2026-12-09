@@ -199,6 +199,8 @@ import {
 } from "./helpers/warehouse-cylinder-exchange";
 import {
   orderLineProductCode,
+  orderLineSaleType,
+  orderLineSize,
   orderLineVariantLabel,
 } from "./helpers/product-codes";
 
@@ -5791,6 +5793,8 @@ const orderQueries = {
           deliveredQty: item.deliveredQty ?? 0,
           productCode: orderLineProductCode(item),
           variantLabel: orderLineVariantLabel(item),
+          variantSize: orderLineSize(item),
+          saleType: orderLineSaleType(item),
         };
       });
 
@@ -8431,7 +8435,7 @@ const warehouseProductCreation = {
       });
       if (!core) {
         throw new ORPCError("NOT_FOUND", {
-          message: "Admin core product identity not found",
+          message: "Product not found",
         });
       }
 
@@ -8691,7 +8695,7 @@ const warehouseProductCreation = {
         });
         if (!core) {
           throw new ORPCError("NOT_FOUND", {
-            message: "Admin core product identity not found",
+            message: "Product not found",
           });
         }
         const submission = validateBrandCreationSubmission(
@@ -9297,7 +9301,7 @@ const warehouseProductCreation = {
 
       if (!cp) {
         throw new ORPCError("NOT_FOUND", {
-          message: "Core product identity not found",
+          message: "Product not found",
         });
       }
 

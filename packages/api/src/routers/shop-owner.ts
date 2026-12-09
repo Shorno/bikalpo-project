@@ -230,6 +230,8 @@ import { resolveWarehouseOrderMode } from "./helpers/warehouse-order-fulfillment
 import { shopProductConfigEndpoints } from "./shop-product-config";
 import {
   orderLineProductCode,
+  orderLineSaleType,
+  orderLineSize,
   orderLineVariantLabel,
 } from "./helpers/product-codes";
 
@@ -3783,7 +3785,18 @@ const orderQueries = {
           completionOtpVerifiedAt: true,
           deliverymanId: true,
         },
-        with: { items: { columns: { id: true } } },
+        with: {
+          items: {
+            columns: {
+              id: true,
+              productName: true,
+              quantity: true,
+              quantityUnit: true,
+              unitPrice: true,
+              lineTotal: true,
+            },
+          },
+        },
         orderBy: [asc(invoice.createdAt)],
       });
 
@@ -3903,6 +3916,8 @@ const orderQueries = {
               ...item,
               productCode: orderLineProductCode(item),
               variantLabel: orderLineVariantLabel(item),
+              variantSize: orderLineSize(item),
+              saleType: orderLineSaleType(item),
             }),
           ),
           warehouseName:
@@ -10683,7 +10698,7 @@ const publicCatalogEndpoints = {
 
       if (!coreProduct) {
         throw new ORPCError("NOT_FOUND", {
-          message: "Core product identity not found",
+          message: "Product not found",
         });
       }
 

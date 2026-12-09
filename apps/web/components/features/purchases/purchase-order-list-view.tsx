@@ -11,7 +11,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Button } from "@/components/ui/button";
@@ -40,7 +39,8 @@ import {
 } from "./purchase-order-types";
 
 const ALL = "all";
-const PAGE_SIZE = 20;
+// 30 rows a page (client 2026-12-09).
+const PAGE_SIZE = 30;
 
 const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
 
@@ -75,8 +75,8 @@ function shortPoId(poId: string) {
 
 /**
  * The retailer's Purchase Orders page, per the client's document (2026-12):
- * search and filters, Overview, Quick Actions, Last
- * Order Status, then the PO list (PO ID, Name, Item, Amount, Status).
+ * search and filters, Overview, Quick Actions, then
+ * the PO list (PO ID, Name, Item, Amount, Status).
  */
 export function PurchaseOrderListView({
   source,
@@ -178,8 +178,6 @@ export function PurchaseOrderListView({
         </QuickAction>
       </section>
 
-      <LastOrderStatus source={source} />
-
       <section
         aria-label="Purchase order list"
         className="overflow-hidden rounded-lg border bg-card"
@@ -248,7 +246,7 @@ export function PurchaseOrderListView({
                   className="cursor-pointer"
                   onClick={() => router.push(detailHref(order.id))}
                 >
-                  <TableCell className="font-mono tabular-nums">
+                  <TableCell className="tabular-nums">
                     <Link
                       href={detailHref(order.id)}
                       title={order.poId}
@@ -265,10 +263,10 @@ export function PurchaseOrderListView({
                   >
                     {order.supplier}
                   </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">
+                  <TableCell className="text-right tabular-nums">
                     {order.items}
                   </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">
+                  <TableCell className="text-right tabular-nums">
                     {isMobile
                       ? order.amount.toLocaleString("en-IN")
                       : money(order.amount)}
@@ -342,53 +340,6 @@ function QuickAction({
         {children}
       </Link>
     </Button>
-  );
-}
-
-function LastOrderStatus({ source }: { source: PurchaseOrderSource }) {
-  const { data, isLoading } = source.useOverview("month");
-  const last = data?.lastOrder;
-  const currentIndex = last
-    ? PURCHASE_ORDER_STATUSES.findIndex((step) => step.value === last.stage)
-    : -1;
-
-  return (
-    <section className="overflow-hidden rounded-lg border bg-card">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b bg-zinc-50/70 px-4 py-2.5">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Last Order Status
-        </h2>
-        {last ? (
-          <Link
-            href={`${source.detailBase}/${last.id}`}
-            className="font-mono text-xs tabular-nums hover:underline"
-          >
-            <span className="font-semibold">{money(last.amount)}</span>
-            <span className="text-muted-foreground"> · {last.poId}</span>
-          </Link>
-        ) : null}
-      </header>
-      <div className="px-4 py-3">
-        {isLoading ? (
-          <Skeleton className="h-12 w-full" />
-        ) : last ? (
-          <OrderFlowStepper
-            variant="inline"
-            steps={PURCHASE_ORDER_STATUSES.map((item, index) => ({
-              key: item.value,
-              label: item.label,
-              // Delivered is done; otherwise the current step is highlighted.
-              completed:
-                index < currentIndex ||
-                (last.stage === "delivered" && index === currentIndex),
-              date: null,
-            }))}
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">No orders yet.</p>
-        )}
-      </div>
-    </section>
   );
 }
 
@@ -523,8 +474,8 @@ function PerformanceOverview({ source }: { source: PurchaseOrderSource }) {
                     const point = active ? payload?.[0]?.payload : null;
                     if (!point) return null;
                     return (
-                      <div className="rounded-md border bg-background px-2.5 py-1.5 font-mono text-xs tabular-nums">
-                        <p className="font-sans font-medium">{point.date}</p>
+                      <div className="rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums">
+                        <p className="font-medium">{point.date}</p>
                         <p>Total {money(point.value)}</p>
                         <p className="text-amber-700">
                           Pending {money(point.pending)} · {point.pendingOrders}{" "}
@@ -568,7 +519,7 @@ function Metric({
       </dt>
       <dd
         className={cn(
-          "mt-0.5 font-mono tabular-nums",
+          "mt-0.5 tabular-nums",
           strong ? "text-lg font-semibold" : "text-sm font-medium",
         )}
       >

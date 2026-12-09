@@ -236,7 +236,7 @@ async function createCoreProductFromPayload(
   });
   if (duplicate) {
     throw new ORPCError("CONFLICT", {
-      message: "A core product with the same name or slug already exists",
+      message: "A product with the same name already exists",
     });
   }
 

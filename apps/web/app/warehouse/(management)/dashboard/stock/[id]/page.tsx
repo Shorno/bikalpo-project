@@ -1182,8 +1182,8 @@ export default function StockDetailPage() {
             )}
             <p className="text-xs text-gray-500 mt-0.5">
               {isFashion
-                ? "Fashion core stock view"
-                : "Core Identity Level Stock"}
+                ? "Fashion stock view"
+                : "Product Level Stock"}
             </p>
           </div>
         </div>

@@ -504,7 +504,17 @@ type SummaryInvoice = {
   deliveryStatus: string | null;
   deliveredAt?: Date | string | null;
   receivedAt?: Date | string | null;
-  items: unknown[];
+  items: SummaryInvoiceLine[];
+};
+
+/** Invoice lines; the retailer may load only ids, so the rest is optional. */
+type SummaryInvoiceLine = {
+  id: number;
+  productName?: string | null;
+  quantity?: number | null;
+  quantityUnit?: string | null;
+  unitPrice?: string | number | null;
+  lineTotal?: string | number | null;
 };
 
 /**
@@ -549,6 +559,16 @@ export async function purchaseOrderSummary(
       location,
       items: inv.items.length,
       amount: Number(inv.grandTotal) || 0,
+      createdAt: inv.createdAt,
+      // Opened from the invoice list's view icon (client 2026-12-09).
+      lines: inv.items.map((line) => ({
+        id: line.id,
+        productName: line.productName ?? "",
+        quantity: Number(line.quantity) || 0,
+        quantityUnit: line.quantityUnit ?? null,
+        unitPrice: Number(line.unitPrice) || 0,
+        lineTotal: Number(line.lineTotal) || 0,
+      })),
       stage:
         inv.deliveryStatus === "delivered"
           ? ("delivered" as const)

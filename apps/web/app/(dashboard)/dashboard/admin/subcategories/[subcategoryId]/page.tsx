@@ -111,17 +111,17 @@ export default function SubcategoryDetailPage() {
         subcategory={subcategory}
       />
 
-      <SetupSection title="Core Products structure">
+      <SetupSection title="Products">
         {data.coreProducts.length === 0 ? (
           <SetupEmptySection
-            description="Core Products will appear here when assigned to this Sub Category."
-            title="No Core Products"
+            description="Products will appear here when assigned to this Sub Category."
+            title="No products"
           />
         ) : (
           <SetupRelatedTable>
             <TableHeader className="bg-muted/40">
               <TableRow>
-                <TableHead>Core Product Name</TableHead>
+                <TableHead>Product Name</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

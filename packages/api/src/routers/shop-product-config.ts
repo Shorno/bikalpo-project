@@ -550,7 +550,7 @@ export const shopProductConfigEndpoints = {
       });
       if (!core) {
         throw new ORPCError("NOT_FOUND", {
-          message: "Admin core product identity not found",
+          message: "Product not found",
         });
       }
 
@@ -754,7 +754,7 @@ export const shopProductConfigEndpoints = {
         });
         if (!core) {
           throw new ORPCError("NOT_FOUND", {
-            message: "Admin core product identity not found",
+            message: "Product not found",
           });
         }
         const submission = validateBrandCreationSubmission(

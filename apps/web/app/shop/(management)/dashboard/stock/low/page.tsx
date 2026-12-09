@@ -185,7 +185,7 @@ export default function LowStockPage() {
               <TableRow className="text-xs bg-gradient-to-r from-amber-50/50 to-white">
                 <TableHead className="w-[40px] py-3" />
                 <TableHead className="w-[40px] py-3 font-bold text-gray-700">#</TableHead>
-                <TableHead className="py-3 font-bold text-gray-700">Product (Core)</TableHead>
+                <TableHead className="py-3 font-bold text-gray-700">Product</TableHead>
                 <TableHead className="py-3 font-bold text-gray-700">Variants</TableHead>
                 <TableHead className="py-3 font-bold text-gray-700">Issue</TableHead>
                 <TableHead className="text-center py-3 font-bold text-gray-700">Status</TableHead>
