@@ -7,9 +7,9 @@ Source: the meeting transcript the user pasted on 2026-12-08 (Rony bhai is Speak
 | Phase | What | Size | Status |
 |---|---|---|---|
 | 1 | Quick UI fixes: Product Catalog header, list default 30, product detail labels and rules grid | S | Built and checked in the browser at 375px, wholesaler and retailer, 2026-12-08. Committed 18daca26 |
-| 2 | Purchase Orders list and detail layout | S–M | Built and checked in the browser (retailer, 375px and 1280px), 2026-12-08. Committed 748d1b02. Open: "order placed", Rony's text list |
-| 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Committed 44b78222; wording follow-up 2026-12-09. Variant/attribute limit moves to Phase 6 |
-| 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Not started |
+| 2 | Purchase Orders list and detail layout | S–M | Built and checked in the browser (retailer, 375px and 1280px), 2026-12-08. Committed 748d1b02; Rony's text list committed 3553f457. Open: delivery location wording, Qty on phone |
+| 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Committed 44b78222; wording follow-up 3553f457. Variant/attribute limit moves to Phase 6 |
+| 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Built and tested end to end 2026-12-09 (retailer → admin approve) |
 | 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Not started |
 | 6 | Variants and their attributes defined per type (Type → New/Exchange/Refill, Size → S/M/L/XL) | L | Needs the client's admin doc (Product tab) first |
 
@@ -108,6 +108,21 @@ Decision: the "code/core product" is no longer a separate concept for users. **E
   - sends the **full product** (not just the sub category) to admin as an approval request,
   - after admin approves it, joins the platform catalog and becomes eligible for open orders.
 - Check what `catalog-approval-request.ts` and the store-only core identity already do before building.
+
+### Built (2026-12-09, not committed)
+
+- **Catalog Add is locked.** The retailer and wholesaler Add pages show Type, Category, Sub category and Product Name as locked fields ("Set by the Product Catalog. Add your brand, variants and prices."). The editable pickers there are gone; Create Product keeps them.
+- **Seller product → admin request.** The first save of a product the seller created (`creator_source` shop/warehouse, their own) adds one `core_product` request with `payload.coreProductId` (`requestStoreProductApproval` in `helpers/store-catalog.ts`). One request per product, whatever the answer. The seller sees a "Sent to admin for approval" notice. The product is in their store at once, as before.
+- **Admin review.** Setup Requests shows the seller's brand products live (name, brand, status, variants) and its Product ID. No Edit for these: approve as is, because a new name or category would change the Product Code.
+- **Approve** moves the product into the catalog (`creator_source` → admin, image from the seller's first brand product when it has none), so every seller can Add it. Open orders need catalog brand products, so admin sets those up from Products (the approved request links there), as for any catalog product. **Reject** leaves it in the seller's store only.
+- Products sellers created before this get their request on their next save.
+- Checked: Catalog Add is locked (retailer, Aygaz LPG Cylinder).
+- Tested end to end on 2026-12-09:
+  - The retailer created "Test Save Cylinder" (Bashundhara, New 12 KG) and saw "Sent to admin for approval". One pending request was created.
+  - Admin saw the brand product and Product ID 02020001, with no Edit, and approved it. The product moved to `creator_source` admin and took the seller's image.
+  - "Open in Products" opened its admin page, which had 0 catalog brands and "Add Brands".
+  - All 9 test rows were then deleted, and the row counts match.
+- Still there: the older "Request Product" button on the Product Catalog and the wholesaler's "New Product Name" request. They overlap with Create Product now.
 
 ## Phase 5: Admin Inventory Rules (one page, type-wise)
 

@@ -1,14 +1,14 @@
 "use client";
 
+import { toast } from "sonner";
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { orpc } from "@/utils/orpc";
 import {
   type StoreIdentityDraft,
   type StoreIdentityOptions,
   StoreIdentityPicker,
-  type StoreIdentitySelection,
 } from "./store-identity-picker";
 
 export type StoreKind = "shop" | "warehouse";
@@ -52,22 +52,17 @@ export function storeIdentityApi(kind: StoreKind) {
 }
 
 /**
- * Editable Type / Category / Sub category / Core identity for a seller's
- * catalog Add page. Choosing or adding a core identity opens its Add page.
+ * Type / Category / Sub category / Product Name pickers of seller Create
+ * Product. Catalog Add shows them locked instead (Phase 4).
  */
 export function StoreCatalogIdentity({
   kind,
-  addHref,
-  initial,
   onDraftChange,
 }: {
   kind: StoreKind;
-  addHref?: (coreProductId: number) => string;
-  initial?: StoreIdentitySelection;
   /** Create Product: keep a new name on the page until the product saves. */
   onDraftChange?: (draft: StoreIdentityDraft) => void;
 }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const api = storeIdentityApi(kind);
   const optionsQuery = useQuery({
@@ -86,15 +81,8 @@ export function StoreCatalogIdentity({
 
   return (
     <StoreIdentityPicker
-      key={initial?.coreProductId ?? "new"}
       options={optionsQuery.data}
-      initial={initial}
       onDraftChange={onDraftChange}
-      onCoreProductChosen={(coreProductId) => {
-        if (addHref && coreProductId !== initial?.coreProductId) {
-          router.push(addHref(coreProductId));
-        }
-      }}
       createSubCategory={async (input) => {
         const result = await api.createSubCategory(input);
         await queryClient.invalidateQueries({ queryKey: api.queryKey });
@@ -109,12 +97,16 @@ export function StoreCatalogIdentity({
   );
 }
 
-/** The picker as it starts from a core product's configuration. */
-export function storeIdentityFromCore(core: any): StoreIdentitySelection {
-  return {
-    typeId: core?.category?.typeId ?? core?.category?.type?.id ?? null,
-    categoryId: core?.categoryId ?? core?.category?.id ?? null,
-    subCategoryId: core?.subCategoryId ?? core?.subCategory?.id ?? null,
-    coreProductId: core?.id ?? null,
-  };
+/**
+ * A product the seller created goes to admin for approval on its first save
+ * (Phase 4). The save result says when a request was sent.
+ */
+export function notifyApprovalRequested(result: unknown) {
+  if ((result as { approvalRequested?: boolean } | null)?.approvalRequested) {
+    toast.info("Sent to admin for approval", {
+      description:
+        "It is in your store now. Once admin approves it, it joins the Product Catalog.",
+    });
+  }
+  return result;
 }

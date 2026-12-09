@@ -41,6 +41,7 @@ import {
   createStoreSubCategoryInput,
   createStoreVariant,
   createStoreVariantInput,
+  requestStoreProductApproval,
   storeDraftConfiguration,
   storeDraftConfigurationInput,
   storeIdentityOptions,
@@ -1013,9 +1014,16 @@ export const shopProductConfigEndpoints = {
           reason: "retailer_exchange_configuration_changed",
         });
       }
+      // A product this store created goes to admin for approval.
+      const approvalRequest = await requestStoreProductApproval(
+        shopOwner(shopId),
+        input.coreProductId,
+        context.session.user.id,
+      );
       return {
         ...result,
         recalculatedOpenOrders: recalculatedOrderIds.size,
+        approvalRequested: !!approvalRequest,
       };
     }),
 

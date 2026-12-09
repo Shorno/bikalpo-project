@@ -12,6 +12,7 @@ import {
   StoreCatalogIdentity,
   type StoreKind,
   storeIdentityApi,
+  notifyApprovalRequested,
 } from "./store-catalog-identity";
 import type { StoreIdentityDraft } from "./store-identity-picker";
 
@@ -176,7 +177,9 @@ export function StoreNewProductForm({
         onConfigure: async (values) => {
           const coreProductId = await saveProductName();
           createdCoreId.current = coreProductId;
-          return configureStoreProduct(kind, coreProductId, values);
+          return notifyApprovalRequested(
+            await configureStoreProduct(kind, coreProductId, values),
+          );
         },
         // Created directly for this store; no admin request.
         onCreateBrand: async (name) =>

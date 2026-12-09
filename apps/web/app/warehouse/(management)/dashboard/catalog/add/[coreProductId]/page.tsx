@@ -8,10 +8,7 @@ import {
   sellerPriceInputs,
   sellerVariantPayload,
 } from "@/components/features/product/components/product-delivery-pricing";
-import {
-  StoreCatalogIdentity,
-  storeIdentityFromCore,
-} from "@/components/features/product/components/store-catalog-identity";
+import { notifyApprovalRequested } from "@/components/features/product/components/store-catalog-identity";
 import { StoreNewProductForm } from "@/components/features/product/components/store-new-product-form";
 import { orpc } from "@/utils/orpc";
 
@@ -151,8 +148,6 @@ export default function WarehouseCoreProductConfigPage() {
         })),
     }));
 
-  const addHref = (id: number) => `${CATALOG_URL}/add/${id}`;
-
   // Create Product: one page like admin; the name saves with the product.
   if (coreProductParam === "new") {
     return (
@@ -185,16 +180,12 @@ export default function WarehouseCoreProductConfigPage() {
         reloadPresetLabel: "Reload Admin Preset",
         // LPG: the client's Type × Size Variant Table instead of chips.
         lpgVariantTable: true,
-        // Type, Category, Sub category and Core identity stay editable, as
-        // in admin Create Product; a new core identity is store-only.
-        renderIdentity: (core) => (
-          <StoreCatalogIdentity
-            kind="warehouse"
-            addHref={addHref}
-            initial={storeIdentityFromCore(core)}
-          />
-        ),
-        onConfigure: async (values) => configureMutation.mutateAsync(values),
+        // Added from the catalog: Type, Category, Sub category and Product
+        // Name are locked, so open orders can track the product (Phase 4).
+        identityDescription:
+          "Set by the Product Catalog. Add your brand, variants and prices.",
+        onConfigure: async (values) =>
+          notifyApprovalRequested(await configureMutation.mutateAsync(values)),
         // Created directly for this store; no admin request.
         onCreateBrand: async (name) =>
           (await orpc.warehouse.createWarehouseStoreBrand.call({ name })).brand,

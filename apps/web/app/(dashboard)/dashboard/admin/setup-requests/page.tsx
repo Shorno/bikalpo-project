@@ -21,6 +21,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { parseAsString, useQueryState } from "nuqs";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -60,6 +61,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { generateSlug } from "@/utils/generate-slug";
+import { ADMIN_BASE } from "@/lib/routes";
 import { orpc } from "@/utils/orpc";
 
 type RequestType = "brand" | "variant_option" | "core_product";
@@ -75,6 +77,19 @@ type DateRange =
 
 type RequestPayload = Record<string, any>;
 
+type StoreProductSummary = {
+  catalogCode: string;
+  inCatalog: boolean;
+  products: {
+    id: number;
+    name: string;
+    image: string;
+    status: string;
+    brandName: string | null;
+    variants: string[];
+  }[];
+};
+
 type CatalogApprovalRequest = {
   id: number;
   requestType: RequestType;
@@ -83,6 +98,8 @@ type CatalogApprovalRequest = {
   adminNote: string | null;
   createdEntityId: number | null;
   createdEntitySnapshot: Record<string, any> | null;
+  /** A product a seller created (Phase 4): its brand products, live. */
+  storeProduct?: StoreProductSummary | null;
   createdAt: string | Date;
   reviewedAt?: string | Date | null;
   requester?: {
@@ -764,6 +781,10 @@ function RequestDetailDialog({
   }, [request.payload]);
 
   const activePayload = editMode ? draftPayload : request.payload;
+  // A product the seller already created: approve it as it is (Phase 4).
+  const isStoreProduct =
+    request.requestType === "core_product" &&
+    request.payload?.coreProductId != null;
   const mapping = mappingRows(request, activePayload, options);
   const canReview = request.status === "pending";
   const variantDraft =
@@ -835,7 +856,7 @@ function RequestDetailDialog({
                 title="Request Data"
                 icon={FileText}
                 action={
-                  canReview ? (
+                  canReview && !isStoreProduct ? (
                     <Button
                       variant="outline"
                       size="sm"
@@ -853,7 +874,17 @@ function RequestDetailDialog({
                   ) : undefined
                 }
               >
-                {editMode ? (
+                {isStoreProduct ? (
+                  <StoreProductDisplay
+                    name={String(request.payload.name ?? "")}
+                    summary={request.storeProduct ?? null}
+                    approvedCoreId={
+                      request.status === "approved"
+                        ? (request.createdEntityId ?? null)
+                        : null
+                    }
+                  />
+                ) : editMode ? (
                   <PayloadEditor
                     requestType={request.requestType}
                     payload={draftPayload}
@@ -1015,6 +1046,95 @@ function RequestDetailDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * A seller's own product sent for approval (Phase 4): the brand products the
+ * seller saved. Approving adds it to the Product Catalog for every seller.
+ */
+function StoreProductDisplay({
+  name,
+  summary,
+  approvedCoreId,
+}: {
+  name: string;
+  summary: StoreProductSummary | null;
+  approvedCoreId: number | null;
+}) {
+  return (
+    <div className="space-y-3 text-xs">
+      <p className="rounded-md border border-sky-200 bg-sky-50 p-2.5 text-sky-900">
+        {approvedCoreId
+          ? "In the Product Catalog. Set up its catalog brands from Products to use it in open orders."
+          : "Created by the seller and already in their store. Approving adds it to the Product Catalog for every seller."}
+      </p>
+      <dl className="grid grid-cols-2 gap-2">
+        <div>
+          <dt className="text-[10px] uppercase text-muted-foreground">
+            Product Name
+          </dt>
+          <dd className="font-medium text-slate-800">{name || "--"}</dd>
+        </div>
+        <div>
+          <dt className="text-[10px] uppercase text-muted-foreground">
+            Product ID
+          </dt>
+          <dd className="font-medium tabular-nums text-slate-800">
+            {summary?.catalogCode || "--"}
+          </dd>
+        </div>
+      </dl>
+      {!summary ? (
+        <p className="text-muted-foreground">
+          The seller deleted this product.
+        </p>
+      ) : summary.products.length === 0 ? (
+        <p className="text-muted-foreground">No brand products saved yet.</p>
+      ) : (
+        <ul className="divide-y rounded-md border">
+          {summary.products.map((row) => (
+            <li key={row.id} className="flex items-start gap-2 p-2">
+              {row.image ? (
+                <Image
+                  src={row.image}
+                  alt=""
+                  width={36}
+                  height={36}
+                  className="size-9 shrink-0 rounded border object-cover"
+                />
+              ) : (
+                <div className="flex size-9 shrink-0 items-center justify-center rounded border bg-slate-50">
+                  <ImageIcon className="size-4 text-slate-300" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-1.5 font-medium text-slate-800">
+                  {row.name}
+                  <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                    {row.status}
+                  </Badge>
+                </p>
+                <p className="text-muted-foreground">
+                  {row.brandName ?? "No brand"} ·{" "}
+                  {row.variants.length > 0
+                    ? row.variants.join(", ")
+                    : "No variants"}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {approvedCoreId ? (
+        <Button asChild variant="outline" size="sm" className="h-7 text-xs">
+          <Link href={`${ADMIN_BASE}/products/core/${approvedCoreId}`}>
+            Open in Products
+            <ArrowRight className="ml-1 h-3 w-3" />
+          </Link>
+        </Button>
+      ) : null}
+    </div>
   );
 }
 

@@ -2,6 +2,7 @@ import { db } from "@bikalpo-project/db";
 import type { BrandCreationMode } from "@bikalpo-project/db/brand-creation";
 import {
   brand,
+  catalogApprovalRequest,
   category,
   coreProductIdentity,
   product,
@@ -470,4 +471,61 @@ export async function createStoreCoreProduct(
     await ensureCoreProductShortCode(database, created.id);
     return { coreProduct: created, created: true };
   });
+}
+
+/**
+ * A product a seller creates goes to admin for approval (client 2026-12-08,
+ * Phase 4). It shows in the seller's own store at once; the first save sends
+ * one request, and admin's approval moves it into the Product Catalog. A
+ * product already in the catalog, someone else's, or already requested
+ * (whatever the answer) sends nothing.
+ */
+export async function requestStoreProductApproval(
+  owner: CatalogOwner,
+  coreProductId: number,
+  requestedBy: string,
+) {
+  const core = await db.query.coreProductIdentity.findFirst({
+    where: eq(coreProductIdentity.id, coreProductId),
+    columns: {
+      id: true,
+      name: true,
+      categoryId: true,
+      subCategoryId: true,
+      creatorSource: true,
+      createdById: true,
+    },
+    with: { category: { columns: { typeId: true } } },
+  });
+  if (
+    !core ||
+    core.creatorSource !== owner.ownerType ||
+    core.createdById !== owner.ownerId
+  ) {
+    return null;
+  }
+  const existing = await db.query.catalogApprovalRequest.findFirst({
+    where: and(
+      eq(catalogApprovalRequest.requestType, "core_product"),
+      sql`(${catalogApprovalRequest.payload}->>'coreProductId')::int = ${core.id}`,
+    ),
+    columns: { id: true },
+  });
+  if (existing) return null;
+  const [created] = await db
+    .insert(catalogApprovalRequest)
+    .values({
+      requestType: "core_product",
+      status: "pending",
+      requestedBy,
+      payload: {
+        coreProductId: core.id,
+        name: core.name,
+        typeId: core.category?.typeId ?? null,
+        categoryId: core.categoryId,
+        subCategoryId: core.subCategoryId ?? null,
+      },
+    })
+    .returning({ id: catalogApprovalRequest.id });
+  return created ?? null;
 }

@@ -133,6 +133,7 @@ import {
   createStoreSubCategoryInput,
   createStoreVariant,
   createStoreVariantInput,
+  requestStoreProductApproval,
   storeDraftConfiguration,
   storeDraftConfigurationInput,
   storeIdentityOptions,
@@ -8685,7 +8686,7 @@ const warehouseProductCreation = {
         });
       }
 
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const core = await tx.query.coreProductIdentity.findFirst({
           where: and(
             eq(coreProductIdentity.id, input.coreProductId),
@@ -9177,6 +9178,13 @@ const warehouseProductCreation = {
 
         return { created, updated, deactivated };
       });
+      // A product this wholesaler created goes to admin for approval.
+      const approvalRequest = await requestStoreProductApproval(
+        warehouseOwner(warehouseId),
+        input.coreProductId,
+        warehouseId,
+      );
+      return { ...result, approvalRequested: !!approvalRequest };
     }),
   /**
    * List products created by this warehouse.

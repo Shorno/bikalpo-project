@@ -4,6 +4,7 @@ import {
   catalogApprovalRequest,
   category,
   coreProductIdentity,
+  product,
   productType,
   subCategory,
   user,
@@ -17,6 +18,7 @@ import {
   desc,
   eq,
   gte,
+  inArray,
   or,
   type SQL,
   sql,
@@ -26,6 +28,7 @@ import { adminProcedure, catalogRequesterProcedure } from "../index";
 import { assignCoreProductCode } from "./helpers/core-catalog-code";
 import { globalCatalogOnly } from "./helpers/catalog-owner";
 import { nextSkuCode } from "./helpers/generate-sku";
+import { shortVariantLabel } from "./helpers/owner-product-list";
 import {
   ensureBrandShortCode,
   ensureCoreProductShortCode,
@@ -77,6 +80,18 @@ const coreProductPayloadSchema = z.object({
   subCategoryId: z.number().int().optional().nullable(),
 });
 
+/**
+ * A product a seller created and saved (Phase 4): it already exists in the
+ * seller's store. Approving moves it into the Product Catalog as it is.
+ */
+const storeProductPayloadSchema = z.object({
+  coreProductId: z.number().int(),
+  name: z.string().min(1).max(150),
+  typeId: z.number().int().nullish(),
+  categoryId: z.number().int(),
+  subCategoryId: z.number().int().nullish(),
+});
+
 const createRequestInput = z.discriminatedUnion("requestType", [
   z.object({ requestType: z.literal("brand"), payload: brandPayloadSchema }),
   z.object({
@@ -105,7 +120,7 @@ const approveRequestInput = z.discriminatedUnion("requestType", [
   z.object({
     id: z.number().int(),
     requestType: z.literal("core_product"),
-    payload: coreProductPayloadSchema,
+    payload: z.union([storeProductPayloadSchema, coreProductPayloadSchema]),
     adminNote: z.string().optional(),
   }),
 ]);
@@ -264,6 +279,122 @@ async function createCoreProductFromPayload(
   return created!;
 }
 
+/**
+ * Approving a seller's product (Phase 4): the product joins the Product
+ * Catalog under its own name and code, so every seller can add it. Its
+ * catalog image is the seller's first brand product image when it has none.
+ */
+async function promoteStoreProduct(
+  input: z.infer<typeof storeProductPayloadSchema>,
+  database = db,
+) {
+  const core = await database.query.coreProductIdentity.findFirst({
+    where: eq(coreProductIdentity.id, input.coreProductId),
+    columns: { id: true, image: true },
+  });
+  if (!core) {
+    throw new ORPCError("NOT_FOUND", {
+      message: "This product was deleted by the seller",
+    });
+  }
+  let image = core.image;
+  if (!image) {
+    const first = await database.query.product.findFirst({
+      where: and(
+        eq(product.coreProductId, core.id),
+        sql`${product.image} <> ''`,
+      ),
+      columns: { image: true },
+      orderBy: [asc(product.id)],
+    });
+    image = first?.image ?? "";
+  }
+  const [updated] = await database
+    .update(coreProductIdentity)
+    .set({ creatorSource: "admin", image })
+    .where(eq(coreProductIdentity.id, core.id))
+    .returning();
+  return updated!;
+}
+
+type StoreProductSummary = {
+  catalogCode: string;
+  inCatalog: boolean;
+  products: {
+    id: number;
+    name: string;
+    image: string;
+    status: string;
+    brandName: string | null;
+    variants: string[];
+  }[];
+};
+
+/** The seller's brand products of each requested product, read live. */
+async function storeProductsFor(
+  coreProductIds: number[],
+): Promise<Map<number, StoreProductSummary>> {
+  const result = new Map<number, StoreProductSummary>();
+  if (coreProductIds.length === 0) return result;
+  const cores = await db.query.coreProductIdentity.findMany({
+    where: inArray(coreProductIdentity.id, coreProductIds),
+    columns: {
+      id: true,
+      catalogCode: true,
+      creatorSource: true,
+      createdById: true,
+    },
+  });
+  const rows = await db.query.product.findMany({
+    where: inArray(product.coreProductId, coreProductIds),
+    columns: {
+      id: true,
+      name: true,
+      image: true,
+      status: true,
+      coreProductId: true,
+      createdById: true,
+    },
+    with: {
+      brand: { columns: { name: true } },
+      variants: {
+        columns: { id: true, unitLabel: true, isActive: true },
+        with: { sourceVariantOption: true },
+      },
+    },
+    orderBy: [asc(product.id)],
+  });
+  for (const core of cores) {
+    result.set(core.id, {
+      catalogCode: core.catalogCode,
+      inCatalog: core.creatorSource === "admin",
+      // The requesting seller's own brand products only.
+      products: rows
+        .filter(
+          (row) =>
+            row.coreProductId === core.id &&
+            row.createdById === core.createdById,
+        )
+        .map((row) => ({
+          id: row.id,
+          name: row.name,
+          image: row.image,
+          status: row.status,
+          brandName: row.brand?.name ?? null,
+          variants: row.variants
+            .filter((variant) => variant.isActive)
+            .map((variant) =>
+              shortVariantLabel(
+                variant.sourceVariantOption ?? null,
+                variant.unitLabel,
+              ),
+            ),
+        })),
+    });
+  }
+  return result;
+}
+
 async function approveCatalogRequest(
   input: z.infer<typeof approveRequestInput>,
   reviewerId: string,
@@ -291,7 +422,9 @@ async function approveCatalogRequest(
         ? await createBrandFromPayload(input.payload, database)
         : input.requestType === "variant_option"
           ? await createStructuredVariantOption(input.payload, database)
-          : await createCoreProductFromPayload(input.payload, database);
+          : "coreProductId" in input.payload
+            ? await promoteStoreProduct(input.payload, database)
+            : await createCoreProductFromPayload(input.payload, database);
 
     const [updated] = await database
       .update(catalogApprovalRequest)
@@ -563,7 +696,18 @@ export const adminCatalogApprovalRouter = {
         limit: filters.limit ?? 50,
       });
 
-      return { requests };
+      const storeProducts = await storeProductsFor(
+        requests
+          .map((request) => Number(request.payload?.coreProductId))
+          .filter((id) => Number.isInteger(id) && id > 0),
+      );
+      return {
+        requests: requests.map((request) => ({
+          ...request,
+          storeProduct:
+            storeProducts.get(Number(request.payload?.coreProductId)) ?? null,
+        })),
+      };
     }),
 
   approveRequest: adminProcedure
