@@ -279,7 +279,7 @@ export function PurchaseOrderDetailView({
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               {isMobile ? null : <TableHead>Product Code</TableHead>}
               <TableHead>Product</TableHead>
-              <TableHead>{isMobile ? "Type" : "Variant"}</TableHead>
+              <TableHead>Variant</TableHead>
               {isMobile ? null : (
                 <TableHead className="text-right">Qty</TableHead>
               )}
@@ -318,22 +318,22 @@ export function PurchaseOrderDetailView({
                 </>
               );
               if (isMobile) {
-                // Phone (client 2026-12-09): "Product - variant 1" with the
-                // Product Code under it, then variant 2 (the Type), then the
-                // rate with the quantity under it.
+                // Phone (client layout): "Product - Type" with the Product
+                // Code under it, then the size as Variant, then the rate with
+                // the quantity under it.
                 return (
                   <TableRow key={item.id}>
                     <TableCell className="whitespace-normal align-top">
                       <span className="block font-medium">
                         {item.productName}
-                        {item.variantSize ? ` - ${item.variantSize}` : ""}
+                        {item.saleType ? ` - ${item.saleType}` : ""}
                       </span>
                       <span className="block tabular-nums text-muted-foreground">
                         {productCode}
                       </span>
                     </TableCell>
                     <TableCell className="whitespace-normal align-top">
-                      {item.saleType ?? "—"}
+                      {item.variantSize ?? "—"}
                     </TableCell>
                     <TableCell className="whitespace-normal text-right align-top tabular-nums">
                       <span className="block">{money(rate)}</span>

@@ -10,7 +10,7 @@ Source: the meeting transcript the user pasted on 2026-12-08 (Rony bhai is Speak
 | 2 | Purchase Orders list and detail layout | S–M | Built and checked in the browser (retailer, 375px and 1280px), 2026-12-08. Committed 748d1b02; Rony's text list committed 3553f457. Open: delivery location wording, Qty on phone |
 | 3 | Create Product: "Product Name" in place of Core identity, character limits, seller permissions | M–L | Committed 44b78222; wording follow-up 3553f457. Variant/attribute limit moves to Phase 6 |
 | 4 | Catalog Add locks the identity fields; seller-created product goes to admin as an approval request | M | Built and tested end to end 2026-12-09 (retailer → admin approve). Committed e84ff355 |
-| 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Built 2026-12-09 from the client's rules doc. Migration 0107 applied; checked in the browser (rules page desktop + 375px, Gas product form, Variant Attributes). Not committed |
+| 5 | Admin Inventory Rules: one page, types as columns, admin ON/OFF governs the seller | M–L | Built 2026-12-09 from the client's rules doc. Migration 0107 applied; checked in the browser (rules page desktop + 375px, Gas product form, Variant Attributes). Committed d3aba938; chip editor for attributes e5ad5a01 |
 | 6 | Variants and their attributes defined per type (Type → New/Exchange/Refill, Size → S/M/L/XL) | L | Admin side built with Phase 5 (Variant Attributes page, type's Variant List). Open: attribute options at add-to-cart |
 
 ---
