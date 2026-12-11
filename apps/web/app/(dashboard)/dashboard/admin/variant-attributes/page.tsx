@@ -6,6 +6,7 @@ import { ArrowLeft, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { CatalogPageHeader } from "@/components/features/product/components/catalog-layout";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -151,43 +152,38 @@ export default function VariantAttributesPage() {
     );
 
   return (
-    <div className="space-y-5 p-4 sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <Link
-            href={`${ADMIN_BASE}/product-rule-settings`}
-            className="mb-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+    <div className="space-y-5 max-md:min-w-0 max-md:space-y-4">
+      <div className="space-y-2">
+        <Link
+          href={`${ADMIN_BASE}/product-rule-settings`}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" />
+          Inventory Rules
+        </Link>
+        <CatalogPageHeader
+          title="Variant Attributes"
+          description="Each variant and its attributes. Inventory Rules picks the variants a product type uses."
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {!listQuery.isLoading && missingFromDoc.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={docMutation.isPending}
+            onClick={() => docMutation.mutate()}
           >
-            <ArrowLeft className="size-3" />
-            Inventory Rules
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Variant Attributes
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Each variant and its attributes. Inventory Rules picks the variants
-            a product type uses.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {!listQuery.isLoading && missingFromDoc.length > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={docMutation.isPending}
-              onClick={() => docMutation.mutate()}
-            >
-              {docMutation.isPending && (
-                <Loader2 className="size-4 animate-spin" />
-              )}
-              Add the client&apos;s list ({missingFromDoc.length})
-            </Button>
-          )}
-          <Button size="sm" onClick={() => setNaming({ id: null, name: "" })}>
-            <Plus className="size-4" />
-            Add variant
+            {docMutation.isPending && (
+              <Loader2 className="size-4 animate-spin" />
+            )}
+            Add the client&apos;s list ({missingFromDoc.length})
           </Button>
-        </div>
+        )}
+        <Button size="sm" onClick={() => setNaming({ id: null, name: "" })}>
+          <Plus className="size-4" />
+          Add variant
+        </Button>
       </div>
 
       {listQuery.isLoading ? (
@@ -205,7 +201,10 @@ export default function VariantAttributesPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-muted/50 text-left">
-                <th scope="col" className="w-28 px-3 py-2.5 font-medium sm:w-40">
+                <th
+                  scope="col"
+                  className="w-28 px-3 py-2.5 font-medium sm:w-40"
+                >
                   Name
                 </th>
                 <th scope="col" className="px-3 py-2.5 font-medium">
@@ -225,7 +224,7 @@ export default function VariantAttributesPage() {
                       {attribute.options.map((option) => (
                         <span
                           key={option}
-                          className="inline-flex h-7 items-center gap-0.5 rounded-md border bg-muted/40 pl-2 pr-0.5 text-xs"
+                          className="inline-flex h-8 items-center gap-0.5 rounded-md border bg-muted/40 pl-2.5 pr-0.5 text-sm"
                         >
                           {option}
                           <button
@@ -254,7 +253,7 @@ export default function VariantAttributesPage() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="h-7 gap-1 px-2 text-xs"
+                          className="h-8 gap-1 px-2.5 text-sm"
                           aria-label={`Add an attribute to ${attribute.name}`}
                           onClick={() => setAddingTo(attribute.id)}
                         >
@@ -367,8 +366,8 @@ export default function VariantAttributesPage() {
           <DialogHeader>
             <DialogTitle>Remove {removing?.name}?</DialogTitle>
             <DialogDescription>
-              New products can&apos;t pick it. Products that already use it
-              keep it.
+              New products can&apos;t pick it. Products that already use it keep
+              it.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -427,7 +426,7 @@ function AddOption({
           value={value}
           maxLength={OPTION_LIMIT}
           placeholder="Type, press Enter"
-          className="h-7 w-36 px-2 text-xs"
+          className="h-8 w-40 px-2.5 text-sm"
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -444,7 +443,7 @@ function AddOption({
         <Button
           type="button"
           size="sm"
-          className="h-7 px-2 text-xs"
+          className="h-8 px-2.5 text-sm"
           disabled={!option || duplicate}
           // Keeps focus in the box so a click adds instead of closing it.
           onMouseDown={(event) => event.preventDefault()}
@@ -454,9 +453,7 @@ function AddOption({
         </Button>
       </span>
       {duplicate && (
-        <span className="mt-1 text-[11px] text-destructive">
-          Already added
-        </span>
+        <span className="mt-1 text-xs text-destructive">Already added</span>
       )}
     </span>
   );

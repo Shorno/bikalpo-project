@@ -17,6 +17,7 @@ import { Loader2, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { CatalogPageHeader } from "@/components/features/product/components/catalog-layout";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -312,7 +313,7 @@ export default function InventoryRulesPage() {
                   patch(rules.productTypeId, { deliveryChargeBasis: basis })
                 }
                 className={cn(
-                  "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                  "rounded px-2.5 py-1 text-sm font-medium transition-colors",
                   rules.deliveryChargeBasis === basis
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -328,47 +329,37 @@ export default function InventoryRulesPage() {
   ];
 
   return (
-    <div className="space-y-5 p-4 sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Inventory Rules
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Rules for each product type. A rule that is OFF here stays off in
-            that type&apos;s products. When it is ON, the seller turns it on or
-            off for each product.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" asChild>
-            <Link href={`${ADMIN_BASE}/variant-attributes`}>
-              Variant Attributes
-            </Link>
-          </Button>
-          {changedIds.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={saveMutation.isPending}
-              onClick={() => setDrafts(Object.fromEntries(saved))}
-            >
-              Discard
-            </Button>
-          )}
+    <div className="space-y-5 max-md:min-w-0 max-md:space-y-4">
+      <CatalogPageHeader
+        title="Inventory Rules"
+        description="Rules for each product type. A rule that is OFF here stays off in that type's products. When it is ON, the seller turns it on or off for each product."
+      />
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <Link href={`${ADMIN_BASE}/variant-attributes`}>
+            Variant Attributes
+          </Link>
+        </Button>
+        {changedIds.length > 0 && (
           <Button
+            variant="ghost"
             size="sm"
-            disabled={changedIds.length === 0 || saveMutation.isPending}
-            onClick={() => saveMutation.mutate(changedIds)}
+            disabled={saveMutation.isPending}
+            onClick={() => setDrafts(Object.fromEntries(saved))}
           >
-            {saveMutation.isPending && (
-              <Loader2 className="size-4 animate-spin" />
-            )}
-            {changedIds.length > 1
-              ? `Save ${changedIds.length} types`
-              : "Save"}
+            Discard
           </Button>
-        </div>
+        )}
+        <Button
+          size="sm"
+          disabled={changedIds.length === 0 || saveMutation.isPending}
+          onClick={() => saveMutation.mutate(changedIds)}
+        >
+          {saveMutation.isPending && (
+            <Loader2 className="size-4 animate-spin" />
+          )}
+          {changedIds.length > 1 ? `Save ${changedIds.length} types` : "Save"}
+        </Button>
       </div>
 
       {typesQuery.isLoading ? (
@@ -456,7 +447,7 @@ function OnOff({
       <Switch checked={checked} onCheckedChange={onChange} />
       <span
         className={cn(
-          "w-7 text-xs font-medium",
+          "w-8 text-sm font-medium",
           checked ? "text-foreground" : "text-muted-foreground",
         )}
       >
@@ -490,12 +481,12 @@ function ChipList({
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {values.length === 0 && (
-        <span className="text-xs text-muted-foreground">{emptyText}</span>
+        <span className="text-sm text-muted-foreground">{emptyText}</span>
       )}
       {values.map((value, index) => (
         <span
           key={value}
-          className="inline-flex h-7 items-center gap-1 rounded-md border bg-muted/40 pl-2 pr-1 text-xs"
+          className="inline-flex h-8 items-center gap-1 rounded-md border bg-muted/40 pl-2.5 pr-1 text-sm"
         >
           {ordered && (
             <span className="tabular-nums text-muted-foreground">
@@ -520,13 +511,16 @@ function ChipList({
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 gap-1 px-2 text-xs"
+              className="h-8 gap-1 px-2.5 text-sm"
             >
               <Plus className="size-3" />
               Add
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-72 w-56 overflow-y-auto">
+          <DropdownMenuContent
+            align="start"
+            className="max-h-72 w-56 overflow-y-auto"
+          >
             {options.map((option) => (
               <DropdownMenuItem
                 key={option}
@@ -535,7 +529,7 @@ function ChipList({
               >
                 <span>{optionLabel(option)}</span>
                 {optionHint?.(option) && (
-                  <span className="text-[11px] opacity-70">
+                  <span className="text-xs opacity-70">
                     {optionHint(option)}
                   </span>
                 )}

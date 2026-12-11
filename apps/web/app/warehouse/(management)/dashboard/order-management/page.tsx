@@ -16,30 +16,12 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Clock3,
-  FileText,
   Inbox,
-  Package,
   Search,
-  ShoppingCart,
   Truck,
-  UserRound,
 } from "lucide-react";
 import Link from "next/link";
-import {
-  type ElementType,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  DashboardKpiCard,
-  type DashboardKpiChartPoint,
-  DashboardKpiGrid,
-  type DashboardKpiTone,
-  type DashboardKpiTrend,
-} from "@/components/dashboard/dashboard-kpi-card";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,94 +60,20 @@ type StatusFilter =
   | "rejected";
 type PaymentFilter = "all" | "paid" | "due" | "partial";
 type DateFilter = "today" | "this_month" | "custom" | "all";
-type OrderTrendKey = "all" | "direct" | "salesman" | "estimate" | "preOrder";
-type OrderTrendPoint = Record<OrderTrendKey, number> & {
-  date: string;
-  label: string;
-};
-type OrderTrendSummary = {
-  current: Record<OrderTrendKey, number>;
-  previous: Record<OrderTrendKey, number>;
-};
 
+/** Order-type tabs. Salesman, Estimate and Pre-Order stay visible but off until those flows exist. */
 const sourceConfig: {
   key: Source;
   label: string;
   emoji: string;
-  icon: ElementType;
-  tone: DashboardKpiTone;
   enabled: boolean;
-  description: string;
 }[] = [
-  {
-    key: "all",
-    label: "All",
-    emoji: "📦",
-    icon: Package,
-    tone: "slate",
-    enabled: true,
-    description: "All order types",
-  },
-  {
-    key: "direct",
-    label: "Direct",
-    emoji: "🔴",
-    icon: ShoppingCart,
-    tone: "red",
-    enabled: true,
-    description: "Retailer checkout",
-  },
-  {
-    key: "salesman",
-    label: "Salesman",
-    emoji: "🔵",
-    icon: UserRound,
-    tone: "blue",
-    enabled: false,
-    description: "Field sales flow",
-  },
-  {
-    key: "estimate",
-    label: "Estimate",
-    emoji: "🟣",
-    icon: FileText,
-    tone: "violet",
-    enabled: false,
-    description: "Quote conversions",
-  },
-  {
-    key: "pre_order",
-    label: "Pre-Order",
-    emoji: "🟡",
-    icon: Clock3,
-    tone: "amber",
-    enabled: false,
-    description: "Advance payment",
-  },
+  { key: "all", label: "All", emoji: "📦", enabled: true },
+  { key: "direct", label: "Direct", emoji: "🔴", enabled: true },
+  { key: "salesman", label: "Salesman", emoji: "🔵", enabled: false },
+  { key: "estimate", label: "Estimate", emoji: "🟣", enabled: false },
+  { key: "pre_order", label: "Pre-Order", emoji: "🟡", enabled: false },
 ];
-
-const sourceDescriptions: Record<Source, { title: string; subtitle: string }> = {
-  all: {
-    title: "All Orders",
-    subtitle: "Showing all order types · Direct, Salesman, Estimate, Pre-Order",
-  },
-  direct: {
-    title: "Direct Orders",
-    subtitle: "Customer directly placed order · No salesman assigned",
-  },
-  salesman: {
-    title: "Salesman Orders",
-    subtitle: "Customer assigned under salesman · Order created manually by salesman",
-  },
-  estimate: {
-    title: "Estimate Converted Orders",
-    subtitle: "Estimate approved by customer · Auto converted into order",
-  },
-  pre_order: {
-    title: "Pre-Orders",
-    subtitle: "Customer paid advance/full payment before processing",
-  },
-};
 
 const statusOptions = [
   { value: "all", label: "All Status" },
@@ -189,50 +97,6 @@ const dateOptions = [
   { value: "today", label: "Today" },
   { value: "this_month", label: "This Month" },
 ];
-
-const sourceTrendKey: Record<Source, OrderTrendKey> = {
-  all: "all",
-  direct: "direct",
-  salesman: "salesman",
-  estimate: "estimate",
-  pre_order: "preOrder",
-};
-
-function buildTrendCopy(current: number, previous: number): DashboardKpiTrend {
-  if (current === 0 && previous === 0) {
-    return {
-      value: "0%",
-      label: "vs Previous 7 Days",
-      direction: "neutral",
-    };
-  }
-
-  if (previous === 0) {
-    return {
-      value: `+${current.toLocaleString()}`,
-      label: "new vs Previous 7 Days",
-      direction: "up",
-    };
-  }
-
-  const change = Math.round(((current - previous) / previous) * 100);
-
-  return {
-    value: `${change > 0 ? "+" : ""}${change}%`,
-    label: "vs Previous 7 Days",
-    direction: change > 0 ? "up" : change < 0 ? "down" : "neutral",
-  };
-}
-
-function buildChartData(
-  trend: OrderTrendPoint[],
-  key: OrderTrendKey,
-): DashboardKpiChartPoint[] {
-  return trend.map((point) => ({
-    label: point.label,
-    value: point[key],
-  }));
-}
 
 /* ── Page ────────────────────────────────────────────────── */
 
@@ -285,11 +149,15 @@ export default function WarehouseOrderManagementPage() {
 
   const orders = (data?.orders ?? []) as OrderRow[];
   const pagination = data?.pagination;
-  const summary = data?.summary ?? { direct: 0, salesman: 0, estimate: 0, preOrder: 0 };
-  const trend = (data?.trend ?? []) as OrderTrendPoint[];
-  const trendSummary = data?.trendSummary as OrderTrendSummary | undefined;
+  const summary = data?.summary ?? {
+    direct: 0,
+    salesman: 0,
+    estimate: 0,
+    preOrder: 0,
+  };
   const counts: Record<Source, number> = {
-    all: summary.direct + summary.salesman + summary.estimate + summary.preOrder,
+    all:
+      summary.direct + summary.salesman + summary.estimate + summary.preOrder,
     direct: summary.direct,
     salesman: summary.salesman,
     estimate: summary.estimate,
@@ -315,62 +183,20 @@ export default function WarehouseOrderManagementPage() {
   const totalCount = pagination?.totalCount ?? 0;
   const showFrom = totalCount > 0 ? (page - 1) * 20 + 1 : 0;
   const showTo = Math.min(page * 20, totalCount);
-  const desc = sourceDescriptions[source];
 
   return (
     <div className="space-y-5">
-      {/* ─── Header ─── */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Order Management
-          </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            {data?.warehouse?.label ?? "Warehouse"} · Review and manage retailer orders
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/warehouse/dashboard/dispatch-orders"
-            className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted"
-          >
-            <Truck className="h-4 w-4" />
-            Dispatch Board
-          </Link>
-        </div>
+      {/* ─── Header (client 2026-12-12: "Orders", no subtitle, no KPI cards) ─── */}
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Orders</h1>
+        <Link
+          href="/warehouse/dashboard/dispatch-orders"
+          className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted"
+        >
+          <Truck className="h-4 w-4" />
+          Dispatch Board
+        </Link>
       </div>
-
-      {/* ─── Summary Cards ─── */}
-      <DashboardKpiGrid>
-        {sourceConfig.map((cfg) => {
-          const isActive = source === cfg.key;
-          const Icon = cfg.icon;
-          const trendKey = sourceTrendKey[cfg.key];
-          const currentTrendTotal = trendSummary?.current[trendKey] ?? 0;
-          const previousTrendTotal = trendSummary?.previous[trendKey] ?? 0;
-
-          return (
-            <DashboardKpiCard
-              key={cfg.key}
-              active={isActive}
-              badge={!cfg.enabled ? "Coming soon" : undefined}
-              chartData={buildChartData(trend, trendKey)}
-              description={cfg.description}
-              disabled={!cfg.enabled}
-              footer={{
-                label: "Last 7 Days",
-                value: currentTrendTotal.toLocaleString(),
-              }}
-              icon={<Icon className="h-6 w-6" />}
-              label={cfg.key === "all" ? "All Orders" : `${cfg.label} Orders`}
-              onClick={() => selectSource(cfg.key)}
-              tone={cfg.tone}
-              trend={buildTrendCopy(currentTrendTotal, previousTrendTotal)}
-              value={counts[cfg.key].toLocaleString()}
-            />
-          );
-        })}
-      </DashboardKpiGrid>
 
       {/* ─── Filter Bar ─── */}
       <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
@@ -396,7 +222,9 @@ export default function WarehouseOrderManagementPage() {
             </SelectTrigger>
             <SelectContent>
               {statusOptions.map((o) => (
-                <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -412,7 +240,9 @@ export default function WarehouseOrderManagementPage() {
             </SelectTrigger>
             <SelectContent>
               {paymentOptions.map((o) => (
-                <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -428,7 +258,9 @@ export default function WarehouseOrderManagementPage() {
             </SelectTrigger>
             <SelectContent>
               {dateOptions.map((o) => (
-                <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -464,12 +296,6 @@ export default function WarehouseOrderManagementPage() {
               </button>
             );
           })}
-        </div>
-
-        {/* ─── Source Description ─── */}
-        <div className="border-b bg-muted/20 px-4 py-2.5">
-          <span className="text-sm font-semibold">{desc.title}</span>
-          <span className="ml-2 text-xs text-muted-foreground">{desc.subtitle}</span>
         </div>
 
         {/* ─── Table ─── */}
@@ -514,12 +340,21 @@ export default function WarehouseOrderManagementPage() {
           <Table>
             <TableHeader>
               {table.getHeaderGroups().map((headerGroup) => (
-                <TableRow key={headerGroup.id} className="bg-muted/30 hover:bg-muted/30">
+                <TableRow
+                  key={headerGroup.id}
+                  className="bg-muted/30 hover:bg-muted/30"
+                >
                   {headerGroup.headers.map((header) => (
-                    <TableHead key={header.id} className="px-4 text-xs font-semibold uppercase tracking-wider">
+                    <TableHead
+                      key={header.id}
+                      className="px-4 text-xs font-semibold uppercase tracking-wider"
+                    >
                       {header.isPlaceholder
                         ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
+                        : flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )}
                     </TableHead>
                   ))}
                 </TableRow>
@@ -530,7 +365,10 @@ export default function WarehouseOrderManagementPage() {
                 <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id} className="px-4 py-3">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
                     </TableCell>
                   ))}
                 </TableRow>
@@ -546,15 +384,32 @@ export default function WarehouseOrderManagementPage() {
               Showing {showFrom}–{showTo} of {totalCount} orders
             </span>
             <div className="flex items-center gap-1.5">
-              <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => setPage(1)}>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                disabled={page <= 1}
+                onClick={() => setPage(1)}
+              >
                 <ChevronsLeft className="h-4 w-4" />
               </Button>
-              <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => p - 1)}
+              >
                 <ChevronLeft className="h-4 w-4" />
               </Button>
               {generatePageNumbers(page, totalPages).map((p, i) =>
                 p === "..." ? (
-                  <span key={`dot-${i}`} className="px-1 text-xs text-muted-foreground">…</span>
+                  <span
+                    key={`dot-${i}`}
+                    className="px-1 text-xs text-muted-foreground"
+                  >
+                    …
+                  </span>
                 ) : (
                   <Button
                     key={p}
@@ -567,10 +422,22 @@ export default function WarehouseOrderManagementPage() {
                   </Button>
                 ),
               )}
-              <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
                 <ChevronRight className="h-4 w-4" />
               </Button>
-              <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => setPage(totalPages)}>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                disabled={page >= totalPages}
+                onClick={() => setPage(totalPages)}
+              >
                 <ChevronsRight className="h-4 w-4" />
               </Button>
             </div>
@@ -583,7 +450,10 @@ export default function WarehouseOrderManagementPage() {
 
 /* ── Pagination helper ───────────────────────────────────── */
 
-function generatePageNumbers(current: number, total: number): (number | "...")[] {
+function generatePageNumbers(
+  current: number,
+  total: number,
+): (number | "...")[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
   const pages: (number | "...")[] = [1];
   if (current > 3) pages.push("...");

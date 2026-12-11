@@ -1,0 +1,285 @@
+# Client review 2026-12-12: retailer and wholesaler pages
+
+Source: the meeting transcript the user pasted on 2026-12-12 (Rony bhai is Speaker 1). Topics, in the order they came up: admin rules font, invoice preview, returns filter, supplier list and detail, supplier payment, customer list and detail, wholesaler ↔ retailer link, Follow page, estimates outside the salesman panel, wholesaler Orders list, wholesaler order detail. The phone call in the middle (results polling, Cloudflare proxy, CPU) belongs to another project, so it's left out.
+
+"The purchase filter" below means the retailer Purchase Orders filter: **Date range, Status, Name**, with 30 rows per page by default. Rony used it as the reference for every list in this meeting.
+
+We do one phase at a time, check it in the browser, then move on. Phase order follows dependencies: Feature 6 (the link) comes before the Customer pages, and Feature 5 (payments) before Payment History. Feature numbers below are topics, not phase numbers. The table maps phases to features.
+
+## Status
+
+| Phase | What | Size | Status |
+|---|---|---|---|
+| 1 | Quick fixes: admin Inventory Rules font (F1); wholesaler Orders header, KPIs, text (part of F11) | S | Built and checked in the browser (admin, wholesaler) 2026-12-12. Not committed |
+| 2 | Supplier list and detail, retailer (F3, F4) | M | Not started |
+| 3 | Supplier payment works, and Payment History fills (F5) | M | Not started |
+| 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Not started |
+| 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Not started |
+| 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Not started |
+| 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Not started |
+| 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Not started |
+| 9 | Estimates under the Sales nav group, usable with no salesman: `salesmanId` nullable, migration (F10) | M–L | Not started |
+| 10 | Returns list filter, with the returns work (F13) | S | Waits on the returns feature |
+| — | Salesman panel data fix; send Rony the salesman login | S | Not started |
+
+---
+
+## Feature 1: Admin Inventory Rules font
+
+What Rony said: the font on admin **Advanced/Inventory Rules** doesn't match. "The same font everywhere."
+
+- Use the admin panel's normal font family, sizes and weights on the Inventory Rules page (and the Variant Attributes page built with it).
+- Shorno said the rules page needs more testing as well. Run through each type column and rule row once after the font fix.
+
+Done when the page reads in the same type as the rest of admin.
+
+**Built 2026-12-12:**
+- Every element on the page was already Poppins. The mismatch was size: a 24px page title where the catalog pages use the 18px `CatalogPageHeader` card, and 12px cell text where the catalog table uses 14px.
+- Inventory Rules and Variant Attributes now use `CatalogPageHeader`. The extra `p-4 sm:p-6` padding is gone (the admin layout already pads).
+- Chips, + Add, ON/OFF, Any/Off and the Delivery Charge buttons are 14px. Row help notes stay 12px and muted.
+
+**Now:** `app/(dashboard)/dashboard/admin/product-rule-settings/page.tsx`. It sets no font family of its own, but it uses a raw `<table className="text-sm">` instead of the shadcn `Table` and has its own `p-4 sm:p-6` padding. Check it in the browser next to another admin page to find which text differs (headers, cell size, weight).
+
+## Feature 2: Invoice preview (retailer and wholesaler)
+
+What Rony said: the client doc shows an invoice preview in the admin panel. Do it the same way: clicking an invoice opens it **as a picture or PDF**, and "it looks good". The invoice list itself doesn't change.
+
+Invoice content, top to bottom:
+- **Seller**: the retailer's or wholesaler's name (the business issuing the invoice).
+- **Invoice code**.
+- **Customer block**: name, location, mobile number, due. The same layout whether the customer is a retailer, a wholesaler or a consumer.
+- **Remove the customer ID** from the invoice. Rony struck it out during the meeting.
+- **Item rows**: Product ID, Product Name followed by **New** or **Exchange** (not the brand), Variant, Quantity, Price, the same as the purchase order table.
+- Totals and the rest as on the current invoice.
+
+Open: the clicked invoice shows a rendered picture/PDF in a viewer. Decide image vs PDF (a PDF also covers download/print).
+
+**Now:**
+- Neither seller panel has an invoices list page. The retailer sees an "Order Invoice List" inside the PO detail (`components/features/purchases/purchase-order-detail-view.tsx` ~l.513). Clicking one opens `InvoiceDialog` (~l.631), which shows only product, qty, rate and total lines.
+- Rony's "the list stays the same" refers to that invoice list (Shorno: "the invoice gets added for the retailer's warehouse").
+- Admin invoice detail (`app/(dashboard)/dashboard/admin/invoices/[id]/page.tsx`) has a Download PDF button. It calls `adminInvoice.getPdfUrl` → `/api/invoices/{id}/pdf`, but there's no source for that route (only built files in `apps/server/dist`). Treat the PDF as not working.
+- Reusable pieces: `lib/warehouse-pos-invoice.ts` (pdf-lib, `printWarehousePosInvoice`), `lib/retailer-pos-receipt.ts`.
+
+Plan: one shared invoice layout component (HTML, A4-proportioned) rendered inside a dialog as a "picture". Add print/download through the existing pdf-lib helper or `window.print`. Use it from the PO invoice list (retailer), the wholesaler order invoices, and admin.
+
+## Feature 3: Supplier list (retailer)
+
+Retailer panel → Suppliers.
+
+- **Filter**: the purchase filter (Date range, Status, Name), in place of the current one.
+- **Remove the KPI cards.** Rony: "No, KPI won't be there."
+- **Columns**: Supplier ID, Supplier Name, Category, Location, Purchase, Action (view).
+  - **Category** currently shows the location. Show the real category, and keep Location in its own column.
+  - The category field can't be selected (in the add/edit supplier form). Fix it.
+  - **Purchase** = total purchased from that supplier over the **last 12 months** (a business may have run for years). Rony asked for this to be noted.
+- **Rows**: 30 per page by default, as before.
+
+**Now** (`app/shop/(management)/dashboard/suppliers/page.tsx`):
+- Search, All/Active/Suspended tabs (l.256) and a Category select (l.264).
+- 3 KPI cards: Total Purchase, Total Paid, Payable (l.283–343). Remove them.
+- Columns: Supplier Name, Category, Contact, Total Purchase (all time), Status ("Top Supplier" badge), Actions (view/edit/delete) (l.382).
+- No pagination: `shopOwner.getSuppliers` (`packages/api/src/routers/shop-owner.ts:6506`) returns every row. Add paging (30) and a `last12Months` purchase total on the API.
+- "Category" is one hand-picked product category on the supplier form, shown as "None" when blank (l.423). The location showing in its place is what Rony saw. Check the form's category select.
+- Reuse the purchase filter parts: `CatalogFilterPanel` + `FilterSelect`, as in `purchase-order-list-view.tsx` l.120–161.
+- In the meeting the retailer's list had both platform **warehouses** (`connected-suppliers`) and manual **suppliers** (`suppliers`). Confirm Rony means both get this layout. Feature 6 suggests one Suppliers list holding both kinds.
+
+## Feature 4: Supplier detail (retailer)
+
+- **Sections**: only **Basic Information** (basic info + business information), **Purchase History**, **Payment History**. Drop billing, expense and the other tabs.
+- **Basic Information**: supplier name, supplier ID, phone, email, business information. **Location moves up** into this block. The **call / WhatsApp / website / Facebook** buttons move **down** below it.
+- **Purchase History**: what was bought from this supplier (order number, items, amount, due, status). Clicking view opens the existing purchase order detail page.
+- **Payment History**: invoice, order number, method, amount. Today the table has headers but no rows (see Feature 5).
+- **Payment / purchase reminders and everything below them: skip for now.**
+
+**Now** (`suppliers/[id]/page.tsx`):
+- No tabs. One long stack: header (l.326), 5 summary cards (l.452), Due Alert, Bill History (l.515), Expense History (l.587), Supplier Advance (l.636), Purchase History (l.704), Product Supply Breakdown (l.916), Payment History (l.963).
+- Contact is plain text in the header grid (l.401–447). There are no call/WhatsApp/website/Facebook buttons yet, so add them below the info block. Website and Facebook may need new supplier fields.
+- Remove: summary cards, Due Alert, Bill, Expense, Advance, Product Supply Breakdown. Keep: header, Basic + Business info, Purchase History, Payment History.
+- `connected-suppliers/[id]` (the platform warehouse detail, 15 cards) needs the same trim if it's part of this.
+
+## Feature 5: Supplier payment works and shows up
+
+What Rony said: "I tried to pay, but I can't pay from anywhere." The old invoice menu (Pay, Download…) is gone since the design change. Shorno paid 17,400 in full from the supplier-specific Pay on the supplier detail page during the meeting, and it showed.
+
+- Make paying a supplier easy to find. The supplier detail Pay works. Bring back a Pay action from the purchase order / invoice as well.
+- Every payment, from either place, appears in that supplier's **Payment History**, invoice-wise: Invoice, Order number, Method, Amount, date.
+- Payments are made **per invoice/order**, not as a lump sum against the supplier.
+
+Done when a payment made from the PO and one made from the supplier page both show in Payment History with the right invoice.
+
+**Now: why Payment History is empty.**
+- It reads `financialLedger` rows with `referenceType='supplier_payment'` and `referenceId=supplierId` (`shop-owner.ts:6672`).
+- Only `supplierPayment.paySupplier` (`packages/api/src/routers/supplier-payment.ts:71`, used from finance/payable) and the finance supplier-expense flow (`finance.ts` ~l.3930) write those rows.
+- The Bill/Expense/Advance sections come from **localStorage** daybook hooks (`components/dashboard/daybook/use-daybook-*.ts`) matched by supplier *name*. Daybook payments never reach the server.
+- The detail header has no Pay button.
+- Fix: one server-side "pay supplier against PO/invoice" path that writes the ledger row with the invoice/order reference. Call it from the PO detail, the supplier detail and the PO list's quick "Pay". Payment History lists those rows with Invoice / Order / Method / Amount.
+
+## Feature 6: Wholesaler ↔ retailer link (supplier = customer)
+
+What Rony said: a retailer's supplier is a wholesaler, and that wholesaler's customer is the retailer. "These two are connected. Fix these two first, before fixing the pages."
+
+- When a retailer buys from (or connects to) a wholesaler on the platform, the wholesaler appears in the retailer's **Suppliers**, and the retailer appears in the wholesaler's **Customers**, from the same data.
+- A wholesaler's customers can be **retailers and other wholesalers**.
+- Purchase totals on one side should match order totals on the other.
+
+**Now:**
+- Retailer `connected-suppliers` lists the platform warehouses the retailer is connected to.
+- Wholesaler `connected-stores` lists approved retailer connections (`hooks/use-warehouse-connections`).
+- The wholesaler **Customers** page (`app/warehouse/(management)/dashboard/customers/page.tsx`) is a "Coming Soon" placeholder.
+- So the link mostly exists as "connections". Decision to make: is a customer anyone connected, or only those who have completed an order (Feature 7's rule)? Wholesaler-to-wholesaler buying (`warehouse-to-warehouse-storefront-order-flow.md`) must count too.
+
+## Feature 7: Customer list (retailer and wholesaler)
+
+Who counts as a customer:
+- **Retailer** → consumers. **Wholesaler** → retailers and wholesalers.
+- Someone becomes a customer when:
+  - the seller adds them with **Add Customer** (name + phone number), or
+  - an **online order** from them is **completed**.
+- A **POS walk-in sale** does not create a customer (POS needs no customer info).
+
+List page:
+- **Filter**: the purchase filter (Date range, Status, Name).
+- Columns as now: Customer ID, Name, Location, Orders, Action (view). Count/total like the purchase page.
+- **Remove the "copy" block at the top**, since it isn't developed yet.
+- **Remove "10 per page"**: 30 rows by default, like the purchase page.
+
+**Now:**
+- Retailer `app/shop/(management)/dashboard/customers/page.tsx` ("Customer book"):
+  - 3 metrics, search only.
+  - Columns: Customer, Contact, Relationship (pos/online/both), Address, History. No pagination. Detail opens as a side Sheet.
+  - Customers today = POS customers added by hand (`retailerPos.createCustomer`) **plus every consumer with a b2c order** (`retailer-pos.ts searchCustomers`). Change: online customers count only once an order is **completed**. Hand-added customers stay. Walk-ins stay out.
+- Wholesaler: "Coming Soon". Build from scratch, with the same list as the retailer.
+- Rony's "copy" block and the "10 per page" are in his doc's design, not in our page. Build without them.
+- Replace the side Sheet with a real detail route (`customers/[id]`) for both panels.
+
+## Feature 8: Customer detail (retailer and wholesaler)
+
+- **Header** (Back, Edit) stays as is. Rony checked and said it can't be shortened.
+- Top row has two sides: **Customer Information** and **Assigned Salesman**.
+  - If there are no employee accounts, or this customer has no salesman assigned, the **Business Summary** moves up into the Assigned Salesman slot.
+  - In that slot, the Business Summary uses the same label: value layout as the salesman block ("Name: …", "Phone: …"). For example "Total Orders: 12" on one line, with the number beside the label, not below it.
+- **Basic info** includes **Join date** = the date they became this seller's customer: when added with Add Customer, or when their first online order was completed. It isn't the date they signed up on Bikalpo.
+- **Purchase History**: their orders (as on the supplier page).
+- **Payment History**: invoice-wise payments (Invoice, Order number, Method, Amount).
+- Remove the same extra block Rony struck out on the supplier detail page.
+
+**Now:** none of these blocks exist on a customer page. "Customer Information" is on order detail (`order-management/[id]` l.422), "Assigned Salesman" on `connected-suppliers/[id]` (l.758), and "Business Summary" nowhere. Business Summary contents per the doc: Total orders, Pending, Phone, Area, Join date, totals/due. Join date needs a stored "became customer" date. Hand-added customers have `createdAt`; online ones need the first completed order date (compute it, or store it on a seller-customer link row).
+
+## Feature 9: Follow page
+
+Rules:
+- A **retailer** can follow **wholesalers** only.
+- A **wholesaler** can follow **other wholesalers**, not retailers.
+- **Consumers can't follow** anyone.
+
+Behaviour:
+- The Follow button is on the wholesaler's **My Store** page.
+- After following, a **card** for that wholesaler appears on the follower's **Following** page (retailer and wholesaler panels, same design). Clicking the card opens that wholesaler's My Store page.
+- The card shows the fields from Rony's doc design. Lay the page out as in the doc.
+- The followed wholesaler sees a **follower count** that goes up by one.
+
+**Now:**
+- The only follow table is `shop_follower` (`packages/db/src/schema/shop-follower.ts`), linking consumer → retailer shop.
+- The consumer storefront has a working Follow and count (`customer.setShopFollow`, `components/storefront/retailer-storefront.tsx`). Rony now says **consumers can't follow**, so remove or hide that (confirm first, since it works today).
+- On a warehouse storefront viewed by a retailer (`components/features/warehouse/warehouse-info-header.tsx` l.108–159), "Follow Warehouse" is local `useState` only and is never saved.
+- Wholesaler My Store (`warehouse/.../store/page.tsx`) has no follower count. Retailer My Store shows a Followers stat (l.199) and a disabled Follow button (l.297).
+- No "Following" page exists in either panel.
+- Build:
+  - a new `warehouse_follower` table (follower = shop or warehouse, followed = warehouse), migration needs the user's OK;
+  - follow/unfollow API with the role rules;
+  - the storefront button wired to it;
+  - a Following page (cards → My Store) in both panels;
+  - a follower count on wholesaler My Store.
+
+## Feature 10: Estimates outside the salesman panel
+
+What Rony said: "Keep estimates outside the salesman for now." They'll test the whole flow with **no employee accounts**.
+
+- Put **Estimates** under the **Sales** group in the seller's side panel (wholesaler, and retailer if it applies), and let the seller create and send an estimate there with no salesman.
+- The salesman panel's estimates stay. This adds a seller-side way in.
+
+**Now:**
+- `warehouse/.../estimates/page.tsx` (1799 lines) only reviews, approves and sends estimates. It filters by salesman and has no Create.
+- `estimate.salesmanId` is **notNull** (`packages/db/src/schema/estimate.ts:36`). Creation goes only through `salesman.createEstimate` (`salesman.ts:1097`) from `components/features/estimates/salesman-estimate-form.tsx`.
+- Needed:
+  - make `salesmanId` nullable (migration, user's OK) and add a `createdBy` seller user;
+  - a seller-side `createEstimate` procedure;
+  - reuse the salesman estimate form on a seller route;
+  - move the nav item. Sidebar: `components/dashboard/warehouse-sidebar.tsx` l.161 ("Sales Management" already holds "Estimate Management"; Rony wants it reachable under Sales and working with no salesman). Retailer sidebar `shop-owner-sidebar.tsx` l.143 has no estimates.
+- Orders created from an estimate must still show as type "Estimate" on the Orders list.
+
+## Feature 11: Wholesaler Orders list
+
+Wholesaler panel → Order Management.
+
+- Title **"Order Management" → "Orders"**. Remove the subtitle line under it.
+- **Remove the KPI cards.** Don't redevelop them. The order-type tabs already give the counts.
+- Top-right **Dispatch / onboarding** shortcut buttons: keep for now (easy navigation).
+- **Filter**: the purchase filter (Date range, Status, Name).
+- Keep the order-type tabs (All, Direct, Salesman, Estimate, Pre-order).
+- Remove the "Showing all order types…" text.
+- **Columns**: Order ID, Customer, **Type** (in place of Date), Items, Amount, Status, Action.
+- Fix the **Order ID** column. Fix the **Status and Action alignment**: there is no gap between Amount and Status.
+- **Direct order** = an online order from a customer who has **no salesman assigned**. POS sales are not orders (they belong in Sales).
+- **Mobile view**: same as the retailer Purchase Orders mobile view.
+
+**Phase 1 part built 2026-12-12:**
+- Title "Orders" with no subtitle; Dispatch Board kept at the top right.
+- The 5 KPI cards and the description strip are gone, for every tab, not only All.
+- Salesman, Estimate and Pre-Order tabs are still shown and still disabled.
+- The API still returns `trend`/`trendSummary`. Drop them in Phase 5.
+
+**Now** (`warehouse/.../order-management/page.tsx`, columns in `_components/order-columns.tsx`):
+- Title and subtitle "{warehouse} · Review and manage retailer orders"; one top-right link, Dispatch Board.
+- 5 KPI cards with sparklines; Salesman/Estimate/Pre-Order are disabled and marked "Coming soon" (l.100–145).
+- Filters: search, Status, Payment, Date (All/Today/This Month). Then emoji source tabs with counts.
+- Description strip at l.147.
+- Columns: Order ID, Customer (+phone), Date, Amount, Status, Action (+ Salesman / Estimate ID / Advance… on other tabs). Add **Type** and **Items**, drop **Date**.
+- 20 rows per page. Make it 30, like purchases.
+- No mobile layout. Copy the `useIsMobile` approach from `purchase-order-list-view.tsx` (compact selects, fixed colgroup, short ID, icon-only status).
+- "Direct" today = `order.orderSource='direct'` (`packages/api/src/routers/warehouse.ts:2828`). Rony's rule: online order whose customer has no salesman assigned. Check that `orderSource` is set that way when the order is placed.
+- Filter: change Date to the purchase Date Range options, keep Status, add Name (customer). Payment filter isn't in Rony's list, so drop it (confirm).
+
+## Feature 12: Wholesaler order detail
+
+- Same structure as the retailer purchase order detail page.
+- **Status**: the same **5 statuses** as purchase orders, no more. The status block sits where it sits on the purchase order detail.
+- **Item breakdown** is the only section that changes:
+  - Product ID, **Product Name + New/Exchange** (replaces the brand, e.g. "ACI" → "New"), **Variant** column (size, e.g. 5 kg), **Requested Qty**, **Approved Qty**, Price, Subtotal.
+  - Before the order is accepted, the Approved Qty cell shows the **current stock**, lightly **blurred**, so the seller sees roughly how much is in stock without reading it as an approved number. The column name stays "Approved Qty".
+  - When the seller enters the approved amount, that number replaces the stock hint and stays fixed.
+- Notes and the rest stay the same.
+
+**Now** (`warehouse/.../order-management/[id]/page.tsx`):
+- The status stepper "Order Tracker" is the **first** section (l.385). Move it to the PO detail position ("Order Tracking", `purchase-order-detail-view.tsx` l.428).
+- Item columns (l.452): SKU, Product (+size), Requested, **Available**, Approved, Price, Total. The separate Available column folds into the blurred hint in Approved.
+- While the order is pending, Approved is a number input capped at requested (l.522). `reviewOrder` sends `approvedQty`, and lowering it sets `requiresBuyerAcceptance`. Keep that logic. Change the display: a blurred stock number until the seller types.
+- PO detail's Variant column shows "Brand + Variant" (l.300). Rony wants New/Exchange after the product name and Variant = size. Check whether the retailer PO detail should drop the brand too (likely the same rule, since Rony said "ACI out, New in").
+- Count the statuses on the wholesaler stepper (`OrderFlowStepper`) and map them onto the PO's 5.
+
+## Feature 13: Returns filter
+
+- The retailer Returns list gets the same filter as purchases (Date range, Status, Name).
+- Returns work hasn't started yet. Build this filter as part of it.
+
+**Now:** there's no retailer returns page. The wholesaler returns page (`warehouse/.../returns/page.tsx`) has no filters (returned incoming orders, limit 50, 2 stats).
+
+## Housekeeping from the meeting
+
+- **Salesman panel not loading**: data got deleted, so the salesman panel pages don't load. Shorno said he'd fix it later.
+- **Salesman login for Rony**: the email (from the retailer/warehouse Sales Team page) is the login, and the password is the same as the email. Shorno said he'd post it in the group.
+- **Create Product**: Rony hasn't reviewed it yet.
+- **Mobile price view** (the WhatsApp photo): Rony confirmed it's fine now.
+
+## Open questions for Rony
+
+1. Invoice preview: image or PDF? Keep a Download/Print button?
+2. Supplier "Category": category of what (product category supplied, or a supplier type)? Where does it come from?
+3. The block he struck out on supplier and customer detail. Confirm which one from the doc.
+4. Follow card fields: confirm from the doc design.
+5. Estimates for retailers too, or only wholesalers?
+6. Approved Qty: if approved > stock, block it or warn?
+7. Consumers following a retailer works today (storefront Follow + count). Remove it, as "consumers can't follow" says, or did he mean only that consumers can't follow wholesalers?
+8. Wholesaler Orders filter: drop the current Payment filter (it isn't among his Date/Status/Name)?
+9. Suppliers: one list holding both platform wholesalers (connected-suppliers) and manual suppliers, or keep two pages?
+10. Retailer PO detail: drop the brand for New/Exchange there too, matching the wholesaler order detail?
