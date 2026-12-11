@@ -314,6 +314,13 @@ export default function WarehouseQuickPurchasePage() {
     }
   }, []);
 
+  // A supplier page's Purchase button opens this page with ?supplier=<id>;
+  // that choice wins over a saved draft's supplier.
+  useEffect(() => {
+    const preset = new URLSearchParams(window.location.search).get("supplier");
+    if (preset && /^\d+$/.test(preset)) setSupplierId(Number(preset));
+  }, []);
+
   useEffect(() => {
     const saved = window.localStorage.getItem(EXPENSE_DRAFT_KEY);
     if (!saved) return;

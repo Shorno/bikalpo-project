@@ -29,7 +29,8 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { getWarehouseStorefrontUrl } from "@/lib/warehouse-storefront-url";
-import { orpc } from "@/utils/orpc";
+import type { orpc } from "@/utils/orpc";
+import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
 
 const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
 
@@ -66,7 +67,9 @@ export function SupplierDetailView({
   id,
   backHref,
   actions,
+  portal = "shop",
 }: {
+  portal?: SupplierPortal;
   kind: "manual" | "connected";
   id: string;
   backHref: string;
@@ -74,8 +77,14 @@ export function SupplierDetailView({
   actions?: (supplier: SupplierDetailSupplier) => ReactNode;
 }) {
   const detail = useQuery({
-    queryKey: ["shopOwner", "supplierPage", "detail", kind, id],
-    queryFn: () => orpc.shopOwner.getSupplierPageDetail.call({ kind, id }),
+    queryKey: [
+      SUPPLIER_PORTALS[portal].queryRoot,
+      "supplierPage",
+      "detail",
+      kind,
+      id,
+    ],
+    queryFn: () => SUPPLIER_PORTALS[portal].detail(kind, id),
     retry: false,
   });
 
@@ -189,7 +198,7 @@ export function SupplierDetailView({
       <PaymentHistory payments={payments} />
       <LocationCard supplier={supplier} />
       <ContactButtons supplier={supplier} />
-      <ActionPanel supplier={supplier} />
+      <ActionPanel supplier={supplier} portal={portal} />
     </div>
   );
 }
@@ -609,8 +618,15 @@ function ContactButtons({ supplier }: { supplier: SupplierDetailSupplier }) {
 }
 
 /** Payment, Purchase and Reminder (client 2026-12-12). */
-function ActionPanel({ supplier }: { supplier: SupplierDetailSupplier }) {
+function ActionPanel({
+  supplier,
+  portal,
+}: {
+  supplier: SupplierDetailSupplier;
+  portal: SupplierPortal;
+}) {
   const manual = supplier.kind === "manual";
+  const api = SUPPLIER_PORTALS[portal];
   const store = supplier.storeSlug
     ? getWarehouseStorefrontUrl(supplier.storeSlug)
     : undefined;
@@ -621,15 +637,13 @@ function ActionPanel({ supplier }: { supplier: SupplierDetailSupplier }) {
           {
             label: "Payment",
             icon: <Wallet />,
-            href: manual ? "/dashboard/finance/payable" : undefined,
+            href: manual ? api.payHref : undefined,
             disabledReason: "Payments to this supplier are not available yet",
           },
           {
             label: "Purchase",
             icon: <ShoppingCart />,
-            href: manual
-              ? `/dashboard/stock/add?supplier=${supplier.key}`
-              : store,
+            href: manual ? api.purchaseHref(supplier.key) : store,
             disabledReason: "This supplier has no store to order from",
           },
           {

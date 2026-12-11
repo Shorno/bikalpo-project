@@ -14,6 +14,10 @@ import {
 import { brandProductName } from "./helpers/brand-product-name";
 import { withOwnerRetailPrices } from "./helpers/seller-variant-prices";
 import {
+  listSupplierPage,
+  supplierPageDetail,
+} from "./helpers/supplier-pages";
+import {
   withCoreTypeRuleSettings,
   withInventoryRules,
   withInventoryRulesForProduct,
@@ -6352,6 +6356,47 @@ const variantQueries = {
 };
 
 const supplierQueries = {
+  /** Wholesaler Suppliers list, same layout as the retailer's (client review 2026-12-12). */
+  getSupplierPageList: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/supplier-page/list",
+      tags: ["Warehouse"],
+      summary: "Supplier list for the wholesaler's Suppliers page",
+    })
+    .input(
+      z.object({
+        search: z.string().optional(),
+        status: z.enum(["active", "inactive"]).optional(),
+        name: z.string().optional(),
+        dateFrom: z.string().datetime().optional(),
+      }),
+    )
+    .handler(({ context, input }) =>
+      listSupplierPage(
+        context.session.user.id,
+        { ...input, kind: "manual" },
+        "warehouse",
+      ),
+    ),
+
+  /** Wholesaler supplier detail, same layout as the retailer's. */
+  getSupplierPageDetail: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/supplier-page/detail",
+      tags: ["Warehouse"],
+      summary: "Supplier detail for the wholesaler's Suppliers page",
+    })
+    .input(z.object({ id: z.string().min(1) }))
+    .handler(({ context, input }) =>
+      supplierPageDetail(
+        context.session.user.id,
+        { kind: "manual", id: input.id },
+        "warehouse",
+      ),
+    ),
+
   // Get all suppliers for the current warehouse — enriched with category + purchase totals
   getSuppliers: warehouseProcedure
     .input(

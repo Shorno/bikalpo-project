@@ -20,7 +20,7 @@ import {
 import { useDebounce } from "@/hooks/use-debounce";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { orpc } from "@/utils/orpc";
+import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
 
 const ALL = "all";
 // 30 rows a page, as on Purchase Orders (client 2026-12-12).
@@ -69,7 +69,9 @@ export function SupplierListView({
   title,
   detailBase,
   action,
+  portal = "shop",
 }: {
+  portal?: SupplierPortal;
   kind: "manual" | "connected";
   title: string;
   detailBase: string;
@@ -93,8 +95,13 @@ export function SupplierListView({
     dateFrom: rangeStart(range)?.toISOString(),
   };
   const list = useQuery({
-    queryKey: ["shopOwner", "supplierPage", "list", input],
-    queryFn: () => orpc.shopOwner.getSupplierPageList.call(input),
+    queryKey: [
+      SUPPLIER_PORTALS[portal].queryRoot,
+      "supplierPage",
+      "list",
+      input,
+    ],
+    queryFn: () => SUPPLIER_PORTALS[portal].list(input),
   });
 
   const suppliers = list.data?.suppliers ?? [];

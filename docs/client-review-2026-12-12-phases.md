@@ -11,7 +11,7 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 | Phase | What | Size | Status |
 |---|---|---|---|
 | 1 | Quick fixes: admin Inventory Rules font (F1); wholesaler Orders header, KPIs, text (part of F11) | S | Built and checked in the browser (admin, wholesaler) 2026-12-12. Committed 5e04f47b |
-| 2 | Supplier list and detail, retailer (F3, F4) | M | Built and checked in the browser (retailer, desktop and phone) 2026-12-12. Not committed |
+| 2 | Supplier list and detail, retailer and wholesaler (F3, F4) | M | Built and checked in the browser (desktop and phone) 2026-12-12. Committed: retailer 69946bfe, wholesaler in the commit after it |
 | 3 | Supplier payment works, and Payment History fills (F5) | M | Not started |
 | 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Not started |
 | 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Not started |
@@ -89,7 +89,8 @@ Retailer panel → Suppliers.
 - **Detail keeps only** header, Basic Information, Purchase History and Payment History. Everything else goes: summary cards, Due Alert, Bill, Expense, Advance, Product Supply Breakdown and reminders.
 
 **Built 2026-12-12 (Phase 2, F3 + F4):**
-- New API `shopOwner.getSupplierPageList` / `getSupplierPageDetail` (`packages/api/src/routers/helpers/retailer-supplier-pages.ts`) serves both kinds the same way. The old supplier procedures are untouched.
+- API: `packages/api/src/routers/helpers/supplier-pages.ts` serves both portals. Retailer: `shopOwner.getSupplierPageList` / `getSupplierPageDetail` (manual + connected). Wholesaler: `warehouse.getSupplierPageList` / `getSupplierPageDetail` (manual only). The old supplier procedures are untouched.
+- **Wholesaler too** (user, 2026-12-12): `warehouse/.../suppliers` list and detail use the same components with `portal="warehouse"` (`supplier-portal.ts` holds each portal's API calls and links). Wholesaler Purchase opens Quick Purchase with the supplier picked (`?supplier=<id>`); Payment opens its Finance → Payable; purchase rows open the new `warehouse/.../purchases/manual/[id]`, which reuses the retailer's manual purchase page (the purchase API is scoped to the signed-in owner).
 - Shared UI in `apps/web/components/features/suppliers/`: `supplier-list-view.tsx`, `supplier-detail-view.tsx`, `supplier-form-dialog.tsx`. The four pages (`suppliers`, `suppliers/[id]`, `connected-suppliers`, `connected-suppliers/[id]`) are thin wrappers now.
 - List: Date Range / Status / Name filter plus search, 30 rows a page. Columns exactly per the client's table (user, 2026-12-12): ID, Supplier Name, Location, Purchase (last 12M, or the picked range), Action (View). Category is not a list column; it shows on the detail page. Phone: ID, Name (location under it), Purchase, Action.
 - Supplier ID: manual = `SUP-` + id padded to 4 (no supplier code field yet); connected = the warehouse application number.

@@ -25,13 +25,22 @@ import {
 } from "./purchase-order-stage";
 
 /**
- * The retailer's two supplier pages (client review 2026-12-12): manual
- * Suppliers and platform Connected Suppliers share one list and one detail
- * layout. List: the purchase filter (Date range, Status, Name), columns
- * Supplier ID, Name, Category, Location, Purchase; Purchase is the last
- * 12 months unless a date range is picked. Detail: basic information,
- * purchase history and payment history only.
+ * Supplier pages (client review 2026-12-12). The retailer has manual Suppliers
+ * and platform Connected Suppliers; the wholesaler has manual Suppliers. All
+ * share one list and one detail layout. List: the purchase filter (Date range,
+ * Status, Name), columns ID, Supplier Name, Location, Purchase; Purchase is
+ * the last 12 months unless a date range is picked. Detail: basic and business
+ * information, purchase history, payment history, location and actions.
  */
+
+/** Whose suppliers: a retailer's shop or a wholesaler's warehouse. */
+export type SupplierPortal = "shop" | "warehouse";
+
+/** Manual purchase detail pages, per portal. */
+const MANUAL_PURCHASE_BASE: Record<SupplierPortal, string> = {
+  shop: "/dashboard/purchases/manual",
+  warehouse: "/warehouse/dashboard/purchases/manual",
+};
 
 export const supplierKindSchema = z.enum(["manual", "connected"]);
 export type SupplierKind = z.infer<typeof supplierKindSchema>;
@@ -302,14 +311,18 @@ async function connectedRows(shopId: string, from: Date): Promise<ListRow[]> {
 }
 
 export async function listSupplierPage(
-  shopId: string,
+  ownerId: string,
   input: z.infer<typeof supplierPageListInput>,
+  portal: SupplierPortal = "shop",
 ) {
   const from = input.dateFrom ? new Date(input.dateFrom) : twelveMonthsAgo();
+  // Only a shop has connected (platform) suppliers.
   const all =
     input.kind === "manual"
-      ? await manualRows(shopId, from)
-      : await connectedRows(shopId, from);
+      ? await manualRows(ownerId, from)
+      : portal === "shop"
+        ? await connectedRows(ownerId, from)
+        : [];
 
   // The Name filter lists every supplier, whatever the other filters say.
   const names = all
@@ -361,7 +374,11 @@ type PaymentRow = {
   reference: string | null;
 };
 
-async function manualDetail(shopId: string, id: number) {
+async function manualDetail(
+  shopId: string,
+  id: number,
+  portal: SupplierPortal,
+) {
   const sup = await db.query.supplier.findFirst({
     where: and(eq(supplier.id, id), eq(supplier.addedBy, shopId)),
     with: { category: { columns: { id: true, name: true } } },
@@ -389,7 +406,7 @@ async function manualDetail(shopId: string, id: number) {
           : toNumber(row.paidAmount) > 0
             ? "Partial"
             : "Due",
-    href: `/dashboard/purchases/manual/${row.id}`,
+    href: `${MANUAL_PURCHASE_BASE[portal]}/${row.id}`,
   }));
 
   const numberByPurchase = new Map(
@@ -436,7 +453,7 @@ async function manualDetail(shopId: string, id: number) {
     .where(
       and(
         eq(financialLedger.ownerId, shopId),
-        eq(financialLedger.ownerType, "shop"),
+        eq(financialLedger.ownerType, portal),
         eq(financialLedger.referenceType, "supplier_payment"),
         eq(financialLedger.referenceId, id),
       ),
@@ -728,13 +745,17 @@ function coordinates(lat: string | null, lng: string | null) {
 export async function supplierPageDetail(
   shopId: string,
   input: z.infer<typeof supplierPageDetailInput>,
+  portal: SupplierPortal = "shop",
 ) {
   if (input.kind === "manual") {
     const id = Number(input.id);
     if (!Number.isInteger(id) || id <= 0) {
       throw new ORPCError("NOT_FOUND", { message: "Supplier not found" });
     }
-    return manualDetail(shopId, id);
+    return manualDetail(shopId, id, portal);
+  }
+  if (portal !== "shop") {
+    throw new ORPCError("NOT_FOUND", { message: "Supplier not found" });
   }
   return connectedDetail(shopId, input.id);
 }

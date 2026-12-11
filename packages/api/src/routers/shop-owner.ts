@@ -157,7 +157,7 @@ import {
   supplierPageDetail,
   supplierPageDetailInput,
   supplierPageListInput,
-} from "./helpers/retailer-supplier-pages";
+} from "./helpers/supplier-pages";
 import { resolveActiveProductType } from "./helpers/application-fields";
 import {
   coreVisibleToOwner,

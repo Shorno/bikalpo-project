@@ -19,7 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { orpc } from "@/utils/orpc";
+import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
 
 export type SupplierFormValues = {
   name: string;
@@ -55,7 +55,9 @@ export function SupplierFormDialog({
   onOpenChange,
   supplierId,
   initial,
+  portal = "shop",
 }: {
+  portal?: SupplierPortal;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Set when editing. */
@@ -69,25 +71,26 @@ export function SupplierFormDialog({
     if (open) setForm(initial ?? emptySupplierForm);
   }, [open, initial]);
 
+  const api = SUPPLIER_PORTALS[portal];
   const { data: categoriesData } = useQuery({
-    queryKey: ["shopOwner", "supplierCategories"],
-    queryFn: () => orpc.shopOwner.getSupplierCategories.call({}),
+    queryKey: [api.queryRoot, "supplierCategories"],
+    queryFn: () => api.categories(),
     enabled: open,
   });
   const categories = categoriesData?.categories ?? [];
 
   const done = (message: string) => {
-    queryClient.invalidateQueries({ queryKey: ["shopOwner", "supplierPage"] });
-    queryClient.invalidateQueries({ queryKey: ["shopOwner", "suppliers"] });
+    queryClient.invalidateQueries({
+      queryKey: [api.queryRoot, "supplierPage"],
+    });
+    queryClient.invalidateQueries({ queryKey: [api.queryRoot, "suppliers"] });
     toast.success(message);
     onOpenChange(false);
   };
 
   const save = useMutation({
     mutationFn: (values: SupplierFormValues) =>
-      supplierId
-        ? orpc.shopOwner.updateSupplier.call({ ...values, id: supplierId })
-        : orpc.shopOwner.createSupplier.call(values),
+      supplierId ? api.update(supplierId, values) : api.create(values),
     onSuccess: () => done(supplierId ? "Supplier updated" : "Supplier added"),
     onError: (error: Error) =>
       toast.error(error.message || "The supplier could not be saved"),
