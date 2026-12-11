@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createEnv } from "@t3-oss/env-core";
 import { z } from "zod";
+import { withPortalOrigins } from "./cors-origins";
 
 export const env = createEnv({
     server: {
@@ -10,7 +11,7 @@ export const env = createEnv({
         CORS_ORIGINS: z
             .string()
             .min(1)
-            .transform((val) => val.split(",").map((s) => s.trim())),
+            .transform((val) => withPortalOrigins(val.split(","))),
         COOKIE_DOMAIN: z.string().optional(),
         NODE_ENV: z
             .enum(["development", "production", "test"])
