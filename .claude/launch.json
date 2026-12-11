@@ -14,6 +14,34 @@
       "runtimeArgs": ["dev:server"],
       "port": 3000,
       "url": "http://api.bikalpo.localhost:3000"
+    },
+    {
+      "name": "server-alt",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--env-file", "apps/server/.env", "apps/server/src/index.ts"],
+      "port": 3100,
+      "url": "http://api.bikalpo.localhost:3100",
+      "env": {
+        "BETTER_AUTH_URL": "http://api.bikalpo.localhost:3100",
+        "CORS_ORIGINS": "http://bikalpo.localhost:3101,http://shop.bikalpo.localhost:3101,http://b2b.bikalpo.localhost:3101,http://warehouse.bikalpo.localhost:3101,http://delivery.bikalpo.localhost:3101,http://sales.bikalpo.localhost:3101,http://localhost:3101"
+      }
+    },
+    {
+      "name": "web-alt",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "web", "exec", "next", "dev", "--port", "3101"],
+      "port": 3101,
+      "url": "http://bikalpo.localhost:3101",
+      "env": {
+        "NEXT_PUBLIC_SERVER_URL": "http://api.bikalpo.localhost:3100",
+        "NEXT_PUBLIC_AUTH_URL": "http://api.bikalpo.localhost:3100",
+        "NEXT_PUBLIC_APP_SUBDOMAIN_URL": "http://bikalpo.localhost:3101",
+        "NEXT_PUBLIC_SHOP_SUBDOMAIN_URL": "http://shop.bikalpo.localhost:3101",
+        "NEXT_PUBLIC_B2B_SUBDOMAIN_URL": "http://b2b.bikalpo.localhost:3101",
+        "NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL": "http://warehouse.bikalpo.localhost:3101",
+        "NEXT_PUBLIC_DELIVERY_SUBDOMAIN_URL": "http://delivery.bikalpo.localhost:3101",
+        "NEXT_PUBLIC_SALES_SUBDOMAIN_URL": "http://sales.bikalpo.localhost:3101"
+      }
     }
   ]
 }
