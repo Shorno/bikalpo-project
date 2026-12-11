@@ -1,0 +1,644 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  BellRing,
+  Eye,
+  Facebook,
+  Globe,
+  MapPin,
+  MessageCircle,
+  Phone,
+  ShoppingCart,
+  Wallet,
+} from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import { getWarehouseStorefrontUrl } from "@/lib/warehouse-storefront-url";
+import { orpc } from "@/utils/orpc";
+
+const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
+
+function formatDate(value: string | Date | null | undefined) {
+  if (!value) return null;
+  return new Date(value).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** Bangladeshi numbers to WhatsApp's international form (8801…). */
+function whatsappNumber(phone: string) {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("880")) return digits;
+  if (digits.startsWith("0")) return `88${digits}`;
+  return digits;
+}
+
+export type SupplierDetailData = Awaited<
+  ReturnType<typeof orpc.shopOwner.getSupplierPageDetail.call>
+>;
+export type SupplierDetailSupplier = SupplierDetailData["supplier"];
+
+/**
+ * Supplier detail for the retailer's Suppliers and Connected Suppliers, in the
+ * client's order (review 2026-12-12): header with balance, Basic and Business
+ * Information side by side, Purchase History, Payment History, Location,
+ * contact buttons, then the action panel (Payment, Purchase, Reminder).
+ */
+export function SupplierDetailView({
+  kind,
+  id,
+  backHref,
+  actions,
+}: {
+  kind: "manual" | "connected";
+  id: string;
+  backHref: string;
+  /** Header buttons, e.g. Edit and Activate/Deactivate. */
+  actions?: (supplier: SupplierDetailSupplier) => ReactNode;
+}) {
+  const detail = useQuery({
+    queryKey: ["shopOwner", "supplierPage", "detail", kind, id],
+    queryFn: () => orpc.shopOwner.getSupplierPageDetail.call({ kind, id }),
+    retry: false,
+  });
+
+  const back = (
+    <Button asChild size="sm" variant="outline" className="w-fit shrink-0">
+      <Link href={backHref}>
+        <ArrowLeft className="size-4" />
+        Back
+      </Link>
+    </Button>
+  );
+
+  if (detail.isLoading) {
+    return (
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Skeleton className="h-44 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
+        </div>
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </div>
+    );
+  }
+
+  if (detail.isError || !detail.data) {
+    return (
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+        {back}
+        <p className="rounded-xl border bg-card p-10 text-center text-sm text-muted-foreground">
+          This supplier could not be found.
+        </p>
+      </div>
+    );
+  }
+
+  const { supplier, purchases, payments } = detail.data;
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <header className="rounded-xl border bg-card shadow-sm">
+        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            {back}
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary">
+              {supplier.name.trim().charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-semibold tracking-tight">
+                {supplier.name}
+              </h1>
+              <p className="truncate text-sm text-muted-foreground tabular-nums">
+                {supplier.code ?? "No supplier ID"}
+              </p>
+            </div>
+          </div>
+          {actions ? (
+            <div className="flex flex-wrap gap-2">{actions(supplier)}</div>
+          ) : null}
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-sm sm:px-5">
+          <p className="flex min-w-0 items-center gap-2 text-muted-foreground">
+            <span
+              aria-hidden
+              className={cn(
+                "size-2 shrink-0 rounded-full",
+                supplier.status === "active" ? "bg-emerald-500" : "bg-zinc-400",
+              )}
+            />
+            <span className="truncate">
+              {supplier.category ? `${supplier.category} Supplier` : "Supplier"}
+            </span>
+          </p>
+          <p className="shrink-0">
+            <span className="text-muted-foreground">Balance: </span>
+            <span
+              className={cn(
+                "font-semibold tabular-nums",
+                supplier.payable > 0 && "text-orange-600",
+              )}
+            >
+              {money(supplier.payable)}
+            </span>
+          </p>
+        </div>
+      </header>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Section title="Basic Information">
+          <InfoList>
+            <Info label="Supplier Name" value={supplier.name} />
+            <Info label="Supplier ID" value={supplier.code} />
+            <Info label="Phone" value={supplier.phone} />
+            <Info label="Email" value={supplier.email} />
+          </InfoList>
+        </Section>
+        <Section title="Business Information">
+          <InfoList>
+            <Info label="Category" value={supplier.category} />
+            <Info
+              label="Status"
+              value={<StatusBadge status={supplier.status} />}
+            />
+            <Info label="Joined Date" value={formatDate(supplier.joinedAt)} />
+            <Info label="Address" value={supplier.location} />
+          </InfoList>
+        </Section>
+      </div>
+
+      <PurchaseHistory purchases={purchases} />
+      <PaymentHistory payments={payments} />
+      <LocationCard supplier={supplier} />
+      <ContactButtons supplier={supplier} />
+      <ActionPanel supplier={supplier} />
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const active = status === "active";
+  return (
+    <Badge
+      variant="outline"
+      className={cn(
+        "text-[11px]",
+        active
+          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+          : "border-zinc-200 bg-zinc-50 text-zinc-600",
+      )}
+    >
+      {active ? "Active" : "Inactive"}
+    </Badge>
+  );
+}
+
+function Section({
+  title,
+  aside,
+  children,
+}: {
+  title: string;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+      <header className="flex items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2.5 sm:px-5">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {aside}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function InfoList({ children }: { children: ReactNode }) {
+  return <dl className="divide-y">{children}</dl>;
+}
+
+/** One "Label : value" row, as in the client's layout. */
+function Info({ label, value }: { label: string; value: ReactNode }) {
+  const empty = value === null || value === undefined || value === "";
+  return (
+    <div className="grid grid-cols-[7.5rem_1fr] items-center gap-3 px-4 py-2.5 sm:grid-cols-[9rem_1fr] sm:px-5">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd
+        className={cn(
+          "min-w-0 break-words text-sm font-medium",
+          empty && "font-normal text-muted-foreground",
+        )}
+      >
+        {empty ? "—" : value}
+      </dd>
+    </div>
+  );
+}
+
+function PurchaseHistory({
+  purchases,
+}: {
+  purchases: SupplierDetailData["purchases"];
+}) {
+  const isMobile = useIsMobile();
+  return (
+    <Section
+      title="Purchase History"
+      aside={
+        <span className="text-xs text-muted-foreground">
+          {purchases.length} {purchases.length === 1 ? "order" : "orders"}
+        </span>
+      }
+    >
+      <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+        {isMobile ? (
+          <colgroup>
+            <col className="w-[38%]" />
+            <col className="w-[22%]" />
+            <col className="w-[20%]" />
+            <col className="w-[20%]" />
+          </colgroup>
+        ) : null}
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead>Order No</TableHead>
+            {isMobile ? null : (
+              <TableHead className="text-right">Items</TableHead>
+            )}
+            <TableHead className="text-right">Amount</TableHead>
+            <TableHead className="text-right">Due</TableHead>
+            <TableHead className="text-right">Action</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {purchases.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={isMobile ? 4 : 5}
+                className="h-20 whitespace-normal text-center text-muted-foreground"
+              >
+                Nothing bought from this supplier yet.
+              </TableCell>
+            </TableRow>
+          ) : (
+            purchases.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell
+                  className={cn(
+                    "font-medium tabular-nums",
+                    isMobile && "truncate",
+                  )}
+                  title={row.number}
+                >
+                  <Link href={row.href} className="hover:underline">
+                    {row.number}
+                  </Link>
+                  {isMobile ? (
+                    <p className="text-[11px] font-normal text-muted-foreground">
+                      {row.items} {row.items === 1 ? "item" : "items"}
+                    </p>
+                  ) : null}
+                </TableCell>
+                {isMobile ? null : (
+                  <TableCell className="text-right tabular-nums">
+                    {row.items}
+                  </TableCell>
+                )}
+                <TableCell className="text-right tabular-nums">
+                  {isMobile
+                    ? row.amount.toLocaleString("en-IN")
+                    : money(row.amount)}
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    "text-right tabular-nums",
+                    row.due > 0 ? "text-orange-600" : "text-muted-foreground",
+                  )}
+                >
+                  {isMobile ? row.due.toLocaleString("en-IN") : money(row.due)}
+                </TableCell>
+                <TableCell className="text-right">
+                  <ViewLink href={row.href} label={row.number} />
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+    </Section>
+  );
+}
+
+function ViewLink({ href, label }: { href: string; label: string }) {
+  const isMobile = useIsMobile();
+  return (
+    <Button
+      asChild
+      size="sm"
+      variant="ghost"
+      className={cn(
+        "h-8 gap-1.5 px-2 text-primary",
+        isMobile && "h-7 px-1.5 text-xs",
+      )}
+    >
+      <Link href={href} aria-label={`View ${label}`}>
+        {isMobile ? null : <Eye className="size-4" />}
+        View
+      </Link>
+    </Button>
+  );
+}
+
+function PaymentHistory({
+  payments,
+}: {
+  payments: SupplierDetailData["payments"];
+}) {
+  const isMobile = useIsMobile();
+  const dash = <span className="text-muted-foreground">—</span>;
+  return (
+    <Section
+      title="Payment History"
+      aside={
+        <span className="text-xs text-muted-foreground">
+          {payments.length} {payments.length === 1 ? "payment" : "payments"}
+        </span>
+      }
+    >
+      <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+        {isMobile ? (
+          <colgroup>
+            <col className="w-[44%]" />
+            <col className="w-[24%]" />
+            <col className="w-[32%]" />
+          </colgroup>
+        ) : null}
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            {isMobile ? (
+              <TableHead>Invoice / Order</TableHead>
+            ) : (
+              <>
+                <TableHead>Invoice No</TableHead>
+                <TableHead>Order No</TableHead>
+                <TableHead>Method</TableHead>
+              </>
+            )}
+            <TableHead className="text-right">Amount</TableHead>
+            <TableHead>Reference</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {payments.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={isMobile ? 3 : 5}
+                className="h-20 whitespace-normal text-center text-muted-foreground"
+              >
+                No payments recorded for this supplier yet.
+              </TableCell>
+            </TableRow>
+          ) : (
+            payments.map((row) => (
+              <TableRow key={row.id}>
+                {isMobile ? (
+                  <TableCell className="truncate tabular-nums">
+                    <p
+                      className="truncate"
+                      title={row.invoiceNumber ?? undefined}
+                    >
+                      {row.invoiceNumber ?? "No invoice"}
+                    </p>
+                    <p
+                      className="truncate text-[11px] text-muted-foreground"
+                      title={row.orderNumber ?? undefined}
+                    >
+                      {row.orderNumber ?? "—"} · {row.method}
+                    </p>
+                  </TableCell>
+                ) : (
+                  <>
+                    <TableCell className="tabular-nums">
+                      {row.invoiceNumber ?? dash}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {row.orderNumber ?? dash}
+                    </TableCell>
+                    <TableCell>{row.method}</TableCell>
+                  </>
+                )}
+                <TableCell className="text-right font-medium tabular-nums">
+                  {isMobile
+                    ? row.amount.toLocaleString("en-IN")
+                    : money(row.amount)}
+                </TableCell>
+                <TableCell
+                  className={cn("tabular-nums", isMobile && "truncate")}
+                  title={row.reference ?? undefined}
+                >
+                  {row.reference ?? dash}
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+    </Section>
+  );
+}
+
+function mapUrl(supplier: SupplierDetailSupplier) {
+  if (supplier.coordinates) {
+    const { lat, lng } = supplier.coordinates;
+    return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  }
+  const address = supplier.location?.trim();
+  return address
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
+    : null;
+}
+
+function LocationCard({ supplier }: { supplier: SupplierDetailSupplier }) {
+  const url = mapUrl(supplier);
+  return (
+    <Section title="Location">
+      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <p className="min-w-0 text-sm">
+          <span className="text-muted-foreground">Address: </span>
+          <span
+            className={cn(
+              "font-medium",
+              !supplier.location && "font-normal text-muted-foreground",
+            )}
+          >
+            {supplier.location || "No address saved"}
+          </span>
+        </p>
+        {url ? (
+          <Button asChild size="sm" variant="outline" className="w-fit">
+            <a href={url} target="_blank" rel="noreferrer">
+              <MapPin className="size-4" />
+              Open In Map
+            </a>
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" className="w-fit" disabled>
+            <MapPin className="size-4" />
+            Open In Map
+          </Button>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+type PanelButton = {
+  label: string;
+  icon: ReactNode;
+  href?: string;
+  external?: boolean;
+  disabledReason?: string;
+};
+
+function ButtonRow({ buttons }: { buttons: PanelButton[] }) {
+  // Three across is tight on a phone, so the icon sits above the label there.
+  const stacked =
+    buttons.length === 3
+      ? "h-auto flex-col gap-1 py-2 text-xs sm:h-9 sm:flex-row sm:gap-2 sm:py-0 sm:text-sm"
+      : undefined;
+  return (
+    <div
+      className={cn(
+        "grid gap-2 p-4 sm:p-5",
+        buttons.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3",
+      )}
+    >
+      {buttons.map((button) =>
+        button.href ? (
+          <Button
+            key={button.label}
+            asChild
+            variant="outline"
+            className={stacked}
+          >
+            {button.external ? (
+              <a href={button.href} target="_blank" rel="noreferrer">
+                {button.icon}
+                {button.label}
+              </a>
+            ) : (
+              <Link href={button.href}>
+                {button.icon}
+                {button.label}
+              </Link>
+            )}
+          </Button>
+        ) : (
+          <Button
+            key={button.label}
+            variant="outline"
+            className={stacked}
+            disabled
+            title={button.disabledReason}
+          >
+            {button.icon}
+            {button.label}
+          </Button>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** Call, WhatsApp, website and Facebook, under Location (client 2026-12-12). */
+function ContactButtons({ supplier }: { supplier: SupplierDetailSupplier }) {
+  const phone = supplier.phone?.trim();
+  return (
+    <section className="rounded-xl border bg-card shadow-sm">
+      <ButtonRow
+        buttons={[
+          {
+            label: "Call",
+            icon: <Phone />,
+            href: phone ? `tel:${phone}` : undefined,
+            disabledReason: "No phone saved for this supplier",
+          },
+          {
+            label: "WhatsApp",
+            icon: <MessageCircle />,
+            href: phone ? `https://wa.me/${whatsappNumber(phone)}` : undefined,
+            external: true,
+            disabledReason: "No phone saved for this supplier",
+          },
+          {
+            label: "Website",
+            icon: <Globe />,
+            href: supplier.storeSlug
+              ? getWarehouseStorefrontUrl(supplier.storeSlug)
+              : undefined,
+            external: true,
+            disabledReason: "No website saved for this supplier",
+          },
+          {
+            label: "Facebook",
+            icon: <Facebook />,
+            disabledReason: "No Facebook page saved for this supplier",
+          },
+        ]}
+      />
+    </section>
+  );
+}
+
+/** Payment, Purchase and Reminder (client 2026-12-12). */
+function ActionPanel({ supplier }: { supplier: SupplierDetailSupplier }) {
+  const manual = supplier.kind === "manual";
+  const store = supplier.storeSlug
+    ? getWarehouseStorefrontUrl(supplier.storeSlug)
+    : undefined;
+  return (
+    <Section title="Action Panel">
+      <ButtonRow
+        buttons={[
+          {
+            label: "Payment",
+            icon: <Wallet />,
+            href: manual ? "/dashboard/finance/payable" : undefined,
+            disabledReason: "Payments to this supplier are not available yet",
+          },
+          {
+            label: "Purchase",
+            icon: <ShoppingCart />,
+            href: manual
+              ? `/dashboard/stock/add?supplier=${supplier.key}`
+              : store,
+            disabledReason: "This supplier has no store to order from",
+          },
+          {
+            label: "Reminder",
+            icon: <BellRing />,
+            disabledReason: "Reminders are coming soon",
+          },
+        ]}
+      />
+    </Section>
+  );
+}

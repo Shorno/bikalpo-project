@@ -152,6 +152,12 @@ import {
   wholesaleCheckoutSubmissionSchema,
 } from "../services/wholesale-checkout";
 import { shopTenantId } from "../shop-portal-scope";
+import {
+  listSupplierPage,
+  supplierPageDetail,
+  supplierPageDetailInput,
+  supplierPageListInput,
+} from "./helpers/retailer-supplier-pages";
 import { resolveActiveProductType } from "./helpers/application-fields";
 import {
   coreVisibleToOwner,
@@ -6503,6 +6509,32 @@ const supplierFormSchema = z.object({
 });
 
 const retailerSupplierQueries = {
+  /** Suppliers / Connected Suppliers list (client review 2026-12-12). */
+  getSupplierPageList: permission("shop_suppliers", "view")
+    .route({
+      method: "POST",
+      path: "/shop-owner/supplier-page/list",
+      tags: ["Shop Owner"],
+      summary: "Supplier list for the retailer's supplier pages",
+    })
+    .input(supplierPageListInput)
+    .handler(({ context, input }) =>
+      listSupplierPage(shopTenantId(context.session.user), input),
+    ),
+
+  /** Supplier detail: basic info, purchase history, payment history. */
+  getSupplierPageDetail: permission("shop_suppliers", "view")
+    .route({
+      method: "POST",
+      path: "/shop-owner/supplier-page/detail",
+      tags: ["Shop Owner"],
+      summary: "Supplier detail for the retailer's supplier pages",
+    })
+    .input(supplierPageDetailInput)
+    .handler(({ context, input }) =>
+      supplierPageDetail(shopTenantId(context.session.user), input),
+    ),
+
   getSuppliers: permission("shop_suppliers", "view")
     .route({
       method: "POST",

@@ -1,7 +1,16 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle2, FileUp, Loader2, Plus, Save, Trash2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  FileUp,
+  Loader2,
+  Plus,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -14,7 +23,13 @@ import { SupplierSearchSelect } from "@/components/features/purchase/supplier-se
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useConfirmManualPurchase,
@@ -58,7 +73,9 @@ type PurchaseRow = {
 
 const dateValue = () => {
   const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 10);
 };
 const createRow = (): PurchaseRow => ({
   exchangeQty: "0",
@@ -90,15 +107,20 @@ export default function AddStockPage() {
   const [productSearch, setProductSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
-    const timeout = window.setTimeout(() => setDebouncedSearch(productSearch.trim()), 250);
+    const timeout = window.setTimeout(
+      () => setDebouncedSearch(productSearch.trim()),
+      250,
+    );
     return () => window.clearTimeout(timeout);
   }, [productSearch]);
-  const { data: productData, isLoading: productsLoading } = useShopProductsForStock(debouncedSearch);
+  const { data: productData, isLoading: productsLoading } =
+    useShopProductsForStock(debouncedSearch);
   const { data: supplierData } = useManualPurchaseSuppliers();
   const { data: accountData } = useManualPurchasePaymentAccounts();
   const saveDraft = useSaveManualPurchaseDraft();
   const confirmPurchase = useConfirmManualPurchase();
-  const products = ((productData as { products?: StockProduct[] } | undefined)?.products ?? []) as StockProduct[];
+  const products = ((productData as { products?: StockProduct[] } | undefined)
+    ?.products ?? []) as StockProduct[];
   const suppliers = supplierData ?? [];
   const paymentAccounts = accountData?.paymentAccounts ?? [];
   const variants = useMemo<StockVariant[]>(
@@ -120,6 +142,11 @@ export default function AddStockPage() {
   const variantFor = (inventoryId: string) => picked.get(inventoryId);
 
   const [supplierId, setSupplierId] = useState("");
+  // The supplier page's Purchase button opens this page with ?supplier=<id>.
+  useEffect(() => {
+    const preset = new URLSearchParams(window.location.search).get("supplier");
+    if (preset && /^\d+$/.test(preset)) setSupplierId(preset);
+  }, []);
   const [billNo, setBillNo] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(dateValue);
   const [entryMode, setEntryMode] = useState<"exchange" | "new">("new");
@@ -133,33 +160,55 @@ export default function AddStockPage() {
   const [note, setNote] = useState("");
   const [rows, setRows] = useState<PurchaseRow[]>([createRow()]);
   const [pickerRowId, setPickerRowId] = useState<string | null>(null);
-  const [attachment, setAttachment] = useState<{ name: string; url: string } | null>(null);
+  const [attachment, setAttachment] = useState<{
+    name: string;
+    url: string;
+  } | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [idempotencyKey] = useState(() => `manual-purchase-${crypto.randomUUID()}`);
+  const [idempotencyKey] = useState(
+    () => `manual-purchase-${crypto.randomUUID()}`,
+  );
 
   const subtotal = useMemo(
-    () => rows.reduce((sum, row) => sum + toAmount(row.quantity) * toAmount(row.unitCost), 0),
+    () =>
+      rows.reduce(
+        (sum, row) => sum + toAmount(row.quantity) * toAmount(row.unitCost),
+        0,
+      ),
     [rows],
   );
-  const total = Math.max(0, subtotal - toAmount(discount) + toAmount(vatAmount));
+  const total = Math.max(
+    0,
+    subtotal - toAmount(discount) + toAmount(vatAmount),
+  );
   const paid = Math.min(total, Math.max(0, toAmount(paidAmount)));
   const due = Math.max(0, total - paid);
   const pending = saveDraft.isPending || confirmPurchase.isPending || uploading;
-  const needsBatch = rows.some((row) => variantFor(row.inventoryId)?.expiryEnabled);
-  const selectedAccount = paymentAccounts.find((item) => item.id === paymentAccountId);
+  const needsBatch = rows.some(
+    (row) => variantFor(row.inventoryId)?.expiryEnabled,
+  );
+  const selectedAccount = paymentAccounts.find(
+    (item) => item.id === paymentAccountId,
+  );
 
   const updateRow = (id: string, field: keyof PurchaseRow, value: string) => {
-    setRows((current) => current.map((row) => (row.id === id ? { ...row, [field]: value } : row)));
+    setRows((current) =>
+      current.map((row) => (row.id === id ? { ...row, [field]: value } : row)),
+    );
   };
 
-  const usedInventoryIds = new Set(rows.map((row) => row.inventoryId).filter(Boolean));
+  const usedInventoryIds = new Set(
+    rows.map((row) => row.inventoryId).filter(Boolean),
+  );
   const pickerOptions: DamagePickerOption[] = variants
     .filter((variant) => !usedInventoryIds.has(String(variant.inventoryId)))
     .map((variant) => ({
       key: String(variant.inventoryId),
       productCode: variant.productCode,
       productName: variant.productName,
-      variantLabel: [variant.brandName, variant.unitLabel].filter(Boolean).join(" · "),
+      variantLabel: [variant.brandName, variant.unitLabel]
+        .filter(Boolean)
+        .join(" · "),
       availableText: `Stock ${variant.currentStock}`,
     }));
 
@@ -170,7 +219,11 @@ export default function AddStockPage() {
     setRows((current) =>
       current.map((row) =>
         row.id === pickerRowId
-          ? { ...row, inventoryId: key, unitCost: row.unitCost || variant.retailPrice || "" }
+          ? {
+              ...row,
+              inventoryId: key,
+              unitCost: row.unitCost || variant.retailPrice || "",
+            }
           : row,
       ),
     );
@@ -181,13 +234,17 @@ export default function AddStockPage() {
   const createSupplier = async (name: string) => {
     const result = await client.shopOwner.createSupplier({ name });
     if (!result.supplier) throw new Error("Could not add the supplier");
-    await queryClient.invalidateQueries({ queryKey: orpc.purchase.getSuppliers.key() });
+    await queryClient.invalidateQueries({
+      queryKey: orpc.purchase.getSuppliers.key(),
+    });
     toast.success(`${name} added as a supplier`);
     return result.supplier.id;
   };
 
   const buildInput = () => {
-    const filled = rows.filter((row) => row.inventoryId && toAmount(row.quantity) > 0);
+    const filled = rows.filter(
+      (row) => row.inventoryId && toAmount(row.quantity) > 0,
+    );
     if (!supplierId) throw new Error("Select a supplier");
     if (filled.length === 0) throw new Error("Add at least one product row");
     // Products with expiry tracking are stocked by batch (client, 2026-11-24).
@@ -195,7 +252,8 @@ export default function AddStockPage() {
       if (!batchNo.trim()) throw new Error("Enter a batch ID");
       if (!expiryDate) throw new Error("Enter an expiry date");
     }
-    if (paid > 0 && !selectedAccount) throw new Error("Select a payment account");
+    if (paid > 0 && !selectedAccount)
+      throw new Error("Select a payment account");
     const items = filled.map((row) => ({
       batchNo: batchNo.trim() || null,
       exchangeQty: entryMode === "exchange" ? toAmount(row.exchangeQty) : 0,
@@ -214,7 +272,8 @@ export default function AddStockPage() {
       locationReference: locationReference.trim() || null,
       note: note.trim() || null,
       paidAmount: paid,
-      paymentAccountId: paid > 0 && selectedAccount ? Number(selectedAccount.id) : null,
+      paymentAccountId:
+        paid > 0 && selectedAccount ? Number(selectedAccount.id) : null,
       paymentMethod: paid > 0 && selectedAccount ? selectedAccount.type : null,
       purchaseDate,
       supplierId: Number(supplierId),
@@ -225,35 +284,52 @@ export default function AddStockPage() {
 
   const submit = async (mode: "confirm" | "draft") => {
     try {
-      const result = mode === "draft"
-        ? await saveDraft.mutateAsync(buildInput())
-        : await confirmPurchase.mutateAsync(buildInput());
+      const result =
+        mode === "draft"
+          ? await saveDraft.mutateAsync(buildInput())
+          : await confirmPurchase.mutateAsync(buildInput());
       if (result.verificationStatus === "on_hold") {
-        toast.error(result.purchase.verificationMessage || "Manual purchase is on hold");
+        toast.error(
+          result.purchase.verificationMessage || "Manual purchase is on hold",
+        );
         return;
       }
-      const bill = result.purchase.supplierInvoiceNo || result.purchase.purchaseNumber;
-      toast.success(mode === "draft"
-        ? `${bill} saved as a verified draft`
-        : `${bill} confirmed and stock added`);
-      router.push(mode === "draft"
-        ? `/dashboard/purchases/manual/${result.purchase.id}`
-        : "/dashboard/stock");
+      const bill =
+        result.purchase.supplierInvoiceNo || result.purchase.purchaseNumber;
+      toast.success(
+        mode === "draft"
+          ? `${bill} saved as a verified draft`
+          : `${bill} confirmed and stock added`,
+      );
+      router.push(
+        mode === "draft"
+          ? `/dashboard/purchases/manual/${result.purchase.id}`
+          : "/dashboard/stock",
+      );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Manual purchase failed");
+      toast.error(
+        error instanceof Error ? error.message : "Manual purchase failed",
+      );
     }
   };
 
   const uploadAttachment = async (file?: File) => {
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) return toast.error("Attachment must be 10 MB or smaller");
+    if (file.size > 10 * 1024 * 1024)
+      return toast.error("Attachment must be 10 MB or smaller");
     setUploading(true);
     try {
-      const result = await client.cloudinary.uploadDocument({ file: await fileToDataUrl(file), folder: "manual-purchases" });
-      if (!result.success) throw new Error(result.error || "Attachment upload failed");
+      const result = await client.cloudinary.uploadDocument({
+        file: await fileToDataUrl(file),
+        folder: "manual-purchases",
+      });
+      if (!result.success)
+        throw new Error(result.error || "Attachment upload failed");
       setAttachment({ name: file.name, url: result.url });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Attachment upload failed");
+      toast.error(
+        error instanceof Error ? error.message : "Attachment upload failed",
+      );
     } finally {
       setUploading(false);
     }
@@ -264,13 +340,39 @@ export default function AddStockPage() {
       <header className="sticky top-0 z-20 border-b bg-background">
         <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <Button asChild size="icon" variant="ghost"><Link aria-label="Back to stock" href="/dashboard/stock"><ArrowLeft /></Link></Button>
-            <div className="min-w-0"><h1 className="truncate text-xl font-bold">Manual Purchase / Add Stock</h1><p className="text-sm text-muted-foreground">One connected inventory, payment, and accounting entry</p></div>
+            <Button asChild size="icon" variant="ghost">
+              <Link aria-label="Back to stock" href="/dashboard/stock">
+                <ArrowLeft />
+              </Link>
+            </Button>
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-bold">
+                Manual Purchase / Add Stock
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                One connected inventory, payment, and accounting entry
+              </p>
+            </div>
           </div>
           <div className="hidden items-center gap-2 sm:flex">
-            <Button asChild variant="outline"><Link href="/dashboard/stock">Cancel</Link></Button>
-            <Button disabled={pending} onClick={() => void submit("draft")} variant="outline"><Save /> Save Draft</Button>
-            <Button disabled={pending} onClick={() => void submit("confirm")}>{pending ? <Loader2 className="animate-spin" /> : <CheckCircle2 />} Confirm & Add Stock</Button>
+            <Button asChild variant="outline">
+              <Link href="/dashboard/stock">Cancel</Link>
+            </Button>
+            <Button
+              disabled={pending}
+              onClick={() => void submit("draft")}
+              variant="outline"
+            >
+              <Save /> Save Draft
+            </Button>
+            <Button disabled={pending} onClick={() => void submit("confirm")}>
+              {pending ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <CheckCircle2 />
+              )}{" "}
+              Confirm & Add Stock
+            </Button>
           </div>
         </div>
       </header>
@@ -278,89 +380,336 @@ export default function AddStockPage() {
       <main className="mx-auto max-w-[1200px] space-y-6 px-4 py-6 sm:px-6">
         <section className="space-y-4 border-b pb-6">
           <div className="flex items-baseline justify-end gap-2">
-            <span className="text-xs font-semibold uppercase text-muted-foreground">Amount</span>
-            <span className="text-2xl font-bold tabular-nums">{money(total)}</span>
+            <span className="text-xs font-semibold uppercase text-muted-foreground">
+              Amount
+            </span>
+            <span className="text-2xl font-bold tabular-nums">
+              {money(total)}
+            </span>
           </div>
           <div className="grid gap-x-4 gap-y-4 md:grid-cols-3">
             <Field htmlFor="payee" label="Payee Name *">
-              <SupplierSearchSelect id="payee" suppliers={suppliers} value={supplierId} onChange={setSupplierId} onCreate={createSupplier} />
+              <SupplierSearchSelect
+                id="payee"
+                suppliers={suppliers}
+                value={supplierId}
+                onChange={setSupplierId}
+                onCreate={createSupplier}
+              />
             </Field>
             <Field htmlFor="bill-no" label="ID / Bill No">
-              <Input id="bill-no" onChange={(event) => setBillNo(event.target.value)} placeholder="Made automatically if blank" value={billNo} />
+              <Input
+                id="bill-no"
+                onChange={(event) => setBillNo(event.target.value)}
+                placeholder="Made automatically if blank"
+                value={billNo}
+              />
             </Field>
             <Field htmlFor="purchase-date" label="Date *">
-              <Input id="purchase-date" onChange={(event) => setPurchaseDate(event.target.value)} type="date" value={purchaseDate} />
+              <Input
+                id="purchase-date"
+                onChange={(event) => setPurchaseDate(event.target.value)}
+                type="date"
+                value={purchaseDate}
+              />
             </Field>
 
-            <Field htmlFor="account" label={`Payment Account ${paid > 0 ? "*" : ""}`}>
-              <Select onValueChange={setPaymentAccountId} value={paymentAccountId}>
-                <SelectTrigger className="w-full" id="account"><SelectValue placeholder="Select cash / bank" /></SelectTrigger>
-                <SelectContent>{paymentAccounts.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} · {item.type === "bank" ? "Bank" : "Cash"} ({money(item.balance)})</SelectItem>)}</SelectContent>
+            <Field
+              htmlFor="account"
+              label={`Payment Account ${paid > 0 ? "*" : ""}`}
+            >
+              <Select
+                onValueChange={setPaymentAccountId}
+                value={paymentAccountId}
+              >
+                <SelectTrigger className="w-full" id="account">
+                  <SelectValue placeholder="Select cash / bank" />
+                </SelectTrigger>
+                <SelectContent>
+                  {paymentAccounts.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name} · {item.type === "bank" ? "Bank" : "Cash"} (
+                      {money(item.balance)})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             </Field>
             <Field htmlFor="paid" label="Total Paid">
-              <Input id="paid" inputMode="decimal" onChange={(event) => setPaidAmount(event.target.value)} value={paidAmount} />
+              <Input
+                id="paid"
+                inputMode="decimal"
+                onChange={(event) => setPaidAmount(event.target.value)}
+                value={paidAmount}
+              />
             </Field>
-            <Field htmlFor="expiry" label={`Expiry Date ${needsBatch ? "*" : ""}`}>
-              <Input id="expiry" min={purchaseDate} onChange={(event) => setExpiryDate(event.target.value)} type="date" value={expiryDate} />
+            <Field
+              htmlFor="expiry"
+              label={`Expiry Date ${needsBatch ? "*" : ""}`}
+            >
+              <Input
+                id="expiry"
+                min={purchaseDate}
+                onChange={(event) => setExpiryDate(event.target.value)}
+                type="date"
+                value={expiryDate}
+              />
             </Field>
 
             <Field htmlFor="batch" label={`Batch ID ${needsBatch ? "*" : ""}`}>
-              <Input id="batch" maxLength={100} onChange={(event) => setBatchNo(event.target.value)} placeholder="e.g. B-2026-11" value={batchNo} />
+              <Input
+                id="batch"
+                maxLength={100}
+                onChange={(event) => setBatchNo(event.target.value)}
+                placeholder="e.g. B-2026-11"
+                value={batchNo}
+              />
             </Field>
             <Field htmlFor="location" label="Location / Reference">
-              <Input id="location" maxLength={200} onChange={(event) => setLocationReference(event.target.value)} placeholder="e.g. Rack B, shelf 3" value={locationReference} />
+              <Input
+                id="location"
+                maxLength={200}
+                onChange={(event) => setLocationReference(event.target.value)}
+                placeholder="e.g. Rack B, shelf 3"
+                value={locationReference}
+              />
             </Field>
             <Field label="Entry Mode">
-              <div className="grid grid-cols-2 overflow-hidden rounded-md border">{(["new", "exchange"] as const).map((mode) => <button className={`h-9 text-sm font-medium capitalize ${entryMode === mode ? "bg-primary text-primary-foreground" : "bg-background"}`} key={mode} onClick={() => setEntryMode(mode)} type="button">{mode}</button>)}</div>
+              <div className="grid grid-cols-2 overflow-hidden rounded-md border">
+                {(["new", "exchange"] as const).map((mode) => (
+                  <button
+                    className={`h-9 text-sm font-medium capitalize ${entryMode === mode ? "bg-primary text-primary-foreground" : "bg-background"}`}
+                    key={mode}
+                    onClick={() => setEntryMode(mode)}
+                    type="button"
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
             </Field>
           </div>
         </section>
 
         <section className="space-y-3">
-          <div><h2 className="text-base font-semibold">Item Entry</h2><p className="text-sm text-muted-foreground">Products in one entry share the batch and expiry above.</p></div>
+          <div>
+            <h2 className="text-base font-semibold">Item Entry</h2>
+            <p className="text-sm text-muted-foreground">
+              Products in one entry share the batch and expiry above.
+            </p>
+          </div>
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-                <tr><th className="w-24 px-3 py-3">ID</th><th className="px-3 py-3">Product Name *</th><th className="px-3 py-3">Variant</th><th className="w-28 px-3 py-3">Qty *</th>{entryMode === "exchange" && <th className="w-28 px-3 py-3">Exchange</th>}<th className="w-32 px-3 py-3">Rate *</th><th className="w-12" /></tr>
+                <tr>
+                  <th className="w-24 px-3 py-3">ID</th>
+                  <th className="px-3 py-3">Product Name *</th>
+                  <th className="px-3 py-3">Variant</th>
+                  <th className="w-28 px-3 py-3">Qty *</th>
+                  {entryMode === "exchange" && (
+                    <th className="w-28 px-3 py-3">Exchange</th>
+                  )}
+                  <th className="w-32 px-3 py-3">Rate *</th>
+                  <th className="w-12" />
+                </tr>
               </thead>
-              <tbody>{rows.map((row) => {
-                const selected = variantFor(row.inventoryId);
-                return <tr className="border-t" key={row.id}>
-                  <td className="px-3 py-2 text-xs tabular-nums text-muted-foreground">{selected?.productCode ?? "—"}</td>
-                  <td className="px-3 py-2">
-                    <button className="flex h-9 w-full min-w-48 items-center rounded-md border px-3 text-left hover:bg-muted/50" onClick={() => setPickerRowId(row.id)} type="button">
-                      {selected ? <span className="truncate font-medium">{selected.productName}</span> : <span className="flex items-center gap-1.5 text-muted-foreground"><Plus className="size-4" /> Select product</span>}
-                    </button>
-                  </td>
-                  <td className="px-3 py-2 text-muted-foreground">{selected ? [selected.brandName, selected.unitLabel].filter(Boolean).join(" · ") : "—"}</td>
-                  <td className="px-3 py-2"><Input aria-label="Quantity" className="w-24" inputMode="decimal" onChange={(event) => updateRow(row.id, "quantity", event.target.value)} value={row.quantity} /></td>
-                  {entryMode === "exchange" && <td className="px-3 py-2"><Input aria-label="Exchange quantity" className="w-24" inputMode="decimal" onChange={(event) => updateRow(row.id, "exchangeQty", event.target.value)} value={row.exchangeQty} /></td>}
-                  <td className="px-3 py-2"><Input aria-label="Rate" className="w-28" inputMode="decimal" onChange={(event) => updateRow(row.id, "unitCost", event.target.value)} value={row.unitCost} /></td>
-                  <td className="px-3 py-2"><Button aria-label="Remove row" disabled={rows.length === 1} onClick={() => setRows((current) => current.filter((item) => item.id !== row.id))} size="icon" variant="ghost"><Trash2 /></Button></td>
-                </tr>;
-              })}</tbody>
+              <tbody>
+                {rows.map((row) => {
+                  const selected = variantFor(row.inventoryId);
+                  return (
+                    <tr className="border-t" key={row.id}>
+                      <td className="px-3 py-2 text-xs tabular-nums text-muted-foreground">
+                        {selected?.productCode ?? "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <button
+                          className="flex h-9 w-full min-w-48 items-center rounded-md border px-3 text-left hover:bg-muted/50"
+                          onClick={() => setPickerRowId(row.id)}
+                          type="button"
+                        >
+                          {selected ? (
+                            <span className="truncate font-medium">
+                              {selected.productName}
+                            </span>
+                          ) : (
+                            <span className="flex items-center gap-1.5 text-muted-foreground">
+                              <Plus className="size-4" /> Select product
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {selected
+                          ? [selected.brandName, selected.unitLabel]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input
+                          aria-label="Quantity"
+                          className="w-24"
+                          inputMode="decimal"
+                          onChange={(event) =>
+                            updateRow(row.id, "quantity", event.target.value)
+                          }
+                          value={row.quantity}
+                        />
+                      </td>
+                      {entryMode === "exchange" && (
+                        <td className="px-3 py-2">
+                          <Input
+                            aria-label="Exchange quantity"
+                            className="w-24"
+                            inputMode="decimal"
+                            onChange={(event) =>
+                              updateRow(
+                                row.id,
+                                "exchangeQty",
+                                event.target.value,
+                              )
+                            }
+                            value={row.exchangeQty}
+                          />
+                        </td>
+                      )}
+                      <td className="px-3 py-2">
+                        <Input
+                          aria-label="Rate"
+                          className="w-28"
+                          inputMode="decimal"
+                          onChange={(event) =>
+                            updateRow(row.id, "unitCost", event.target.value)
+                          }
+                          value={row.unitCost}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Button
+                          aria-label="Remove row"
+                          disabled={rows.length === 1}
+                          onClick={() =>
+                            setRows((current) =>
+                              current.filter((item) => item.id !== row.id),
+                            )
+                          }
+                          size="icon"
+                          variant="ghost"
+                        >
+                          <Trash2 />
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
             </table>
           </div>
-          <Button onClick={() => setRows((current) => [...current, createRow()])} variant="outline"><Plus /> Add Row</Button>
+          <Button
+            onClick={() => setRows((current) => [...current, createRow()])}
+            variant="outline"
+          >
+            <Plus /> Add Row
+          </Button>
         </section>
 
         <section className="grid gap-6 border-y py-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="grid gap-5 sm:grid-cols-2">
-            <Field label="Attachment"><input accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => void uploadAttachment(event.target.files?.[0])} ref={attachmentInput} type="file" /><button className="flex min-h-28 w-full flex-col items-center justify-center rounded-md border border-dashed text-sm" onClick={() => attachmentInput.current?.click()} type="button">{uploading ? <Loader2 className="mb-2 animate-spin" /> : <FileUp className="mb-2" />}<span className="font-medium">{attachment?.name || "Add attachment"}</span><span className="text-xs text-muted-foreground">PDF or photo, max 10 MB</span></button></Field>
-            <Field htmlFor="note" label="Note"><Textarea className="min-h-28" id="note" onChange={(event) => setNote(event.target.value)} value={note} /></Field>
+            <Field label="Attachment">
+              <input
+                accept="application/pdf,image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(event) =>
+                  void uploadAttachment(event.target.files?.[0])
+                }
+                ref={attachmentInput}
+                type="file"
+              />
+              <button
+                className="flex min-h-28 w-full flex-col items-center justify-center rounded-md border border-dashed text-sm"
+                onClick={() => attachmentInput.current?.click()}
+                type="button"
+              >
+                {uploading ? (
+                  <Loader2 className="mb-2 animate-spin" />
+                ) : (
+                  <FileUp className="mb-2" />
+                )}
+                <span className="font-medium">
+                  {attachment?.name || "Add attachment"}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  PDF or photo, max 10 MB
+                </span>
+              </button>
+            </Field>
+            <Field htmlFor="note" label="Note">
+              <Textarea
+                className="min-h-28"
+                id="note"
+                onChange={(event) => setNote(event.target.value)}
+                value={note}
+              />
+            </Field>
           </div>
           <div className="space-y-3 rounded-md bg-muted/30 p-4 text-sm">
-            <Total label="Subtotal" value={money(subtotal)} /><div className="flex items-center justify-between gap-4"><Label htmlFor="discount">Discount</Label><Input className="w-32 text-right" id="discount" inputMode="decimal" onChange={(event) => setDiscount(event.target.value)} value={discount} /></div><div className="flex items-center justify-between gap-4"><Label htmlFor="vat">VAT / Tax</Label><Input className="w-32 text-right" id="vat" inputMode="decimal" onChange={(event) => setVatAmount(event.target.value)} value={vatAmount} /></div>
-            <div className="border-t pt-3"><Total bold label="Amount" value={money(total)} /></div><Total label="Total Paid" value={money(paid)} /><Total bold className={due > 0 ? "text-amber-700" : "text-emerald-700"} label="Amount Due" value={money(due)} />
+            <Total label="Subtotal" value={money(subtotal)} />
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="discount">Discount</Label>
+              <Input
+                className="w-32 text-right"
+                id="discount"
+                inputMode="decimal"
+                onChange={(event) => setDiscount(event.target.value)}
+                value={discount}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="vat">VAT / Tax</Label>
+              <Input
+                className="w-32 text-right"
+                id="vat"
+                inputMode="decimal"
+                onChange={(event) => setVatAmount(event.target.value)}
+                value={vatAmount}
+              />
+            </div>
+            <div className="border-t pt-3">
+              <Total bold label="Amount" value={money(total)} />
+            </div>
+            <Total label="Total Paid" value={money(paid)} />
+            <Total
+              bold
+              className={due > 0 ? "text-amber-700" : "text-emerald-700"}
+              label="Amount Due"
+              value={money(due)}
+            />
           </div>
         </section>
-        <div className="flex flex-col gap-2 pb-8 sm:hidden"><Button disabled={pending} onClick={() => void submit("confirm")}><CheckCircle2 /> Confirm & Add Stock</Button><Button disabled={pending} onClick={() => void submit("draft")} variant="outline"><Save /> Save Draft</Button><Button asChild variant="ghost"><Link href="/dashboard/stock"><X /> Cancel</Link></Button></div>
+        <div className="flex flex-col gap-2 pb-8 sm:hidden">
+          <Button disabled={pending} onClick={() => void submit("confirm")}>
+            <CheckCircle2 /> Confirm & Add Stock
+          </Button>
+          <Button
+            disabled={pending}
+            onClick={() => void submit("draft")}
+            variant="outline"
+          >
+            <Save /> Save Draft
+          </Button>
+          <Button asChild variant="ghost">
+            <Link href="/dashboard/stock">
+              <X /> Cancel
+            </Link>
+          </Button>
+        </div>
       </main>
 
       <DamageProductPicker
         open={pickerRowId !== null}
-        onOpenChange={(open) => { if (!open) setPickerRowId(null); }}
+        onOpenChange={(open) => {
+          if (!open) setPickerRowId(null);
+        }}
         search={productSearch}
         onSearchChange={setProductSearch}
         loading={productsLoading}
@@ -373,10 +722,40 @@ export default function AddStockPage() {
   );
 }
 
-function Field({ children, htmlFor, label }: { children: React.ReactNode; htmlFor?: string; label: string }) {
-  return <div className="space-y-1.5"><Label htmlFor={htmlFor}>{label}</Label>{children}</div>;
+function Field({
+  children,
+  htmlFor,
+  label,
+}: {
+  children: React.ReactNode;
+  htmlFor?: string;
+  label: string;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
+    </div>
+  );
 }
 
-function Total({ bold, className = "", label, value }: { bold?: boolean; className?: string; label: string; value: string }) {
-  return <div className={`flex justify-between ${bold ? "text-base font-bold" : ""} ${className}`}><span>{label}</span><span className="tabular-nums">{value}</span></div>;
+function Total({
+  bold,
+  className = "",
+  label,
+  value,
+}: {
+  bold?: boolean;
+  className?: string;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div
+      className={`flex justify-between ${bold ? "text-base font-bold" : ""} ${className}`}
+    >
+      <span>{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
 }

@@ -10,8 +10,8 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 
 | Phase | What | Size | Status |
 |---|---|---|---|
-| 1 | Quick fixes: admin Inventory Rules font (F1); wholesaler Orders header, KPIs, text (part of F11) | S | Built and checked in the browser (admin, wholesaler) 2026-12-12. Not committed |
-| 2 | Supplier list and detail, retailer (F3, F4) | M | Not started |
+| 1 | Quick fixes: admin Inventory Rules font (F1); wholesaler Orders header, KPIs, text (part of F11) | S | Built and checked in the browser (admin, wholesaler) 2026-12-12. Committed 5e04f47b |
+| 2 | Supplier list and detail, retailer (F3, F4) | M | Built and checked in the browser (retailer, desktop and phone) 2026-12-12. Not committed |
 | 3 | Supplier payment works, and Payment History fills (F5) | M | Not started |
 | 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Not started |
 | 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Not started |
@@ -82,6 +82,26 @@ Retailer panel → Suppliers.
 - "Category" is one hand-picked product category on the supplier form, shown as "None" when blank (l.423). The location showing in its place is what Rony saw. Check the form's category select.
 - Reuse the purchase filter parts: `CatalogFilterPanel` + `FilterSelect`, as in `purchase-order-list-view.tsx` l.120–161.
 - In the meeting the retailer's list had both platform **warehouses** (`connected-suppliers`) and manual **suppliers** (`suppliers`). Confirm Rony means both get this layout. Feature 6 suggests one Suppliers list holding both kinds.
+
+**Decisions (user, 2026-12-12):**
+- **Category** = the product category the supplier supplies, picked from the existing categories on the supplier form. Fix the select so it can be picked, and show it in the Category column (Location gets its own column).
+- **Two pages, same layout**: manual `suppliers` and platform `connected-suppliers` both get the new filter, columns, 30 rows and the trimmed detail page.
+- **Detail keeps only** header, Basic Information, Purchase History and Payment History. Everything else goes: summary cards, Due Alert, Bill, Expense, Advance, Product Supply Breakdown and reminders.
+
+**Built 2026-12-12 (Phase 2, F3 + F4):**
+- New API `shopOwner.getSupplierPageList` / `getSupplierPageDetail` (`packages/api/src/routers/helpers/retailer-supplier-pages.ts`) serves both kinds the same way. The old supplier procedures are untouched.
+- Shared UI in `apps/web/components/features/suppliers/`: `supplier-list-view.tsx`, `supplier-detail-view.tsx`, `supplier-form-dialog.tsx`. The four pages (`suppliers`, `suppliers/[id]`, `connected-suppliers`, `connected-suppliers/[id]`) are thin wrappers now.
+- List: Date Range / Status / Name filter plus search, 30 rows a page. Columns exactly per the client's table (user, 2026-12-12): ID, Supplier Name, Location, Purchase (last 12M, or the picked range), Action (View). Category is not a list column; it shows on the detail page. Phone: ID, Name (location under it), Purchase, Action.
+- Supplier ID: manual = `SUP-` + id padded to 4 (no supplier code field yet); connected = the warehouse application number.
+- Category: manual = the category picked on the supplier form (select fixed: it now opens as a popper inside the dialog); connected = the warehouse's top stocked category, else top ordered.
+- Detail, in the client's order (user's layout, 2026-12-12):
+  1. Header: Back, avatar, name, Supplier ID; Edit and Activate/Deactivate (manual only; Delete sits in the "⋯" menu). Under it: "● {Category} Supplier" and Balance (what the shop still owes).
+  2. Basic Information (Supplier Name, Supplier ID, Phone, Email) beside Business Information (Category, Status, Joined Date, Address).
+  3. Purchase History: Order No, Items, Amount, Due, Action (View opens the PO detail).
+  4. Payment History: Invoice No, Order No, Method, Amount, Reference. Rows come from the real `payment` table (by purchase/order) plus ledger `supplier_payment` rows. Invoice No = the supplier's bill number (manual) or the allocated invoice (connected); Reference = the payment's reference or transaction ID.
+  5. Location: address with Open In Map (Google Maps, by the wholesaler's map pin when saved, else by the address).
+  6. Call, WhatsApp, Website, Facebook. Website = the wholesaler's store. Facebook has no field anywhere, so it stays disabled until one is added (needs a migration).
+  7. Action Panel: Payment (manual: Finance → Payable, until Phase 3 adds per-invoice pay; connected: disabled), Purchase (manual: Add Stock with this supplier picked; connected: the wholesaler's store), Reminder (disabled; reminders were set aside in the meeting).
 
 ## Feature 4: Supplier detail (retailer)
 
