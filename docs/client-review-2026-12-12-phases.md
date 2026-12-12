@@ -14,7 +14,7 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 | 2 | Supplier list and detail, retailer and wholesaler (F3, F4) | M | Built and checked in the browser (desktop and phone) 2026-12-12. Committed: retailer 69946bfe, wholesaler in the commit after it |
 | 3 | Supplier payment works, and Payment History fills (F5) | M | Manual suppliers built and checked 2026-12-12 (uncommitted); connected suppliers and Finance left as they are |
 | 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Built and checked in the browser (both portals, desktop and phone) 2026-12-12, uncommitted |
-| 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Not started |
+| 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Built and checked in the browser (desktop, 1024px, phone) 2026-12-12, uncommitted |
 | 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Not started |
 | 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Done, committed a0bb8257 (pulled ahead of Phase 3) |
 | 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Not started |
@@ -298,6 +298,25 @@ Wholesaler panel → Order Management.
 - The 5 KPI cards and the description strip are gone, for every tab, not only All.
 - Salesman, Estimate and Pre-Order tabs are still shown and still disabled.
 - The API still returns `trend`/`trendSummary`. Drop them in Phase 5.
+
+**Phase 5 built 2026-12-12:**
+- Filter = the Purchase Orders filter: search, Date Range (Today, Last 7 days, This month, This year), Status, Name (every customer who has ordered). The Payment filter is gone (user OK'd).
+- Columns: Order ID, Customer (+phone), Type, Items, Amount, Status, Action (View).
+  - Order IDs no longer wrap.
+  - Status has its own gap after Amount.
+  - Long status labels wrap below 1280px.
+  - Below 1280px the Type moves under the customer name, so all columns fit at 1024px.
+- 30 rows a page with the Purchase Orders pager. Phone view follows Purchase Orders: short ID, type under the name, icon-only status, row tap opens the order.
+- **Direct rule** (client): a "direct" order whose buyer has **no salesman assigned** (`customer_assignment` for this wholesaler).
+  - A "direct" order from an assigned customer counts as **Salesman**: shown in the Type column and in the Salesman tab.
+  - The Salesman tab is now enabled. Estimate and Pre-Order stay disabled.
+  - Algoverse: Zenstore 4 Direct; Shorno XYZ + TechLand 8 Salesman.
+- API `warehouse.getOrderOverview`:
+  - New inputs `since` (Date Range) and `customer` (Name).
+  - New outputs: `customers` list and per-row `type`.
+  - Default limit 30.
+  - `trend`/`trendSummary` removed.
+- Left for Phase 6: the order detail's source badge still reads the stored `orderSource`, so a Salesman order shows "Direct" there.
 
 **Now** (`warehouse/.../order-management/page.tsx`, columns in `_components/order-columns.tsx`):
 - Title and subtitle "{warehouse} · Review and manage retailer orders"; one top-right link, Dispatch Board.

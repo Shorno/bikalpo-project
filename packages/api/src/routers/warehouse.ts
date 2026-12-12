@@ -2532,21 +2532,34 @@ const orderDateFilterInput = z
   .enum(["today", "this_month", "custom", "all"])
   .default("all");
 
-type OrderTrendSource = "direct" | "salesman" | "estimate" | "preOrder";
-type OrderTrendBucket = Record<OrderTrendSource, number> & { all: number };
+/**
+ * Whether the order's buyer has a salesman assigned by this wholesaler. Per
+ * the client (review 2026-12-12), a Direct order is an online order from a
+ * customer with no salesman; one from an assigned customer counts as Salesman.
+ */
+const orderBuyerHasSalesman = sql<boolean>`exists (
+  select 1 from customer_assignment ca
+  where ca.warehouse_id = ${order.warehouseId}
+    and ca.customer_id = ${order.userId}
+)`;
 
-function createOrderTrendBucket(): OrderTrendBucket {
-  return { all: 0, direct: 0, salesman: 0, estimate: 0, preOrder: 0 };
-}
-
-function normalizeOrderTrendSource(
-  source: string | null,
-): OrderTrendSource | null {
-  if (source === "direct") return "direct";
-  if (source === "salesman") return "salesman";
-  if (source === "estimate") return "estimate";
-  if (source === "pre_order") return "preOrder";
-  return null;
+function orderTypeCondition(
+  type: "direct" | "salesman" | "estimate" | "pre_order",
+) {
+  switch (type) {
+    case "direct":
+      return and(
+        eq(order.orderSource, "direct"),
+        sql`not ${orderBuyerHasSalesman}`,
+      )!;
+    case "salesman":
+      return or(
+        eq(order.orderSource, "salesman"),
+        and(eq(order.orderSource, "direct"), orderBuyerHasSalesman),
+      )!;
+    default:
+      return eq(order.orderSource, type);
+  }
 }
 
 function getOrderStatusCondition(
@@ -2844,9 +2857,14 @@ const orderQueries = {
         dateRange: orderDateFilterInput,
         dateFrom: z.string().optional(),
         dateTo: z.string().optional(),
+        /** Orders placed at or after this instant (the Date Range filter). */
+        since: z.string().datetime().optional(),
+        /** The buyer's user id (the Name filter). */
+        customer: z.string().optional(),
         search: z.string().optional(),
         page: z.number().default(1),
-        limit: z.number().default(20),
+        // 30 rows a page, like Purchase Orders (client 2026-12-12).
+        limit: z.number().default(30),
       }),
     )
     .handler(async ({ context, input }) => {
@@ -2864,19 +2882,14 @@ const orderQueries = {
         eq(order.warehouseId, userId),
         eq(order.orderType, "b2b"),
       ];
-      const trendToday = new Date();
-      trendToday.setHours(0, 0, 0, 0);
-      const trendStart = new Date(trendToday);
-      trendStart.setDate(trendToday.getDate() - 13);
-
       const sourceSummary = await db
         .select({
           direct:
-            sql<number>`COUNT(*) FILTER (WHERE ${order.orderSource} = 'direct')`.mapWith(
+            sql<number>`COUNT(*) FILTER (WHERE ${orderTypeCondition("direct")})`.mapWith(
               Number,
             ),
           salesman:
-            sql<number>`COUNT(*) FILTER (WHERE ${order.orderSource} = 'salesman')`.mapWith(
+            sql<number>`COUNT(*) FILTER (WHERE ${orderTypeCondition("salesman")})`.mapWith(
               Number,
             ),
           estimate:
@@ -2894,7 +2907,11 @@ const orderQueries = {
       const conditions: SQL[] = [...baseConditions];
 
       if (input.source !== "all") {
-        conditions.push(eq(order.orderSource, input.source));
+        conditions.push(orderTypeCondition(input.source));
+      }
+      if (input.customer) conditions.push(eq(order.userId, input.customer));
+      if (input.since) {
+        conditions.push(gte(order.createdAt, new Date(input.since)));
       }
 
       const statusCondition = getOrderStatusCondition(input.status);
@@ -2929,7 +2946,7 @@ const orderQueries = {
 
       const where = and(...conditions);
 
-      const [orders, countResult, trendOrders] = await Promise.all([
+      const [orders, countResult, buyers] = await Promise.all([
         db
           .select({
             id: order.id,
@@ -2956,6 +2973,7 @@ const orderQueries = {
             buyerName: user.name,
             buyerShopName: user.shopName,
             buyerWarehouseName: user.warehouseName,
+            buyerHasSalesman: orderBuyerHasSalesman,
           })
           .from(order)
           .leftJoin(user, eq(order.userId, user.id))
@@ -2968,13 +2986,17 @@ const orderQueries = {
           .from(order)
           .leftJoin(user, eq(order.userId, user.id))
           .where(where),
+        // Everyone who has ordered, for the Name filter.
         db
-          .select({
-            createdAt: order.createdAt,
-            orderSource: order.orderSource,
+          .selectDistinct({
+            id: order.userId,
+            name: user.name,
+            shopName: user.shopName,
+            warehouseName: user.warehouseName,
           })
           .from(order)
-          .where(and(...baseConditions, gte(order.createdAt, trendStart))),
+          .innerJoin(user, eq(order.userId, user.id))
+          .where(and(...baseConditions)),
       ]);
 
       const orderIds = orders.map((o) => o.id);
@@ -3050,56 +3072,18 @@ const orderQueries = {
         estimate: 0,
         preOrder: 0,
       };
-      const trendBuckets = new Map<string, OrderTrendBucket>();
-      const trendDays = Array.from({ length: 14 }, (_, index) => {
-        const date = new Date(trendStart);
-        date.setDate(trendStart.getDate() + index);
-        const key = localDateStamp(date);
-        trendBuckets.set(key, createOrderTrendBucket());
-        return {
-          key,
-          label: date.toLocaleDateString("en-US", {
-            month: "short",
-            day: "numeric",
-          }),
-        };
-      });
-
-      for (const trendOrder of trendOrders) {
-        const sourceKey = normalizeOrderTrendSource(trendOrder.orderSource);
-        if (!sourceKey) continue;
-        const bucket = trendBuckets.get(localDateStamp(trendOrder.createdAt));
-        if (!bucket) continue;
-        bucket.all += 1;
-        bucket[sourceKey] += 1;
-      }
-
-      const trendSummary = {
-        current: createOrderTrendBucket(),
-        previous: createOrderTrendBucket(),
-      };
-      for (const [index, day] of trendDays.entries()) {
-        const bucket = trendBuckets.get(day.key) ?? createOrderTrendBucket();
-        const target = index < 7 ? trendSummary.previous : trendSummary.current;
-        target.all += bucket.all;
-        target.direct += bucket.direct;
-        target.salesman += bucket.salesman;
-        target.estimate += bucket.estimate;
-        target.preOrder += bucket.preOrder;
-      }
-
       return {
         warehouse: {
           label:
             warehouseUser?.warehouseName || warehouseUser?.name || "Warehouse",
         },
         summary,
-        trend: trendDays.slice(7).map((day) => ({
-          date: day.key,
-          label: day.label,
-          ...(trendBuckets.get(day.key) ?? createOrderTrendBucket()),
-        })),
-        trendSummary,
+        customers: buyers
+          .map((buyer) => ({
+            value: buyer.id,
+            label: buyer.warehouseName || buyer.shopName || buyer.name,
+          }))
+          .sort((x, y) => x.label.localeCompare(y.label)),
         orders: orders.map((o) => {
           const rowInvoice = invoiceByOrderId.get(o.id);
           const rowDelivery = rowInvoice
@@ -3114,6 +3098,10 @@ const orderQueries = {
               o.buyerName ||
               o.shippingName,
             itemCount: itemCounts.get(o.id) ?? 0,
+            type:
+              o.orderSource === "direct" && o.buyerHasSalesman
+                ? ("salesman" as const)
+                : o.orderSource,
             firstItemName: firstItems.get(o.id) ?? null,
             requiresBuyerAcceptance:
               !!o.modifiedByWarehouseAt &&
