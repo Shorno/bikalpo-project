@@ -37,6 +37,7 @@ import {
   PromotionCodeControl,
 } from "@/components/checkout/checkout-controls";
 import { CylinderSaleModeToggle } from "@/components/features/warehouse/cylinder-sale-mode-toggle";
+import { WarehouseFollowButton } from "@/components/features/warehouse/warehouse-follow-button";
 import {
   type WarehouseCylinderSaleMode,
   WarehouseProductCardSkeleton,
@@ -1827,6 +1828,10 @@ export default function WarehouseStorefrontPage() {
                 </div>
               </div>
             </div>
+            <WarehouseFollowButton
+              warehouseId={warehouse.id}
+              className="shrink-0"
+            />
           </div>
         </div>
       </div>

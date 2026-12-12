@@ -1,28 +1,34 @@
 "use client";
 
-import { useState } from "react";
 import {
   Building2,
-  MapPin,
-  Truck,
-  UserPlus,
-  UserCheck,
-  MessageCircle,
-  X,
-  Phone,
-  Mail,
   Clock,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Truck,
+  X,
 } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { WarehouseFollowButton } from "./warehouse-follow-button";
 
 interface WarehouseInfoHeaderProps {
+  warehouseId: string;
   name: string;
   location: string;
   deliveryCoverage: string;
   image?: string;
 }
 
-function ContactModal({ name, onClose }: { name: string; onClose: () => void }) {
+function ContactModal({
+  name,
+  onClose,
+}: {
+  name: string;
+  onClose: () => void;
+}) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -57,7 +63,9 @@ function ContactModal({ name, onClose }: { name: string; onClose: () => void }) 
                 <Phone className="w-5 h-5 text-white" />
               </div>
               <div>
-                <p className="text-sm font-medium text-gray-900">Call Warehouse</p>
+                <p className="text-sm font-medium text-gray-900">
+                  Call Warehouse
+                </p>
                 <p className="text-xs text-gray-500">+880 1700-000000</p>
               </div>
             </a>
@@ -80,8 +88,12 @@ function ContactModal({ name, onClose }: { name: string; onClose: () => void }) 
                 <Clock className="w-5 h-5 text-white" />
               </div>
               <div>
-                <p className="text-sm font-medium text-gray-900">Business Hours</p>
-                <p className="text-xs text-gray-500">Sat - Thu, 9:00 AM - 6:00 PM</p>
+                <p className="text-sm font-medium text-gray-900">
+                  Business Hours
+                </p>
+                <p className="text-xs text-gray-500">
+                  Sat - Thu, 9:00 AM - 6:00 PM
+                </p>
               </div>
             </div>
           </div>
@@ -100,12 +112,12 @@ function ContactModal({ name, onClose }: { name: string; onClose: () => void }) 
 }
 
 export function WarehouseInfoHeader({
+  warehouseId,
   name,
   location,
   deliveryCoverage,
   image,
 }: WarehouseInfoHeaderProps) {
-  const [isFollowing, setIsFollowing] = useState(false);
   const [showContact, setShowContact] = useState(false);
 
   return (
@@ -138,28 +150,7 @@ export function WarehouseInfoHeader({
 
             {/* Action Buttons */}
             <div className="flex items-center gap-2 mt-2 md:mt-0">
-              <Button
-                variant={isFollowing ? "default" : "outline"}
-                size="sm"
-                onClick={() => setIsFollowing(!isFollowing)}
-                className={
-                  isFollowing
-                    ? "gap-1.5 bg-blue-600 text-white hover:bg-blue-700"
-                    : "gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800"
-                }
-              >
-                {isFollowing ? (
-                  <>
-                    <UserCheck className="w-4 h-4" />
-                    Following
-                  </>
-                ) : (
-                  <>
-                    <UserPlus className="w-4 h-4" />
-                    Follow Warehouse
-                  </>
-                )}
-              </Button>
+              <WarehouseFollowButton warehouseId={warehouseId} />
               <Button
                 variant="outline"
                 size="sm"

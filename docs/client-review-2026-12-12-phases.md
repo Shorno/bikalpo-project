@@ -17,7 +17,7 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 | 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Built and checked in the browser (desktop, 1024px, phone) 2026-12-12, uncommitted |
 | 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Built and checked in the browser (desktop and phone) 2026-12-12, uncommitted |
 | 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Done, committed a0bb8257 (pulled ahead of Phase 3) |
-| 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Not started |
+| 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Built and checked in the browser (retailer and wholesaler, desktop and phone) 2026-12-12, uncommitted; migration 0108 applied; admin banner slider left for later |
 | 9 | Estimates under the Sales nav group, usable with no salesman: `salesmanId` nullable, migration (F10) | M–L | Not started |
 | 10 | Returns list filter, with the returns work (F13) | S | Waits on the returns feature |
 | — | Salesman panel data fix; send Rony the salesman login | S | Not started |
@@ -248,7 +248,24 @@ Behaviour:
 - The card shows the fields from Rony's doc design. Lay the page out as in the doc.
 - The followed wholesaler sees a **follower count** that goes up by one.
 
-**Now:**
+**Phase 8 built 2026-12-12** (user's answers the same day):
+- Migration 0108 (applied, additive): `warehouse_follower` (follower_id, follower_type shop|warehouse, warehouse_id, created_at; one row per pair; can't follow yourself).
+- API `warehouseFollow` (`packages/api/src/routers/warehouse-follow.ts`):
+  - `status` (public): follower count, and whether the viewer can follow / follows.
+  - `follow` / `unfollow`: retailer (shop owner or staff with the "Connected Suppliers" permission, network module) or wholesaler; the target must be a wholesaler.
+  - `following`: the Following page data, with search, Type and sort.
+  - `myFollowerCount`: for the wholesaler's own My Store.
+- Consumers keep following retailers (`shop_follower`) as today: user chose to read Rony's rule as "consumers can't follow wholesalers".
+- Follow button + follower count on the wholesaler's public store (`/w/[slug]`) and on the older shop-side storefront header (its Follow was on-screen only before). The wholesaler sees only the count on its own store.
+- Wholesaler My Store shows "N followers" in the header (hover: retailers / wholesalers split).
+- Following page in both panels (`/dashboard/following`, sidebar: retailer "Network" group, wholesaler "Network Stores" group), from Rony's mock:
+  - search "Search followed stores...", Type (business category from the approved wholesaler application), Sort (Recently Followed, Oldest Followed, Name);
+  - two cards per row (one on phones); card = image slider (auto every 4 s, swipe, dots, pauses on hover), name, area + district, category; tapping the card or a photo opens the store.
+  - Slider photos = up to 5 photos of products the wholesaler stocks (user's choice; no store photo gallery exists). A wholesaler with no products shows its initial.
+  - The mock's admin-controlled banner slider at the top is **left out** until an admin banner feature is built (user's choice).
+- The mock has no Unfollow on the card; unfollow is from the store's Following button.
+
+**Before Phase 8:**
 - The only follow table is `shop_follower` (`packages/db/src/schema/shop-follower.ts`), linking consumer → retailer shop.
 - The consumer storefront has a working Follow and count (`customer.setShopFollow`, `components/storefront/retailer-storefront.tsx`). Rony now says **consumers can't follow**, so remove or hide that (confirm first, since it works today).
 - On a warehouse storefront viewed by a retailer (`components/features/warehouse/warehouse-info-header.tsx` l.108–159), "Follow Warehouse" is local `useState` only and is never saved.
@@ -385,10 +402,10 @@ Wholesaler panel → Order Management.
 1. Invoice preview: image or PDF? Keep a Download/Print button?
 2. Supplier "Category": category of what (product category supplied, or a supplier type)? Where does it come from?
 3. The block he struck out on supplier and customer detail. Confirm which one from the doc.
-4. Follow card fields: confirm from the doc design.
+4. Follow card fields: answered by Rony's mock (2026-12-12). Still open: the admin banner slider at the top of Following.
 5. Estimates for retailers too, or only wholesalers?
 6. Approved Qty: if approved > stock, block it or warn?
-7. Consumers following a retailer works today (storefront Follow + count). Remove it, as "consumers can't follow" says, or did he mean only that consumers can't follow wholesalers?
+7. Consumers following a retailer works today (storefront Follow + count). Kept for now (user read it as "consumers can't follow wholesalers"); confirm with Rony.
 8. Wholesaler Orders filter: drop the current Payment filter (it isn't among his Date/Status/Name)?
 9. Suppliers: one list holding both platform wholesalers (connected-suppliers) and manual suppliers, or keep two pages?
 10. Retailer PO detail: drop the brand for New/Exchange there too, matching the wholesaler order detail?

@@ -17,6 +17,7 @@ import { adminInviteTrackingRouter } from "./admin-invite-tracking";
 import { adminInvoiceRouter } from "./admin-invoice";
 import { invoiceDocumentRouter } from "./invoice-document";
 import { customerPagesRouter } from "./customer-pages";
+import { warehouseFollowRouter } from "./warehouse-follow";
 import { adminItemRequestRouter } from "./admin-item-request";
 import { adminLandingRouter } from "./admin-landing";
 import { adminMarketingRouter } from "./admin-marketing";
@@ -124,6 +125,7 @@ export const appRouter = {
   adminInvoice: adminInvoiceRouter,
   invoiceDocument: invoiceDocumentRouter,
   customerPage: customerPagesRouter,
+  warehouseFollow: warehouseFollowRouter,
   adminItemRequest: adminItemRequestRouter,
   storeItemRequest: storeItemRequestRouter,
   adminOrder: adminOrderRouter,

@@ -136,6 +136,7 @@ export default function WarehouseLandingPage() {
     <div className="min-h-screen bg-[#f8f9fa]">
       {/* Warehouse Info Header */}
       <WarehouseInfoHeader
+        warehouseId={warehouse.id}
         name={warehouse.warehouseName || warehouse.name || "Warehouse"}
         location={warehouse.warehouseAddress || ""}
         deliveryCoverage="Nearby Areas"

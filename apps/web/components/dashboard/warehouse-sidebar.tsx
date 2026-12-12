@@ -36,6 +36,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { type NavGroup, NavGrouped } from "@/components/dashboard/nav-grouped";
 import { NavUser } from "@/components/dashboard/nav-user";
+import { SidebarBrand } from "@/components/dashboard/sidebar-brand";
 import UserNavSkeleton from "@/components/dashboard/user-nav-skeleton";
 import {
   Sidebar,
@@ -43,7 +44,6 @@ import {
   SidebarFooter,
   SidebarHeader,
 } from "@/components/ui/sidebar";
-import { SidebarBrand } from "@/components/dashboard/sidebar-brand";
 import { authClient } from "@/lib/auth-client";
 import { orpc } from "@/utils/orpc";
 
@@ -216,6 +216,7 @@ const warehouseNavGroups: NavGroup[] = [
         url: `${WH}/supplier-requests`,
         icon: WarehouseIcon,
       },
+      { title: "Following", url: `${WH}/following`, icon: UserCheckIcon },
     ],
   },
   {

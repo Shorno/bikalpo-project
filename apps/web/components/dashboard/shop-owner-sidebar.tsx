@@ -27,12 +27,14 @@ import {
   TrendingDownIcon,
   TrendingUpIcon,
   TruckIcon,
+  UserCheckIcon,
   UsersIcon,
   WalletIcon,
   Warehouse as WarehouseIcon,
 } from "lucide-react";
 import { type NavGroup, NavGrouped } from "@/components/dashboard/nav-grouped";
 import { NavUser } from "@/components/dashboard/nav-user";
+import { SidebarBrand } from "@/components/dashboard/sidebar-brand";
 import UserNavSkeleton from "@/components/dashboard/user-nav-skeleton";
 import {
   Sidebar,
@@ -40,7 +42,6 @@ import {
   SidebarFooter,
   SidebarHeader,
 } from "@/components/ui/sidebar";
-import { SidebarBrand } from "@/components/dashboard/sidebar-brand";
 import { useShopMyAccess } from "@/hooks/use-shop-staff-api";
 import { authClient } from "@/lib/auth-client";
 
@@ -222,6 +223,7 @@ const shopOwnerNavGroups: NavGroup[] = [
         url: `${D}/connected-suppliers`,
         icon: UsersIcon,
       },
+      { title: "Following", url: `${D}/following`, icon: UserCheckIcon },
     ],
   },
   {

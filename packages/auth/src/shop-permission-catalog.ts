@@ -370,6 +370,13 @@ export const SHOP_PERMISSION_PAGES: readonly ShopPermissionPage[] = [
     "Connected supply partners.",
   ),
   page(
+    "shop_connections",
+    "network",
+    "Following",
+    "/dashboard/following",
+    "Wholesalers the shop follows.",
+  ),
+  page(
     "shop_product_sync",
     "fulfillment",
     "Product Sync",

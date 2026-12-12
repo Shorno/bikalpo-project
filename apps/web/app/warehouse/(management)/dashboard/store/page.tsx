@@ -11,6 +11,7 @@ import {
   Phone,
   Search,
   Truck,
+  Users,
   Warehouse,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -57,6 +58,11 @@ export default function WarehouseMyStorePage() {
     return () => clearTimeout(timeout);
   }, [searchInput]);
 
+  // Retailers and other wholesalers who follow this store (client review
+  // 2026-12-12).
+  const { data: followers } = useQuery(
+    orpc.warehouseFollow.myFollowerCount.queryOptions(),
+  );
   const { data: warehouse, isLoading: warehouseLoading } = useQuery({
     ...orpc.warehouse.getStorefrontBySlug.queryOptions({
       input: { slug: slug ?? "" },
@@ -192,6 +198,20 @@ export default function WarehouseMyStorePage() {
                   <Phone className="h-3.5 w-3.5" /> {phoneNumber}
                 </p>
               )}
+              <p
+                className="mt-0.5 flex items-center gap-1 text-sm text-zinc-300"
+                title={
+                  followers
+                    ? `${followers.retailers} retailers, ${followers.wholesalers} wholesalers`
+                    : undefined
+                }
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span className="font-medium text-white tabular-nums">
+                  {(followers?.total ?? 0).toLocaleString("en-IN")}
+                </span>
+                {followers?.total === 1 ? "follower" : "followers"}
+              </p>
             </div>
           </div>
 
