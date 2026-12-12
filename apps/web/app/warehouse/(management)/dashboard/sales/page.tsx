@@ -25,6 +25,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -79,51 +80,51 @@ const saleTypeCards: {
   dotColor: string;
   description: string;
 }[] = [
-    {
-      key: "pos",
-      label: "POS",
-      color: "text-emerald-600",
-      activeColor: "border-emerald-200 bg-emerald-50 ring-emerald-100",
-      dotColor: "bg-emerald-500",
-      description: "Counter sales",
-    },
-    {
-      key: "order",
-      label: "Order",
-      color: "text-red-600",
-      activeColor: "border-red-200 bg-red-50 ring-red-100",
-      dotColor: "bg-red-500",
-      description: "Order invoices",
-    },
-    {
-      key: "salesman",
-      label: "Salesman",
-      color: "text-blue-600",
-      activeColor: "border-blue-200 bg-blue-50 ring-blue-100",
-      dotColor: "bg-blue-500",
-      description: "Field sales flow",
-    },
-  ];
+  {
+    key: "pos",
+    label: "POS",
+    color: "text-emerald-600",
+    activeColor: "border-emerald-200 bg-emerald-50 ring-emerald-100",
+    dotColor: "bg-emerald-500",
+    description: "Counter sales",
+  },
+  {
+    key: "order",
+    label: "Order",
+    color: "text-red-600",
+    activeColor: "border-red-200 bg-red-50 ring-red-100",
+    dotColor: "bg-red-500",
+    description: "Order invoices",
+  },
+  {
+    key: "salesman",
+    label: "Salesman",
+    color: "text-blue-600",
+    activeColor: "border-blue-200 bg-blue-50 ring-blue-100",
+    dotColor: "bg-blue-500",
+    description: "Field sales flow",
+  },
+];
 
 const salesDescriptions: Record<SaleType, { title: string; subtitle: string }> =
-{
-  all: {
-    title: "All Transactions",
-    subtitle: "POS sales, generated order invoices, and salesman sales",
-  },
-  pos: {
-    title: "POS Sales",
-    subtitle: "Counter sales created from the warehouse POS",
-  },
-  order: {
-    title: "Order Invoices",
-    subtitle: "Invoices generated from customer orders",
-  },
-  salesman: {
-    title: "Salesman Transactions",
-    subtitle: "Orders created or converted through field sales",
-  },
-};
+  {
+    all: {
+      title: "All Transactions",
+      subtitle: "POS sales, generated order invoices, and salesman sales",
+    },
+    pos: {
+      title: "POS Sales",
+      subtitle: "Counter sales created from the warehouse POS",
+    },
+    order: {
+      title: "Order Invoices",
+      subtitle: "Invoices generated from customer orders",
+    },
+    salesman: {
+      title: "Salesman Transactions",
+      subtitle: "Orders created or converted through field sales",
+    },
+  };
 
 const dateOptions: { value: DateFilter; label: string }[] = [
   { value: "all", label: "All Dates" },
@@ -556,7 +557,11 @@ export default function WarehouseSalesPage() {
               </div>
             </div>
           ) : (
-            <SalesDetailPanel detail={detailQuery.data} selectedSale={selectedSale} warehouseLabel={data?.warehouse?.label ?? "Warehouse"} />
+            <SalesDetailPanel
+              detail={detailQuery.data}
+              selectedSale={selectedSale}
+              warehouseLabel={data?.warehouse?.label ?? "Warehouse"}
+            />
           )}
         </SheetContent>
       </Sheet>
@@ -591,9 +596,9 @@ function SalesTypeCard({
         "group relative overflow-hidden rounded-xl border p-4 text-left transition-all",
         active
           ? cn(
-            activeColor ?? "border-slate-200 bg-slate-50 ring-slate-100",
-            "ring-2 shadow-sm",
-          )
+              activeColor ?? "border-slate-200 bg-slate-50 ring-slate-100",
+              "ring-2 shadow-sm",
+            )
           : "bg-background hover:bg-muted/50 hover:shadow-sm",
       )}
     >
@@ -883,7 +888,6 @@ function typeBadgeClass(type: string) {
   return "border-rose-200 bg-rose-50 text-rose-700";
 }
 
-
 function SalesDetailPanel({
   detail,
   selectedSale,
@@ -1052,8 +1056,14 @@ function SalesDetailPanel({
         <section className="border-b px-6 py-5">
           <h3 className="mb-3 text-[13px] font-semibold">Payment</h3>
           <div className="space-y-1.5 text-sm">
-            <PaymentRow label="Subtotal" value={money(detail.payment?.subtotal)} />
-            <PaymentRow label="Discount" value={money(detail.payment?.discount)} />
+            <PaymentRow
+              label="Subtotal"
+              value={money(detail.payment?.subtotal)}
+            />
+            <PaymentRow
+              label="Discount"
+              value={money(detail.payment?.discount)}
+            />
             <div className="!mt-2 border-t pt-2">
               <PaymentRow
                 label="Total"
@@ -1079,10 +1089,7 @@ function SalesDetailPanel({
         <section className="border-b px-6 py-5">
           <h3 className="mb-3 text-[13px] font-semibold">Source</h3>
           <div className="grid grid-cols-2 gap-x-6 gap-y-3">
-            <DetailField
-              label="Source"
-              value={detail.source?.source ?? "-"}
-            />
+            <DetailField label="Source" value={detail.source?.source ?? "-"} />
             <DetailField
               label="Source ID"
               value={detail.source?.sourceId || "N/A"}
@@ -1107,9 +1114,7 @@ function SalesDetailPanel({
                   <tr className="border-y text-left text-[11px] font-medium text-muted-foreground">
                     <th className="px-6 py-2 font-medium">Date</th>
                     <th className="py-2 pr-4 font-medium">Method</th>
-                    <th className="py-2 pr-6 text-right font-medium">
-                      Amount
-                    </th>
+                    <th className="py-2 pr-6 text-right font-medium">Amount</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1142,7 +1147,9 @@ function SalesDetailPanel({
         <DrawerAction
           icon={Printer}
           label={
-            selectedSale?.kind === "pos" ? "Print / Share Invoice" : "Print Invoice"
+            selectedSale?.kind === "pos"
+              ? "Print / Share Invoice"
+              : "Print Invoice"
           }
           onClick={() => setPrintInvoiceOpen(true)}
           colorClass="bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
@@ -1182,11 +1189,10 @@ function SalesDetailPanel({
           saleId={selectedSale.id}
         />
       ) : (
-        <PrintInvoiceDialog
-          open={printInvoiceOpen}
-          onOpenChange={setPrintInvoiceOpen}
-          detail={detail}
-          warehouseLabel={warehouseLabel}
+        // Online-order invoices open the client's invoice layout (2026-12-12).
+        <InvoicePreviewDialog
+          invoiceId={printInvoiceOpen && selectedSale ? selectedSale.id : null}
+          onClose={() => setPrintInvoiceOpen(false)}
         />
       )}
 
@@ -1261,7 +1267,8 @@ function DrawerAction({
         "shadow-sm active:scale-[0.97]",
         isDisabled
           ? "cursor-not-allowed border-gray-200 bg-gray-50 text-gray-400 opacity-60 shadow-none"
-          : colorClass ?? "bg-background text-foreground border-border hover:bg-muted",
+          : (colorClass ??
+              "bg-background text-foreground border-border hover:bg-muted"),
       )}
     >
       <Icon className="h-4 w-4" />
@@ -1274,11 +1281,11 @@ const paymentMethodOptions: {
   value: "cash" | "bkash" | "nagad" | "bank";
   label: string;
 }[] = [
-    { value: "cash", label: "Cash" },
-    { value: "bkash", label: "bKash" },
-    { value: "nagad", label: "Nagad" },
-    { value: "bank", label: "Bank Transfer" },
-  ];
+  { value: "cash", label: "Cash" },
+  { value: "bkash", label: "bKash" },
+  { value: "nagad", label: "Nagad" },
+  { value: "bank", label: "Bank Transfer" },
+];
 
 function CollectDueDialog({
   open,
@@ -1563,234 +1570,6 @@ function buildPrintStyles() {
   `;
 }
 
-function PrintInvoiceDialog({
-  open,
-  onOpenChange,
-  detail,
-  warehouseLabel,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  detail: any;
-  warehouseLabel: string;
-}) {
-  const [isSharing, setIsSharing] = useState(false);
-
-  const invoiceNum =
-    detail.basic?.invoiceNumber ?? detail.basic?.orderNumber ?? "-";
-
-  const buildInvoiceHtml = () => {
-    const itemRows = (detail.items ?? [])
-      .map(
-        (item: any) => `
-      <tr>
-        <td>${item.product}${item.variant ? ` <span style="color:#666">(${item.variant})</span>` : ""}</td>
-        <td class="right">${item.quantity}</td>
-        <td class="right">${money(item.price)}</td>
-        <td class="right">${money(item.total)}</td>
-      </tr>`,
-      )
-      .join("");
-
-    const paymentRows = (detail.paymentHistory ?? [])
-      .map(
-        (p: any) => `
-      <div class="payment-entry">
-        <span class="date">${formatPrintDate(p.date)}</span>
-        <span class="method">${p.method}</span>
-        <span class="amount">${money(p.amount)}</span>
-      </div>`,
-      )
-      .join("");
-
-    const dueVal = Number(detail.payment?.due ?? 0);
-
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoice ${invoiceNum}</title><style>${buildPrintStyles()}</style></head><body>
-      <div class="header">
-        <h1>${warehouseLabel}</h1>
-      </div>
-      <div class="doc-type">Sales Invoice</div>
-      <div class="info-row"><span class="label">Invoice No</span><span class="value">${invoiceNum}</span></div>
-      <div class="info-row"><span class="label">Date</span><span class="value">${formatPrintDate(detail.basic?.date)} ${formatPrintTime(detail.basic?.date)}</span></div>
-      <div class="info-row"><span class="label">Customer</span><span class="value">${detail.basic?.customerName ?? "-"}</span></div>
-      ${detail.basic?.phone ? `<div class="info-row"><span class="label">Phone</span><span class="value">${detail.basic.phone}</span></div>` : ""}
-      ${detail.basic?.salesType ? `<div class="info-row"><span class="label">Type</span><span class="value">${detail.basic.salesType}</span></div>` : ""}
-      <hr class="divider">
-      <table>
-        <thead><tr><th>Item</th><th class="right">Qty</th><th class="right">Price</th><th class="right">Total</th></tr></thead>
-        <tbody>${itemRows}</tbody>
-      </table>
-      <hr class="divider">
-      <div class="summary-row"><span>Subtotal</span><span>${money(detail.payment?.subtotal)}</span></div>
-      ${Number(detail.payment?.discount ?? 0) > 0 ? `<div class="summary-row"><span>Discount</span><span>-${money(detail.payment?.discount)}</span></div>` : ""}
-      <div class="summary-row total"><span>Total</span><span>${money(detail.payment?.total)}</span></div>
-      <div class="summary-row paid"><span>Paid</span><span>${money(detail.payment?.paid)}</span></div>
-      ${dueVal > 0 ? `<div class="summary-row due"><span>Balance Due</span><span>${money(detail.payment?.due)}</span></div>` : ""}
-      ${paymentRows ? `<hr class="divider"><div class="payment-history"><h3>Payment History</h3>${paymentRows}</div>` : ""}
-      <div class="footer">
-        <p>Thank you for your purchase!</p>
-        <p style="margin-top:4px">${formatPrintDate(new Date())} ${formatPrintTime(new Date())}</p>
-      </div>
-    </body></html>`;
-  };
-
-  const handlePrint = () => {
-    printContent(buildInvoiceHtml());
-  };
-
-  const handleShare = async () => {
-    setIsSharing(true);
-    try {
-      const { default: html2canvas } = await import("html2canvas-pro");
-
-      const iframe = document.createElement("iframe");
-      iframe.style.position = "fixed";
-      iframe.style.top = "-10000px";
-      iframe.style.left = "-10000px";
-      iframe.style.width = "380px";
-      iframe.style.height = "auto";
-      iframe.style.border = "none";
-      document.body.appendChild(iframe);
-
-      const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
-      if (!iframeDoc) throw new Error("Could not access iframe document");
-
-      iframeDoc.open();
-      iframeDoc.write(buildInvoiceHtml());
-      iframeDoc.close();
-
-      await new Promise<void>((resolve) => {
-        iframe.onload = () => resolve();
-        setTimeout(resolve, 500);
-      });
-
-      const canvas = await html2canvas(iframeDoc.body, {
-        scale: 2,
-        backgroundColor: "#ffffff",
-        useCORS: true,
-        width: 380,
-      });
-      document.body.removeChild(iframe);
-
-      const dataUrl = canvas.toDataURL("image/png");
-      const response = await fetch(dataUrl);
-      const blob = await response.blob();
-
-      const fileName = `Invoice-${invoiceNum}-${new Date().toISOString().slice(0, 10)}.png`;
-      const file = new File([blob], fileName, { type: "image/png" });
-
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          title: `Sales Invoice - ${invoiceNum}`,
-          text: `Invoice ${invoiceNum} for ${detail.basic?.customerName ?? "customer"}. Total: ${money(detail.payment?.total)}.`,
-          files: [file],
-        });
-        toast.success("Invoice shared successfully");
-      } else {
-        const link = document.createElement("a");
-        link.href = dataUrl;
-        link.download = fileName;
-        link.click();
-        toast.success("Invoice image downloaded");
-      }
-    } catch (error: any) {
-      if (error?.name === "AbortError") return;
-      console.error("Share failed:", error);
-      toast.error("Failed to share invoice");
-    } finally {
-      setIsSharing(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[400px]">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Printer className="h-5 w-5" />
-            Sales Invoice
-          </DialogTitle>
-          <DialogDescription>
-            Print or share the full invoice for{" "}
-            <span className="font-semibold text-foreground">{invoiceNum}</span>{" "}
-            including line items, payment summary, and payment history.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3 pt-2">
-          <div className="rounded-lg border bg-muted/30 p-4 space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Customer</span>
-              <span className="font-medium">
-                {detail.basic?.customerName ?? "-"}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Total</span>
-              <span className="font-semibold">
-                {money(detail.payment?.total)}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Paid</span>
-              <span className="font-medium text-emerald-600">
-                {money(detail.payment?.paid)}
-              </span>
-            </div>
-            {Number(detail.payment?.due ?? 0) > 0 && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Due</span>
-                <span className="font-semibold text-red-600">
-                  {money(detail.payment?.due)}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Items</span>
-              <span>{detail.items?.length ?? 0} item(s)</span>
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleShare}
-              disabled={isSharing}
-              className="gap-2"
-            >
-              {isSharing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Share2 className="h-4 w-4" />
-              )}
-              {isSharing ? "Sharing..." : "Share"}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                handlePrint();
-                onOpenChange(false);
-              }}
-              className="gap-2"
-            >
-              <Printer className="h-4 w-4" />
-              Print
-            </Button>
-          </DialogFooter>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function PrintReceiptDialog({
   open,
   onOpenChange,
@@ -1829,7 +1608,8 @@ function PrintReceiptDialog({
           ? "Bank Transfer"
           : "Cash";
 
-  const buildReceiptHtml = () => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Payment Receipt</title><style>${buildPrintStyles()}</style></head><body>
+  const buildReceiptHtml =
+    () => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Payment Receipt</title><style>${buildPrintStyles()}</style></head><body>
       <div class="header">
         <h1>${warehouseLabel}</h1>
       </div>
@@ -1872,7 +1652,8 @@ function PrintReceiptDialog({
       iframe.style.border = "none";
       document.body.appendChild(iframe);
 
-      const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
+      const iframeDoc =
+        iframe.contentDocument || iframe.contentWindow?.document;
       if (!iframeDoc) throw new Error("Could not access iframe document");
 
       iframeDoc.open();
@@ -1938,7 +1719,8 @@ function PrintReceiptDialog({
             Payment Collected
           </DialogTitle>
           <DialogDescription>
-            Due payment has been recorded. Would you like to print or share the receipt?
+            Due payment has been recorded. Would you like to print or share the
+            receipt?
           </DialogDescription>
         </DialogHeader>
 

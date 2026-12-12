@@ -1,0 +1,261 @@
+import { resolveShopPortalActor } from "@bikalpo-project/auth/shop-staff-access";
+import { db } from "@bikalpo-project/db";
+import {
+  invoice,
+  sellerApplication,
+  user,
+  warehouseApplication,
+} from "@bikalpo-project/db/schema";
+import { ORPCError } from "@orpc/server";
+import { desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { protectedProcedure } from "../index";
+import { shopSessionUser } from "../shop-portal-scope";
+import {
+  orderLineProductCode,
+  orderLineSaleType,
+  orderLineSize,
+} from "./helpers/product-codes";
+
+/** The client's note line holds at most 50 characters (review 2026-12-12). */
+const NOTE_LIMIT = 50;
+
+const toNumber = (value: string | number | null | undefined) =>
+  Number(value || 0);
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cash_on_delivery: "COD",
+  cod: "COD",
+  cash: "Cash",
+  bkash: "bKash",
+  nagad: "Nagad",
+  rocket: "Rocket",
+  card: "Card",
+  bank: "Bank",
+  bank_transfer: "Bank",
+  mobile_banking: "Mobile Banking",
+  credit: "Credit",
+  online: "Online",
+};
+
+function paymentMethodLabel(method: string | null | undefined) {
+  if (!method) return null;
+  return (
+    PAYMENT_METHOD_LABELS[method] ??
+    method.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+  );
+}
+
+/**
+ * "Product Name Type/Brand Size", e.g. "LPG Cylinder Exchange 12KG" or
+ * "Mug Dal ACI 2KG" (client's invoice, 2026-12-12): the Type when the product
+ * is sold as New/Exchange, otherwise the brand.
+ */
+function lineTitle(parts: {
+  name: string;
+  saleType: string | null;
+  brand: string | null;
+  size: string | null;
+}) {
+  const name = parts.name.trim();
+  const middle = parts.saleType ?? parts.brand?.trim() ?? null;
+  // Skip a brand the product name already starts with or contains.
+  const showMiddle =
+    middle && !name.toLowerCase().includes(middle.toLowerCase());
+  return [name, showMiddle ? middle : null, parts.size]
+    .filter(Boolean)
+    .join(" ");
+}
+
+async function sellerCode(sellerId: string) {
+  const [warehouse] = await db
+    .select({ code: warehouseApplication.applicationNumber })
+    .from(warehouseApplication)
+    .where(eq(warehouseApplication.userId, sellerId))
+    .orderBy(desc(warehouseApplication.createdAt))
+    .limit(1);
+  if (warehouse?.code) return warehouse.code;
+  const [shop] = await db
+    .select({ code: sellerApplication.applicationNumber })
+    .from(sellerApplication)
+    .where(eq(sellerApplication.userId, sellerId))
+    .orderBy(desc(sellerApplication.createdAt))
+    .limit(1);
+  return shop?.code ?? null;
+}
+
+export const invoiceDocumentRouter = {
+  /**
+   * One invoice in the client's printable layout (review 2026-12-12): seller
+   * and code, invoice number with a QR code, the customer block (no customer
+   * ID), product rows, totals, the delivery note and the footer. Open to the
+   * seller, the buyer and admins.
+   */
+  get: protectedProcedure
+    .route({
+      method: "POST",
+      path: "/invoice-document",
+      tags: ["Invoices"],
+      summary: "Printable invoice for its seller, buyer or an admin",
+    })
+    .input(z.object({ invoiceId: z.number().int().positive() }))
+    .handler(async ({ context, input }) => {
+      const viewer = context.session.user;
+      const record = await db.query.invoice.findFirst({
+        where: eq(invoice.id, input.invoiceId),
+        with: {
+          order: true,
+          items: {
+            with: {
+              orderItem: {
+                columns: { cylinderSaleMode: true, productSize: true },
+              },
+              product: {
+                columns: { name: true },
+                with: {
+                  brand: { columns: { name: true } },
+                  coreProduct: { columns: { catalogCode: true } },
+                  variantPrices: {
+                    columns: {
+                      variantOptionId: true,
+                      brandId: true,
+                      saleTypePrices: true,
+                    },
+                  },
+                },
+              },
+              variant: {
+                columns: {
+                  unitLabel: true,
+                  brandId: true,
+                  exchangeEnabled: true,
+                  sourceVariantOptionId: true,
+                },
+                with: {
+                  sourceVariantOption: {
+                    columns: { skuCode: true, name: true, definition: true },
+                  },
+                  brand: { columns: { name: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+      if (!record?.order) {
+        throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
+      }
+      const order = record.order;
+
+      // The seller, the buyer (or their shop staff) and admins may open it.
+      const viewerIds = new Set<string>([viewer.id]);
+      const shopPortal = resolveShopPortalActor(shopSessionUser(viewer));
+      if (shopPortal) viewerIds.add(shopPortal.shopId);
+      const parties = [
+        order.userId,
+        order.shopId,
+        order.warehouseId,
+        record.customerId,
+      ].filter((id): id is string => Boolean(id));
+      if (
+        viewer.role !== "admin" &&
+        !parties.some((id) => viewerIds.has(id))
+      ) {
+        throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
+      }
+
+      const sellerId = order.warehouseId ?? order.shopId;
+      const [seller] = sellerId
+        ? await db
+            .select({
+              name: user.name,
+              warehouseName: user.warehouseName,
+              shopName: user.shopName,
+            })
+            .from(user)
+            .where(eq(user.id, sellerId))
+            .limit(1)
+        : [];
+
+      const location = [
+        order.shippingAddress,
+        order.shippingArea,
+        order.shippingCity,
+      ]
+        .map((part) => part?.trim())
+        .filter(Boolean)
+        // The address often already ends with the area or city.
+        .filter((part, index, all) =>
+          index === 0 ? true : !all[0]?.toLowerCase().includes(part!.toLowerCase()),
+        )
+        .join(", ");
+
+      const note = (record.customerNotes ?? order.customerNote ?? "").trim();
+      const due = toNumber(record.dueAmount);
+      const discount =
+        toNumber(record.discountAmount) +
+        toNumber(record.couponDiscount) +
+        toNumber(record.rewardDiscount);
+
+      return {
+        invoiceNumber: record.invoiceNumber,
+        createdAt: record.createdAt,
+        seller: {
+          name:
+            seller?.warehouseName ||
+            seller?.shopName ||
+            seller?.name ||
+            "Bikalpo",
+          code: sellerId ? await sellerCode(sellerId) : null,
+        },
+        customer: {
+          name:
+            record.billedName ||
+            order.invoiceName ||
+            order.shippingName ||
+            "Customer",
+          location: location || null,
+          phone:
+            record.billedPhone || order.invoicePhone || order.shippingPhone,
+          due,
+          paid: due <= 0,
+          paymentMethod: paymentMethodLabel(order.paymentMethod),
+        },
+        items: record.items.map((item) => {
+          const line = {
+            cylinderSaleMode: item.orderItem?.cylinderSaleMode ?? null,
+            productSize: item.orderItem?.productSize ?? null,
+            product: item.product,
+            variant: item.variant,
+          };
+          return {
+            id: item.id,
+            sku: orderLineProductCode(line) ?? item.productSku ?? null,
+            title: lineTitle({
+              name: item.productName,
+              saleType: orderLineSaleType(line),
+              brand:
+                item.variant?.brand?.name ?? item.product?.brand?.name ?? null,
+              size: orderLineSize(line),
+            }),
+            quantity: item.quantity,
+            unitPrice: toNumber(item.unitPrice),
+            lineTotal: toNumber(item.lineTotal),
+          };
+        }),
+        totals: {
+          subtotal: toNumber(record.subtotal),
+          productDiscount: toNumber(record.productDiscount),
+          otherDiscount: discount,
+          tax: toNumber(record.taxAmount),
+          deliveryCharge: toNumber(record.deliveryCharge),
+          shippingCharge: toNumber(record.shippingCharge),
+          otherCharge: toNumber(record.otherCharge),
+          grandTotal: toNumber(record.grandTotal),
+          paid: toNumber(record.paidAmount),
+        },
+        note: note ? note.slice(0, NOTE_LIMIT) : null,
+        deliveryDate: record.expectedDeliveryAt ?? null,
+      };
+    }),
+};

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
+import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
 import {
   formatRetailerOrderItemQuantity,
@@ -24,13 +25,6 @@ import {
   getRetailerOrderItemOrderedQty,
 } from "@/components/features/orders/retailer-order-fulfillment";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -156,8 +150,6 @@ export function PurchaseOrderDetailView({
     percent,
   } = purchaseCharges(order);
   const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null);
-  const viewInvoice =
-    purchase.invoices.find((invoice) => invoice.id === viewInvoiceId) ?? null;
   // An undelivered invoice shows its OTP in the Status column (client
   // 2026-12-09); any other OTP stays under Order Tracking.
   const otpByInvoice = new Map(
@@ -612,8 +604,8 @@ export function PurchaseOrderDetailView({
         )}
       </Panel>
 
-      <InvoiceDialog
-        invoice={viewInvoice}
+      <InvoicePreviewDialog
+        invoiceId={viewInvoiceId}
         onClose={() => setViewInvoiceId(null)}
       />
 
@@ -624,75 +616,6 @@ export function PurchaseOrderDetailView({
 
 const ACTION_BUTTON =
   "h-9 flex-1 px-2 text-xs sm:flex-none sm:px-3 sm:text-sm max-[380px]:[&_svg]:hidden";
-
-type PurchaseOrderInvoice = PurchaseOrderSummary["invoices"][number];
-
-/** One invoice's lines, opened from the invoice list's view icon. */
-function InvoiceDialog({
-  invoice,
-  onClose,
-}: {
-  invoice: PurchaseOrderInvoice | null;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog open={!!invoice} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-        {invoice ? (
-          <>
-            <DialogHeader>
-              <DialogTitle className="tabular-nums">
-                Invoice {invoice.invoiceNumber}
-              </DialogTitle>
-              <DialogDescription>
-                {formatDateTime(invoice.createdAt)} · {invoice.location}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="flex items-center justify-between gap-2">
-              <PurchaseOrderStatusBadge status={invoice.stage} />
-              {invoice.received ? (
-                <span className="text-xs text-muted-foreground">Received</span>
-              ) : null}
-            </div>
-            <Table className="text-xs sm:text-sm">
-              <TableHeader>
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead>Product</TableHead>
-                  <TableHead className="text-right">Qty</TableHead>
-                  <TableHead className="text-right">Rate</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {invoice.lines.map((line) => (
-                  <TableRow key={line.id}>
-                    <TableCell className="whitespace-normal">
-                      {line.productName || "—"}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-right tabular-nums">
-                      {line.quantity}
-                      {line.quantityUnit ? ` ${line.quantityUnit}` : ""}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {money(line.unitPrice)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {money(line.lineTotal)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <div className="flex items-center justify-between border-t pt-3 text-sm font-semibold">
-              <span>Invoice total</span>
-              <span className="tabular-nums">{money(invoice.amount)}</span>
-            </div>
-          </>
-        ) : null}
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 export function PurchaseOrderDetailSkeleton() {
   return (
@@ -764,9 +687,7 @@ function Field({
   return (
     <div className="grid grid-cols-[9rem_1fr] gap-2">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd
-        className={cn("min-w-0 font-medium", mono && "tabular-nums")}
-      >
+      <dd className={cn("min-w-0 font-medium", mono && "tabular-nums")}>
         {children}
       </dd>
     </div>
@@ -793,10 +714,7 @@ function Amount({
     >
       <dt className={total ? undefined : "text-muted-foreground"}>{label}</dt>
       <dd
-        className={cn(
-          "tabular-nums",
-          emphasis && "font-semibold text-red-700",
-        )}
+        className={cn("tabular-nums", emphasis && "font-semibold text-red-700")}
       >
         {value < 0 ? `− ${money(-value)}` : money(value || 0)}
       </dd>

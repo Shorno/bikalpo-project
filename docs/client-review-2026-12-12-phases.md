@@ -16,7 +16,7 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 | 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Not started |
 | 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Not started |
 | 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Not started |
-| 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Not started |
+| 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Done (uncommitted), pulled ahead of Phase 3 |
 | 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Not started |
 | 9 | Estimates under the Sales nav group, usable with no salesman: `salesmanId` nullable, migration (F10) | M–L | Not started |
 | 10 | Returns list filter, with the returns work (F13) | S | Waits on the returns feature |
@@ -61,6 +61,14 @@ Open: the clicked invoice shows a rendered picture/PDF in a viewer. Decide image
 - Reusable pieces: `lib/warehouse-pos-invoice.ts` (pdf-lib, `printWarehousePosInvoice`), `lib/retailer-pos-receipt.ts`.
 
 Plan: one shared invoice layout component (HTML, A4-proportioned) rendered inside a dialog as a "picture". Add print/download through the existing pdf-lib helper or `window.print`. Use it from the PO invoice list (retailer), the wholesaler order invoices, and admin.
+
+Built (2026-12-12), from the layout Rony's team sent after the meeting:
+- Order on the page: BIKALPO INVOICE; seller name (seller code); invoice number with a QR code on the right; customer block centred (name, location, phone, "Due ৳… (COD)", no customer ID); PRODUCT DETAILS (SKU | Product Name Variant | Qty | Price, where Price is the line total); Subtotal, Product Discount, VAT / Tax, Delivery Charge, Shipping Charge, GRAND TOTAL (Other Discount / Other Charge rows only when above 0); "→ note / delivery date" (note cut to 50 characters); footer "Powered by Bikalpo.com" + invoice date-time, "Thank you for shopping with Bikalpo."
+- Product name rule: name + New/Exchange when the product has a Type, else the brand (skipped if the name already has it) + size, e.g. "Petromax LPG New 12KG".
+- API: `invoiceDocument.get` (`packages/api/src/routers/invoice-document.ts`). Admin, or the buyer, or the selling shop/warehouse of that invoice; anyone else gets Not found. Seller code = warehouse/seller application number.
+- Web: `components/features/invoices/invoice-document.tsx` (A4-width page) and `invoice-preview-dialog.tsx` (page scaled to fit like a picture, with Image (PNG), Print and PDF; the PDF reuses the warehouse POS pdf-lib helper, which keeps rows from splitting across pages).
+- Opens from: retailer PO detail → Order Invoice List view icon; wholesaler Sales → an order invoice → Print Invoice (POS sales keep their own receipt); admin invoice detail → View / Download (replaces the broken Download PDF).
+- Not covered: the wholesaler order detail has no invoice list yet (Phase 6), and the retailer's own consumer sales have no invoice screen to hang it on.
 
 ## Feature 3: Supplier list (retailer)
 

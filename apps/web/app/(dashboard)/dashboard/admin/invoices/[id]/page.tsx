@@ -20,7 +20,7 @@ import {
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
+import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import {
   InvoiceDeliveryBadge,
   InvoicePaymentBadge,
@@ -156,7 +156,8 @@ function InvoiceDetailSkeleton() {
 export default function InvoiceDetailPage() {
   const params = useParams();
   const invoiceId = Number(params.id);
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  // The client's invoice layout, with PDF, image and print (2026-12-12).
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const { data: result, isLoading } = useQuery({
     queryKey: ["admin-invoice", invoiceId],
@@ -193,20 +194,6 @@ export default function InvoiceDetailPage() {
   }
 
   const invoice = result.invoice;
-
-  const handleDownloadPdf = async () => {
-    try {
-      setIsDownloadingPdf(true);
-      const res = await client.adminInvoice.getPdfUrl({ id: invoiceId });
-      window.open(res.url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to get PDF URL",
-      );
-    } finally {
-      setIsDownloadingPdf(false);
-    }
-  };
 
   return (
     <div className="p-4 md:p-6 space-y-6 md:space-y-8">
@@ -259,12 +246,15 @@ export default function InvoiceDetailPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={handleDownloadPdf}
-              disabled={isDownloadingPdf}
+              onClick={() => setPreviewOpen(true)}
             >
               <Download className="h-4 w-4 mr-2" />
-              {isDownloadingPdf ? "Preparing..." : "Download PDF"}
+              View / Download
             </Button>
+            <InvoicePreviewDialog
+              invoiceId={previewOpen ? invoiceId : null}
+              onClose={() => setPreviewOpen(false)}
+            />
           </div>
         </div>
       </div>

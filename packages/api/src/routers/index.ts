@@ -15,6 +15,7 @@ import { adminEmployeeReportRouter } from "./admin-employee-report";
 import { adminEstimateRouter } from "./admin-estimate";
 import { adminInviteTrackingRouter } from "./admin-invite-tracking";
 import { adminInvoiceRouter } from "./admin-invoice";
+import { invoiceDocumentRouter } from "./invoice-document";
 import { adminItemRequestRouter } from "./admin-item-request";
 import { adminLandingRouter } from "./admin-landing";
 import { adminMarketingRouter } from "./admin-marketing";
@@ -120,6 +121,7 @@ export const appRouter = {
   adminCustomerHomeTab: adminCustomerHomeTabRouter,
   adminEstimate: adminEstimateRouter,
   adminInvoice: adminInvoiceRouter,
+  invoiceDocument: invoiceDocumentRouter,
   adminItemRequest: adminItemRequestRouter,
   storeItemRequest: storeItemRequestRouter,
   adminOrder: adminOrderRouter,

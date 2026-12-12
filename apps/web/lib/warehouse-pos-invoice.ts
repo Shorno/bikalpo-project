@@ -164,7 +164,7 @@ export async function createWarehousePosInvoicePdf(
   return createPdfFromInvoiceElement(invoiceElement);
 }
 
-function downloadBlob(blob: Blob, fileName: string) {
+export function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
