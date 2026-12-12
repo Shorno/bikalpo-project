@@ -10,43 +10,45 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Clock,
-  CreditCard,
+  Eye,
   FileText,
   Loader2,
   Package,
   Phone,
-  ShoppingBag,
   Truck,
-  User,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type ElementType, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
-import { getRetailerOrderItemCylinderSaleLabel } from "@/components/features/orders/retailer-order-fulfillment";
-import { Separator } from "@/components/ui/separator";
+import {
+  ACTION_BUTTON,
+  Amount,
+  Field,
+  Panel,
+  SUMMARY_GRID,
+} from "@/components/features/purchases/purchase-order-detail-view";
+import { PurchaseOrderStatusBadge } from "@/components/features/purchases/purchase-order-status";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
+import { ORDER_TYPE_LABELS } from "../_components/order-columns";
 import { OrderChargesEditor } from "./_components/order-charges-editor";
-import { OrderSourceBadge } from "./_components/order-source-badge";
 
-/* ── Helpers ─────────────────────────────────────────────── */
-
-function formatMoney(value: unknown) {
-  return `৳ ${Number(value || 0).toLocaleString("en-BD")}`;
-}
-
-function toNumber(value: unknown) {
-  const parsed = Number(value ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function roundMoney(value: number) {
-  return Math.round(value * 100) / 100;
-}
+const LIST_HREF = "/warehouse/dashboard/order-management";
 
 const NO_CHARGES: OrderChargeEntries = {
   discount: { mode: "amount", value: 0 },
@@ -55,135 +57,62 @@ const NO_CHARGES: OrderChargeEntries = {
   other: { mode: "amount", value: 0 },
 };
 
-function getLivePricingSummary(
-  order: any,
-  approvedQty: Record<number, number>,
-  entries: OrderChargeEntries,
-) {
-  const approvedSubtotal = roundMoney(
-    order.items.reduce((sum: number, item: any) => {
-      const qty = approvedQty[item.id] ?? item.approvedQty ?? item.quantity;
-      const price = toNumber(item.modifiedUnitPrice ?? item.unitPrice);
-      return sum + qty * price;
-    }, 0),
-  );
-  const charges = computeOrderCharges(approvedSubtotal, entries);
+const PAYMENT_METHODS: Record<string, string> = {
+  cash_on_delivery: "Cash",
+  bkash: "bKash",
+  nagad: "Nagad",
+  bank_transfer: "Bank Transfer",
+  card: "Card",
+  credit: "Credit",
+};
 
-  return {
-    charges,
-    approvedSubtotal,
-    discountAmount: charges.discount,
-    finalTotal: charges.total,
-    hasDiscount: charges.discount > 0,
-  };
-}
+const toNumber = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 
-function formatDate(value?: string | Date | null) {
+const money = (value: number) =>
+  `৳${(Math.round(value * 100) / 100).toLocaleString("en-IN")}`;
+
+function formatDateTime(value: string | Date | null | undefined) {
   if (!value) return "—";
-  return new Date(value).toLocaleDateString("en-BD", {
-    day: "2-digit",
+  return new Date(value).toLocaleString("en-GB", {
+    day: "numeric",
     month: "short",
     year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   });
 }
 
-function getStatus(status: string, requiresBuyerAcceptance?: boolean) {
-  if (status === "cancelled")
-    return {
-      label: "Rejected",
-      icon: XCircle,
-      className: "border-red-200 bg-red-50 text-red-700",
-    };
-  if (requiresBuyerAcceptance)
-    return {
-      label: "Accepted (Modified)",
-      icon: AlertCircle,
-      className: "border-orange-200 bg-orange-50 text-orange-700",
-    };
-  if (status === "invoiced")
-    return {
-      label: "Invoiced",
-      icon: FileText,
-      className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    };
-  if (status === "partially_invoiced")
-    return {
-      label: "Partially Invoiced",
-      icon: FileText,
-      className: "border-amber-200 bg-amber-50 text-amber-700",
-    };
-  if (status === "ready_for_dispatch")
-    return {
-      label: "Ready for Dispatch",
-      icon: Truck,
-      className: "border-violet-200 bg-violet-50 text-violet-700",
-    };
-  if (status === "approved")
-    return {
-      label: "Approved",
-      icon: CheckCircle2,
-      className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    };
-  if (status === "confirmed")
-    return {
-      label: "Accepted",
-      icon: CheckCircle2,
-      className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    };
-  if (status === "processing")
-    return {
-      label: "Processing",
-      icon: Truck,
-      className: "border-blue-200 bg-blue-50 text-blue-700",
-    };
-  return {
-    label: "Pending Approval",
-    icon: Clock,
-    className: "border-amber-200 bg-amber-50 text-amber-700",
-  };
-}
-
-function ChargeLine({
-  label,
-  rate,
-  value,
-}: {
-  label: string;
-  rate?: number;
-  value: number;
-}) {
-  if (!value) return null;
+const rateLabel = (rate?: number) => {
   const percent = orderChargeRateLabel(rate);
-  return (
-    <div className="flex items-center justify-between">
-      <span className="text-muted-foreground">
-        {label}
-        {percent ? ` (${percent})` : ""}
-      </span>
-      <span
-        className={cn(
-          "font-medium tabular-nums",
-          value < 0 && "text-red-600",
-        )}
-      >
-        {value < 0 ? "-" : ""}
-        {formatMoney(Math.abs(value))}
-      </span>
-    </div>
-  );
-}
+  return percent ? ` (${percent})` : "";
+};
 
-/* ── Page ────────────────────────────────────────────────── */
+type Detail = Awaited<ReturnType<typeof orpc.warehouse.getOrderDetail.call>>;
+type Item = Detail["order"]["items"][number];
 
+/**
+ * A retailer's order to the wholesaler, laid out like the Purchase Order
+ * detail (client review 2026-12-12): Order Information, Product Details with
+ * totals and the note, Invoice Progress beside the Payment Summary, Order
+ * Tracking with the same five statuses, actions, then the invoice list.
+ * Only the item table differs: Product ID, Product Name + New/Exchange,
+ * Variant (size), Requested Qty, Approved Qty, Price, Subtotal.
+ */
 export default function OrderManagementDetailPage() {
   const params = useParams();
   const queryClient = useQueryClient();
+  const isMobile = useIsMobile();
   const orderId = Number(params.id);
 
-  const [approvedQty, setApprovedQty] = useState<Record<number, number>>({});
+  // Only what the seller typed; an empty cell shows the blurred stock hint.
+  const [typedQty, setTypedQty] = useState<Record<number, number>>({});
   const [approvalNote, setApprovalNote] = useState("");
   const [chargeEntries, setChargeEntries] =
     useState<OrderChargeEntries>(NO_CHARGES);
+  const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["warehouse", "order-management-detail", orderId],
@@ -191,20 +120,20 @@ export default function OrderManagementDetailPage() {
     enabled: Number.isFinite(orderId),
   });
 
-  useEffect(() => {
-    if (!data?.order.items) return;
-    const next: Record<number, number> = {};
-    for (const item of data.order.items) {
-      next[item.id] = item.approvedQty ?? item.quantity;
-    }
-    setApprovedQty(next);
-  }, [data?.order.items]);
-
   // Start the charge form from what the order already carries.
   const serverChargeEntries = data?.order.pricingSummary?.chargeEntries;
   useEffect(() => {
     if (serverChargeEntries) setChargeEntries(serverChargeEntries);
   }, [serverChargeEntries]);
+
+  const refresh = () => {
+    queryClient.invalidateQueries({
+      queryKey: ["warehouse", "order-management"],
+    });
+    queryClient.invalidateQueries({
+      queryKey: ["warehouse", "order-management-detail", orderId],
+    });
+  };
 
   const reviewMutation = useMutation({
     mutationFn: (
@@ -212,12 +141,8 @@ export default function OrderManagementDetailPage() {
     ) => orpc.warehouse.reviewOrder.call(input),
     onSuccess: (result) => {
       toast.success(result.message);
-      queryClient.invalidateQueries({
-        queryKey: ["warehouse", "order-management"],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["warehouse", "order-management-detail", orderId],
-      });
+      setTypedQty({});
+      refresh();
     },
     onError: (error) => toast.error(error.message || "Failed to review order"),
   });
@@ -226,12 +151,7 @@ export default function OrderManagementDetailPage() {
     mutationFn: () => orpc.warehouse.prepareOrderForDispatch.call({ orderId }),
     onSuccess: (result) => {
       toast.success(result.message);
-      queryClient.invalidateQueries({
-        queryKey: ["warehouse", "order-management"],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["warehouse", "order-management-detail", orderId],
-      });
+      refresh();
     },
     onError: (error) =>
       toast.error(error.message || "Failed to prepare dispatch"),
@@ -245,669 +165,616 @@ export default function OrderManagementDetailPage() {
       }),
     onSuccess: (result) => {
       toast.success(result.message);
-      queryClient.invalidateQueries({
-        queryKey: ["warehouse", "order-management"],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["warehouse", "order-management-detail", orderId],
-      });
+      refresh();
     },
     onError: (error) => toast.error(error.message || "Failed to update status"),
   });
 
   const order = data?.order;
-  const status = order
-    ? getStatus(order.status, order.requiresBuyerAcceptance)
-    : null;
   const isPending = order?.status === "pending";
 
-  const pricingSummary = useMemo(
-    () =>
-      getLivePricingSummary(
-        order?.items ? order : { items: [] },
-        approvedQty,
-        chargeEntries,
-      ),
-    [approvedQty, order, chargeEntries],
+  /** The quantity a line is approved for: typed, saved, else requested. */
+  const approvedFor = (item: Item) =>
+    isPending
+      ? (typedQty[item.id] ?? item.quantity)
+      : (item.approvedQty ?? item.quantity);
+
+  const pricing = useMemo(() => {
+    const items = order?.items ?? [];
+    const subtotal =
+      Math.round(
+        items.reduce((sum, item) => {
+          const qty = isPending
+            ? (typedQty[item.id] ?? item.quantity)
+            : (item.approvedQty ?? item.quantity);
+          return sum + qty * toNumber(item.modifiedUnitPrice ?? item.unitPrice);
+        }, 0) * 100,
+      ) / 100;
+    return { subtotal, charges: computeOrderCharges(subtotal, chargeEntries) };
+  }, [order?.items, isPending, typedQty, chargeEntries]);
+
+  if (isLoading) {
+    return (
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-36 w-full" />
+        <Skeleton className="h-56 w-full" />
+        <Skeleton className="h-32 w-full" />
+      </div>
+    );
+  }
+
+  if (isError || !data || !order) {
+    return (
+      <div className="mx-auto flex min-h-[50vh] max-w-sm flex-col items-center justify-center text-center">
+        <Package className="mb-3 size-10 text-muted-foreground/40" />
+        <h1 className="text-base font-semibold">Order not found</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          This order does not exist or is not on your account.
+        </p>
+        <Button asChild variant="outline" size="sm" className="mt-4">
+          <Link href={LIST_HREF}>Back to orders</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  const { purchase } = data;
+  const payment = purchase.payment;
+  const charges = pricing.charges;
+  const totalRequested = order.items.reduce(
+    (sum, item) => sum + item.quantity,
+    0,
   );
+  const totalApproved = order.items.reduce(
+    (sum, item) => sum + approvedFor(item),
+    0,
+  );
+  const changedItems = order.items.filter(
+    (item) => approvedFor(item) !== item.quantity,
+  );
+  const busy = reviewMutation.isPending;
 
-  const totalRequestedQty = useMemo(() => {
-    if (!order?.items) return 0;
-    return order.items.reduce((sum, item: any) => sum + item.quantity, 0);
-  }, [order?.items]);
-
-  const totalApprovedQty = useMemo(() => {
-    if (!order?.items) return 0;
-    return order.items.reduce((sum, item: any) => {
-      return sum + (approvedQty[item.id] ?? item.approvedQty ?? item.quantity);
-    }, 0);
-  }, [approvedQty, order?.items]);
-
-  const acceptOrder = () => {
-    if (!order) return;
+  const acceptOrder = () =>
     reviewMutation.mutate({
       orderId: order.id,
       decision: "accept",
       approvalNote: approvalNote.trim() || undefined,
       charges: chargeEntries,
-      items: order.items.map((item: any) => ({
+      items: order.items.map((item) => ({
         itemId: item.id,
-        approvedQty: Math.max(0, Number(approvedQty[item.id] ?? item.quantity)),
+        approvedQty: Math.max(0, approvedFor(item)),
       })),
     });
-  };
-
-  const rejectOrder = () => {
-    if (!order) return;
+  const rejectOrder = () =>
     reviewMutation.mutate({
       orderId: order.id,
       decision: "reject",
       approvalNote: approvalNote.trim() || undefined,
     });
+
+  /** Approved Qty: the seller's number, or a blurred stock hint until typed. */
+  const approvedCell = (item: Item) => {
+    if (!isPending) {
+      const qty = approvedFor(item);
+      return (
+        <span
+          className={cn(
+            "tabular-nums",
+            qty < item.quantity && "font-semibold text-orange-600",
+          )}
+        >
+          {qty}
+        </span>
+      );
+    }
+    const typed = typedQty[item.id];
+    const stock = toNumber(item.stock?.availableQty);
+    return (
+      // Until the seller types, the box shows the current stock as muted
+      // text: a guide, not an approved number (client 2026-12-12).
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={item.quantity}
+        value={typed ?? ""}
+        placeholder={stock.toLocaleString("en-IN")}
+        disabled={busy}
+        aria-label={`Approved quantity for ${item.productName}, ${stock} in stock`}
+        title={`${stock} in stock. Leave empty to approve the requested quantity.`}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setTypedQty((current) => {
+            const next = { ...current };
+            if (raw === "") delete next[item.id];
+            else
+              next[item.id] = Math.min(
+                item.quantity,
+                Math.max(0, Math.floor(Number(raw))),
+              );
+            return next;
+          });
+        }}
+        className={cn(
+          "h-8 rounded-md border bg-background px-2 text-right text-sm tabular-nums outline-none transition-colors [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+          isMobile ? "w-14" : "w-20",
+          stock < item.quantity
+            ? "placeholder:text-red-400"
+            : "placeholder:text-muted-foreground/70",
+        )}
+      />
+    );
   };
 
-  /* ── Loading / Error ──────────────────────────────────── */
-
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center text-sm text-muted-foreground">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-        Loading order details...
-      </div>
-    );
-  }
-
-  if (isError || !order) {
-    return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center text-center">
-        <Package className="mb-3 h-12 w-12 text-muted-foreground/40" />
-        <h1 className="text-lg font-semibold">No order details found</h1>
-        <Link
-          href="/warehouse/dashboard/order-management"
-          className="mt-4 rounded-lg border px-4 py-2 text-sm font-medium"
-        >
-          Back to order overview
-        </Link>
-      </div>
-    );
-  }
-
-  const StatusIcon = status?.icon ?? Clock;
-  const hasQtyChange = order.items.some((item: any) => {
-    const approved = approvedQty[item.id] ?? item.approvedQty ?? item.quantity;
-    return approved !== item.quantity;
-  });
-
-  /* ── Render ───────────────────────────────────────────── */
-
   return (
-    <div className="mx-auto max-w-5xl space-y-4 pb-12">
-      {/* ─── Header ─── */}
-      <div className="flex items-center gap-3">
-        <Link
-          href="/warehouse/dashboard/order-management"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </Link>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-mono text-xl font-bold tracking-tight text-foreground">
-              {order.orderNumber}
-            </h1>
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
-                status?.className,
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <header className="flex items-center gap-2">
+        <Button asChild variant="outline" size="sm">
+          <Link href={LIST_HREF}>
+            <ArrowLeft className="size-4" />
+            Back
+          </Link>
+        </Button>
+        <h1 className="min-w-0 truncate text-base font-semibold sm:text-lg">
+          Order #{order.orderNumber}
+        </h1>
+      </header>
+
+      {order.requiresBuyerAcceptance ? (
+        <section className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          The approved quantities changed, so {order.customerName} must accept
+          the changes before dispatch.
+        </section>
+      ) : null}
+
+      <Panel title="Order Information">
+        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+          <Field label="Order Number" mono>
+            {order.orderNumber}
+          </Field>
+          <Field label="Order Ref" mono>
+            {purchase.orderRef ?? "—"}
+          </Field>
+          <Field label="Customer">
+            {order.customerName || "—"}
+            {order.customerPhone ? (
+              <span className="text-muted-foreground">
+                {" "}
+                ({order.customerPhone})
+              </span>
+            ) : null}
+          </Field>
+          <Field label="Type">
+            {ORDER_TYPE_LABELS[order.type ?? "direct"] ?? "Direct"}
+          </Field>
+          <Field label="Order Date">{formatDateTime(order.createdAt)}</Field>
+          <Field label="Payment Account">
+            {PAYMENT_METHODS[order.paymentMethod ?? ""] ??
+              String(order.paymentMethod ?? "Cash").replace(/_/g, " ")}
+          </Field>
+          <Field label="Status">
+            {purchase.stage ? (
+              <PurchaseOrderStatusBadge
+                status={purchase.stage}
+                edited={purchase.edited}
+              />
+            ) : (
+              <span className="text-red-700">Rejected</span>
+            )}
+          </Field>
+        </dl>
+      </Panel>
+
+      <Panel title="Item Breakdown" flush>
+        <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+          {isMobile ? (
+            <colgroup>
+              <col className="w-[42%]" />
+              <col className="w-[13%]" />
+              <col className="w-[22%]" />
+              <col className="w-[23%]" />
+            </colgroup>
+          ) : null}
+          <TableHeader>
+            <TableRow className="bg-muted/40 hover:bg-muted/40">
+              {isMobile ? null : <TableHead>Product ID</TableHead>}
+              <TableHead>Product Name</TableHead>
+              {isMobile ? null : <TableHead>Variant</TableHead>}
+              <TableHead className="text-right">
+                {isMobile ? "Req" : "Requested Qty"}
+              </TableHead>
+              <TableHead className="text-right">
+                {isMobile ? "Approved" : "Approved Qty"}
+              </TableHead>
+              {isMobile ? null : (
+                <TableHead className="text-right">Price</TableHead>
               )}
-            >
-              <StatusIcon className="h-3 w-3" />
-              {status?.label}
-            </span>
-            <OrderSourceBadge source={order.orderSource ?? "direct"} />
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {data.warehouse?.label ?? "Warehouse"} · Order Review
-          </p>
-        </div>
-      </div>
-
-      {/* ─── Buyer acceptance banner ─── */}
-      {order.requiresBuyerAcceptance && (
-        <div className="flex items-start gap-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          Retailer acceptance is required before dispatch because approved
-          quantities were modified.
-        </div>
-      )}
-
-      {/* ─── 1. Order Tracker ─── */}
-      <Section icon={Truck} title="Order Tracker">
-        <OrderFlowStepper steps={data.flow} variant="inline" />
-      </Section>
-
-      {/* ─── 2. Order + Customer ─── */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <Section
-          icon={FileText}
-          title="Order Information"
-          bodyClassName="divide-y divide-border"
-        >
-          <InfoRow label="Order ID" value={order.orderNumber} mono />
-          {data.sourceEstimate && (
-            <InfoRow
-              label="Estimate"
-              value={data.sourceEstimate.estimateNumber}
-              mono
-            />
-          )}
-          <InfoRow label="Order Date" value={formatDate(order.createdAt)} />
-          <InfoRow
-            label="Status"
-            value={status?.label ?? "—"}
-            badge={status?.className}
-          />
-          <InfoRow
-            label="Payment Method"
-            value={String(order.paymentMethod ?? "—").replace(/_/g, " ")}
-            capitalize
-          />
-          <InfoRow
-            label="Payment Status"
-            value={order.paymentStatus === "paid" ? "Paid" : "Due"}
-            highlight={order.paymentStatus === "paid"}
-          />
-        </Section>
-
-        <Section
-          icon={User}
-          title="Customer Information"
-          bodyClassName="divide-y divide-border"
-        >
-          <InfoRow label="Customer" value={order.customerName || "—"} />
-          <InfoRow label="Phone" value={order.customerPhone || "—"} mono />
-          <InfoRow
-            label="Area"
-            value={order.shippingArea || order.shippingCity || "—"}
-          />
-          <InfoRow
-            label="Source"
-            value={order.orderSource ?? "direct"}
-            capitalize
-          />
-        </Section>
-      </div>
-
-      {/* ─── 3. Item Breakdown ─── */}
-      <Section
-        icon={Package}
-        title="Item Breakdown"
-        description={`${order.items.length} line item${order.items.length === 1 ? "" : "s"}`}
-        bodyClassName="p-0"
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] text-sm">
-            <thead>
-              <tr className="border-b text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <th className="px-5 py-3 font-semibold">SKU</th>
-                <th className="px-5 py-3 font-semibold">Product</th>
-                <th className="px-5 py-3 text-right font-semibold">
-                  Requested
-                </th>
-                <th className="px-5 py-3 text-right font-semibold">
-                  Available
-                </th>
-                <th className="px-5 py-3 text-right font-semibold">Approved</th>
-                <th className="px-5 py-3 text-right font-semibold">Price</th>
-                <th className="px-5 py-3 text-right font-semibold">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {order.items.map((item: any) => {
-                const qty =
-                  approvedQty[item.id] ?? item.approvedQty ?? item.quantity;
-                const price = Number(
-                  item.modifiedUnitPrice ?? item.unitPrice ?? 0,
-                );
-                const available = Number(item.stock?.availableQty ?? 0);
-                const isLow = available < item.quantity;
-                const isReduced = qty < item.quantity;
-                const cylinderSaleLabel =
-                  getRetailerOrderItemCylinderSaleLabel(item);
-
+              <TableHead className="text-right">Subtotal</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {order.items.map((item) => {
+              const price = toNumber(item.modifiedUnitPrice ?? item.unitPrice);
+              const qty = approvedFor(item);
+              // "Product Name - New/Exchange" in place of the brand (client).
+              const name = (
+                <>
+                  {item.productName}
+                  {item.saleType ? (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      - {item.saleType}
+                    </span>
+                  ) : null}
+                </>
+              );
+              if (isMobile) {
                 return (
-                  <tr
-                    key={item.id}
-                    className="border-b transition-colors last:border-0 hover:bg-muted/40"
-                  >
-                    <td className="px-5 py-3 font-mono text-xs tabular-nums">
-                      <p className="text-foreground">
-                        {item.globalSkuSnapshot || "Global SKU pending"}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        Local:{" "}
-                        {item.sourceSkuSnapshot ||
-                          item.variant?.sku ||
-                          `SKU-${item.id}`}
-                      </p>
-                    </td>
-                    <td className="px-5 py-3">
-                      <div className="font-medium text-foreground">
-                        {item.productName}
-                      </div>
-                      {item.productSize || cylinderSaleLabel ? (
-                        <div className="text-xs text-muted-foreground">
-                          {[item.productSize, cylinderSaleLabel]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums">
-                      {item.quantity} {item.variant?.unitLabel || ""}
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums">
-                      <span
-                        className={
-                          isLow
-                            ? "font-semibold text-red-600"
-                            : "text-muted-foreground"
-                        }
-                      >
-                        {available.toLocaleString("en-BD")}{" "}
-                        {item.variant?.unitLabel || ""}
+                  <TableRow key={item.id}>
+                    <TableCell className="whitespace-normal align-top">
+                      <span className="block font-medium">{name}</span>
+                      <span className="block text-muted-foreground">
+                        {[item.variantSize, money(price)]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      {isPending ? (
-                        <input
-                          type="number"
-                          min={0}
-                          max={item.quantity}
-                          value={qty}
-                          disabled={reviewMutation.isPending}
-                          onChange={(e) =>
-                            setApprovedQty((c) => ({
-                              ...c,
-                              [item.id]: Math.max(0, Number(e.target.value)),
-                            }))
-                          }
-                          className="h-8 w-20 rounded-md border bg-background px-2 text-right text-sm tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                      ) : (
-                        <span
-                          className={cn(
-                            "tabular-nums",
-                            isReduced && "font-semibold text-orange-600",
-                          )}
-                        >
-                          {qty} {item.variant?.unitLabel || ""}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
-                      {formatMoney(price)}
-                    </td>
-                    <td className="px-5 py-3 text-right font-semibold tabular-nums">
-                      {formatMoney(qty * price)}
-                    </td>
-                  </tr>
+                      <span className="block tabular-nums text-muted-foreground">
+                        {item.productCode ?? "—"}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right align-top tabular-nums">
+                      {item.quantity}
+                    </TableCell>
+                    <TableCell className="text-right align-top">
+                      {approvedCell(item)}
+                    </TableCell>
+                    <TableCell className="text-right align-top tabular-nums">
+                      {(qty * price).toLocaleString("en-IN")}
+                    </TableCell>
+                  </TableRow>
                 );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Qty change warnings */}
-        {hasQtyChange && (
-          <div className="space-y-1 border-t bg-amber-50/50 px-5 py-3">
-            {order.items.map((item: any) => {
-              const approved =
-                approvedQty[item.id] ?? item.approvedQty ?? item.quantity;
-              const diff = approved - item.quantity;
-              if (diff === 0) return null;
+              }
               return (
-                <div key={item.id} className="flex items-center gap-2 text-sm">
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                  <span className="text-amber-800">
-                    Quantity {diff < 0 ? "reduced" : "changed"} (
-                    {item.productName}: {diff > 0 ? "+" : ""}
-                    {diff} {item.variant?.unitLabel || ""})
-                  </span>
-                </div>
+                <TableRow key={item.id}>
+                  <TableCell className="tabular-nums text-muted-foreground">
+                    {item.productCode ?? "—"}
+                  </TableCell>
+                  <TableCell className="font-medium">{name}</TableCell>
+                  <TableCell>{item.variantSize ?? "—"}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right tabular-nums">
+                    {item.quantity}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-right">
+                    {approvedCell(item)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {money(price)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {money(qty * price)}
+                  </TableCell>
+                </TableRow>
               );
             })}
-            <div className="flex items-center gap-2 text-sm">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-              <span className="font-medium text-amber-800">
-                Partial order — quantities adjusted
-              </span>
-            </div>
-          </div>
-        )}
-      </Section>
+          </TableBody>
+        </Table>
 
-      {/* ─── 4. Final Summary ─── */}
-      <Section icon={CreditCard} title="Final Summary" bodyClassName="p-0">
-        <div className="grid grid-cols-2 divide-x divide-y divide-border border-b sm:grid-cols-4 sm:divide-y-0">
-          <Stat label="Requested" value={totalRequestedQty} unit="units" />
-          <Stat
-            label="Approved"
-            value={totalApprovedQty}
-            unit="units"
-            tone={
-              totalApprovedQty < totalRequestedQty
-                ? "text-orange-600"
-                : undefined
-            }
-          />
-          <Stat
-            label="Invoiced"
-            value={order.invoiceProgress?.invoicedQty ?? 0}
-            unit="units"
-          />
-          <Stat
-            label="Remaining"
-            value={order.invoiceProgress?.remainingQty ?? totalApprovedQty}
-            unit="units"
-          />
-        </div>
-        <div className="flex justify-end p-5">
-          <div
-            className={cn(
-              "w-full space-y-2 text-sm",
-              isPending ? "max-w-sm" : "max-w-xs",
-            )}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Subtotal</span>
-              <span className="font-medium tabular-nums">
-                {formatMoney(pricingSummary.approvedSubtotal)}
-              </span>
-            </div>
+        {changedItems.length > 0 ? (
+          <ul className="space-y-1 border-t bg-amber-50/60 px-4 py-2.5 text-sm text-amber-900">
+            {changedItems.map((item) => {
+              const diff = approvedFor(item) - item.quantity;
+              return (
+                <li key={item.id} className="flex items-center gap-2">
+                  <AlertCircle className="size-3.5 shrink-0 text-amber-600" />
+                  {item.productName}: {diff > 0 ? "+" : ""}
+                  {diff}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+
+        {/* The note beside Subtotal → Grand Total, as on the PO detail. */}
+        <div className={cn("grid border-t", SUMMARY_GRID)}>
+          <dl className="space-y-1 px-4 py-3 text-sm">
+            <Amount label="Subtotal" value={pricing.subtotal} />
             {isPending ? (
               <OrderChargesEditor
                 entries={chargeEntries}
-                amounts={pricingSummary.charges}
-                disabled={reviewMutation.isPending}
+                amounts={charges}
+                disabled={busy}
                 onChange={setChargeEntries}
               />
             ) : (
               <>
-                <ChargeLine
-                  label={
-                    order.orderSource === "estimate"
-                      ? "Estimate Discount"
-                      : "Discount"
-                  }
-                  rate={order.chargeRates?.discount ?? pricingSummary.charges.rates.discount}
-                  value={-pricingSummary.charges.discount}
+                <Amount
+                  label={`Discount${rateLabel(order.chargeRates?.discount ?? charges.rates.discount)}`}
+                  value={-charges.discount}
                 />
-                <ChargeLine
-                  label="VAT"
-                  rate={order.chargeRates?.vat}
-                  value={pricingSummary.charges.vat}
+                <Amount
+                  label={`VAT${rateLabel(order.chargeRates?.vat)}`}
+                  value={charges.vat}
                 />
-                <ChargeLine
-                  label="Delivery Charge"
-                  rate={order.chargeRates?.delivery}
-                  value={pricingSummary.charges.delivery}
+                <Amount
+                  label={`Delivery Charge${rateLabel(order.chargeRates?.delivery)}`}
+                  value={charges.delivery}
                 />
-                <ChargeLine
-                  label="Other Charge"
-                  rate={order.chargeRates?.other}
-                  value={pricingSummary.charges.other}
+                <Amount
+                  label={`Other Charge${rateLabel(order.chargeRates?.other)}`}
+                  value={charges.other}
                 />
               </>
             )}
-            <Separator className="my-2.5" />
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-foreground">
-                Final Order Value
-              </span>
-              <span className="text-base font-bold tabular-nums text-foreground">
-                {formatMoney(pricingSummary.finalTotal)}
-              </span>
-            </div>
-          </div>
-        </div>
-      </Section>
-
-      {/* ─── 5. Review & Decision ─── */}
-      <Section
-        icon={ShoppingBag}
-        title="Review & Decision"
-        bodyClassName="space-y-4 p-5"
-      >
-        {isPending && (
-          <div className="space-y-1.5">
-            <label htmlFor="approvalNote" className="text-sm font-medium">
-              Approval Note
-            </label>
-            <textarea
-              id="approvalNote"
-              value={approvalNote}
-              onChange={(e) => setApprovalNote(e.target.value)}
-              disabled={reviewMutation.isPending}
-              placeholder="e.g. Stock shortage for Soybean Oil — quantity adjusted accordingly."
-              className="min-h-20 w-full rounded-lg border bg-background p-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-            />
-          </div>
-        )}
-
-        {data.invoice?.fulfillmentMode && (
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Fulfillment mode</span>
-            <span className="font-medium capitalize text-foreground">
-              {data.invoice.fulfillmentMode === "delivery"
-                ? "delivery management"
-                : data.invoice.fulfillmentMode.replace(/_/g, " ")}
-            </span>
-          </div>
-        )}
-
-        <div
-          className={cn(
-            "flex flex-wrap items-center gap-2.5",
-            (isPending || data.invoice?.fulfillmentMode) && "border-t pt-4",
-          )}
-        >
-          {order.canPrepareDispatch && (
-            <button
-              type="button"
-              onClick={() => prepareMutation.mutate()}
-              disabled={prepareMutation.isPending}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-60"
-            >
-              {prepareMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <FileText className="h-4 w-4" />
+            <Amount label="Grand Total" value={charges.total} total />
+          </dl>
+          <div className="min-w-0 space-y-2 px-4 py-3 max-md:border-t md:order-first md:border-r">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Note
+            </h2>
+            <p className="whitespace-pre-wrap text-sm">
+              {order.customerNote?.trim() || (
+                <span className="text-muted-foreground">
+                  No note from the customer.
+                </span>
               )}
-              Prepare Dispatch
-            </button>
-          )}
-          {order.canOpenDispatch && (
-            <Link
-              href="/warehouse/dashboard/dispatch-orders"
-              className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium transition-colors hover:bg-muted"
-            >
-              <Truck className="h-4 w-4" />
-              Open Dispatch
-            </Link>
-          )}
-          <Link
-            href={`tel:${order.customerPhone}`}
-            className="inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium transition-colors hover:bg-muted"
-          >
-            <Phone className="h-4 w-4" />
-            Contact Customer
-          </Link>
-          {!isPending &&
-            order.status !== "delivered" &&
-            order.status !== "cancelled" && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (
-                    confirm(
-                      "Are you sure you want to mark this order as delivered? This will add stock to the retailer.",
-                    )
-                  ) {
-                    statusUpdateMutation.mutate();
-                  }
-                }}
-                disabled={statusUpdateMutation.isPending}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:opacity-60"
-              >
-                {statusUpdateMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4" />
-                )}
-                Mark as Delivered (Temp)
-              </button>
-            )}
-
-          <div className="ml-auto flex flex-wrap items-center gap-2.5">
+            </p>
             {isPending ? (
-              <>
-                <button
-                  type="button"
-                  onClick={rejectOrder}
-                  disabled={reviewMutation.isPending}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-red-200 bg-background px-5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:opacity-60"
-                >
-                  <XCircle className="h-4 w-4" />
-                  Reject Order
-                </button>
-                <button
-                  type="button"
-                  onClick={acceptOrder}
-                  disabled={reviewMutation.isPending}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-6 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
-                >
-                  {reviewMutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4" />
-                  )}
-                  Accept Order
-                </button>
-              </>
-            ) : (
-              <span className="text-sm text-muted-foreground">
-                Approval actions are available only for pending orders.
-              </span>
-            )}
+              <textarea
+                value={approvalNote}
+                onChange={(event) => setApprovalNote(event.target.value)}
+                disabled={busy}
+                aria-label="Your note to the customer"
+                placeholder="Your note to the customer, e.g. why a quantity changed"
+                className="min-h-20 w-full rounded-md border bg-background p-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+              />
+            ) : order.adminNote?.trim() ? (
+              <p className="whitespace-pre-wrap text-sm">
+                <span className="text-muted-foreground">Your note: </span>
+                {order.adminNote}
+              </p>
+            ) : null}
           </div>
         </div>
-      </Section>
+      </Panel>
+
+      <div className={cn("grid gap-4", SUMMARY_GRID)}>
+        <Panel title="Invoice Progress">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+            <Stat label="Requested" value={totalRequested} />
+            <Stat
+              label="Approved"
+              value={totalApproved}
+              tone={
+                totalApproved < totalRequested ? "text-orange-600" : undefined
+              }
+            />
+            <Stat
+              label="Invoiced"
+              value={order.invoiceProgress?.invoicedQty ?? 0}
+            />
+            <Stat
+              label="Remaining"
+              value={order.invoiceProgress?.remainingQty ?? totalApproved}
+            />
+          </dl>
+        </Panel>
+        <Panel title="Payment Summary">
+          <dl className="space-y-1 text-sm">
+            <Amount label="Total Value" value={payment.total} />
+            <Amount label="Paid Amount" value={payment.paid} />
+            <Amount
+              label="Due Amount"
+              value={payment.due}
+              emphasis={payment.due > 0}
+            />
+            <Amount label="Return Amount" value={payment.returned} total />
+          </dl>
+        </Panel>
+      </div>
+
+      <Panel title="Order Tracking">
+        <OrderFlowStepper
+          variant="inline"
+          steps={purchase.tracking}
+          showTime
+          splitOnMobile
+        />
+      </Panel>
+
+      <section
+        aria-label="Actions"
+        className="flex flex-wrap gap-2 [&>*]:min-w-0"
+      >
+        {isPending ? (
+          <>
+            <Button
+              className={cn(
+                ACTION_BUTTON,
+                "bg-emerald-600 text-white hover:bg-emerald-700",
+              )}
+              disabled={busy}
+              onClick={acceptOrder}
+            >
+              {busy ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="size-4" />
+              )}
+              Accept
+            </Button>
+            <Button
+              variant="outline"
+              className={cn(ACTION_BUTTON, "text-red-700 hover:text-red-800")}
+              disabled={busy}
+              onClick={rejectOrder}
+            >
+              <XCircle className="size-4" />
+              Reject
+            </Button>
+          </>
+        ) : null}
+        {order.canPrepareDispatch ? (
+          <Button
+            variant="outline"
+            className={ACTION_BUTTON}
+            disabled={prepareMutation.isPending}
+            onClick={() => prepareMutation.mutate()}
+          >
+            {prepareMutation.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <FileText className="size-4" />
+            )}
+            Prepare Dispatch
+          </Button>
+        ) : null}
+        {order.canOpenDispatch ? (
+          <Button asChild variant="outline" className={ACTION_BUTTON}>
+            <Link href="/warehouse/dashboard/dispatch-orders">
+              <Truck className="size-4" />
+              Dispatch
+            </Link>
+          </Button>
+        ) : null}
+        <Button
+          variant="outline"
+          className={ACTION_BUTTON}
+          disabled={purchase.invoices.length === 0}
+          onClick={() => {
+            if (purchase.invoices.length === 1) {
+              setViewInvoiceId(purchase.invoices[0].id);
+              return;
+            }
+            document
+              .getElementById("order-invoices")
+              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+        >
+          <FileText className="size-4" />
+          Invoice
+        </Button>
+        {order.customerPhone ? (
+          <Button asChild variant="outline" className={ACTION_BUTTON}>
+            <a href={`tel:${order.customerPhone}`}>
+              <Phone className="size-4" />
+              Call
+            </a>
+          </Button>
+        ) : null}
+        {!isPending &&
+        order.status !== "delivered" &&
+        order.status !== "cancelled" ? (
+          <Button
+            variant="outline"
+            className={ACTION_BUTTON}
+            disabled={statusUpdateMutation.isPending}
+            onClick={() => {
+              if (
+                confirm(
+                  "Mark this order as delivered? This adds the stock to the retailer.",
+                )
+              ) {
+                statusUpdateMutation.mutate();
+              }
+            }}
+          >
+            {statusUpdateMutation.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <CheckCircle2 className="size-4" />
+            )}
+            Mark Delivered (Temp)
+          </Button>
+        ) : null}
+      </section>
+
+      <Panel title="Order Invoice List" flush id="order-invoices">
+        {purchase.invoices.length === 0 ? (
+          <p className="px-4 py-6 text-sm text-muted-foreground">
+            No invoices yet. Accept the order, then prepare it for dispatch to
+            invoice it.
+          </p>
+        ) : (
+          <Table className={isMobile ? "text-xs" : undefined}>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead>Invoice ID</TableHead>
+                {isMobile ? null : <TableHead>Delivery Location</TableHead>}
+                <TableHead className="text-right">Items</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {purchase.invoices.map((invoice) => (
+                <TableRow key={invoice.id}>
+                  <TableCell className="font-medium tabular-nums">
+                    {invoice.invoiceNumber}
+                    {isMobile ? (
+                      <span className="block font-normal text-muted-foreground">
+                        {invoice.location}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                  {isMobile ? null : <TableCell>{invoice.location}</TableCell>}
+                  <TableCell className="text-right tabular-nums">
+                    {invoice.items}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {money(invoice.amount)}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={`View invoice ${invoice.invoiceNumber}`}
+                        title="View invoice"
+                        onClick={() => setViewInvoiceId(invoice.id)}
+                      >
+                        <Eye className="size-4" />
+                      </Button>
+                      <PurchaseOrderStatusBadge
+                        status={invoice.stage}
+                        iconOnly={isMobile}
+                      />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Panel>
+
+      <InvoicePreviewDialog
+        invoiceId={viewInvoiceId}
+        onClose={() => setViewInvoiceId(null)}
+      />
     </div>
-  );
-}
-
-/* ── Sub-components ──────────────────────────────────────── */
-
-function Section({
-  icon: Icon,
-  title,
-  description,
-  children,
-  bodyClassName,
-}: {
-  icon: ElementType;
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-  bodyClassName?: string;
-}) {
-  return (
-    <section className="overflow-hidden rounded-xl border bg-card">
-      <header className="flex items-center gap-2.5 px-5 py-4">
-        <Icon className="h-4 w-4 text-muted-foreground" />
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold leading-none text-foreground">
-            {title}
-          </h2>
-          {description && (
-            <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-          )}
-        </div>
-      </header>
-      <div className={cn("border-t", bodyClassName ?? "p-5")}>{children}</div>
-    </section>
   );
 }
 
 function Stat({
   label,
   value,
-  unit,
   tone,
 }: {
   label: string;
-  value: number | string;
-  unit?: string;
+  value: number;
   tone?: string;
 }) {
   return (
-    <div className="px-5 py-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 flex items-baseline gap-1">
-        <span
-          className={cn(
-            "text-lg font-semibold tabular-nums text-foreground",
-            tone,
-          )}
-        >
-          {value}
-        </span>
-        {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
-      </p>
-    </div>
-  );
-}
-
-function InfoRow({
-  label,
-  value,
-  mono,
-  badge,
-  highlight,
-  capitalize: cap,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  badge?: string;
-  highlight?: boolean;
-  capitalize?: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-5 py-2.5">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      {badge ? (
-        <span
-          className={cn(
-            "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold",
-            badge,
-          )}
-        >
-          {value}
-        </span>
-      ) : (
-        <span
-          className={cn(
-            "text-sm font-semibold text-foreground",
-            mono && "font-mono tracking-tight",
-            highlight && "text-emerald-700",
-            cap && "capitalize",
-          )}
-        >
-          {value}
-        </span>
-      )}
+    <div className="min-w-0">
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </dt>
+      <dd className={cn("mt-0.5 text-lg font-semibold tabular-nums", tone)}>
+        {value.toLocaleString("en-IN")}
+      </dd>
     </div>
   );
 }

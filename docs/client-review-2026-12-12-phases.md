@@ -15,7 +15,7 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 | 3 | Supplier payment works, and Payment History fills (F5) | M | Manual suppliers built and checked 2026-12-12 (uncommitted); connected suppliers and Finance left as they are |
 | 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Built and checked in the browser (both portals, desktop and phone) 2026-12-12, uncommitted |
 | 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Built and checked in the browser (desktop, 1024px, phone) 2026-12-12, uncommitted |
-| 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Not started |
+| 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Built and checked in the browser (desktop and phone) 2026-12-12, uncommitted |
 | 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Done, committed a0bb8257 (pulled ahead of Phase 3) |
 | 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Not started |
 | 9 | Estimates under the Sales nav group, usable with no salesman: `salesmanId` nullable, migration (F10) | M–L | Not started |
@@ -316,7 +316,7 @@ Wholesaler panel → Order Management.
   - New outputs: `customers` list and per-row `type`.
   - Default limit 30.
   - `trend`/`trendSummary` removed.
-- Left for Phase 6: the order detail's source badge still reads the stored `orderSource`, so a Salesman order shows "Direct" there.
+- The order detail now shows the same type (Phase 6).
 
 **Now** (`warehouse/.../order-management/page.tsx`, columns in `_components/order-columns.tsx`):
 - Title and subtitle "{warehouse} · Review and manage retailer orders"; one top-right link, Dispatch Board.
@@ -335,9 +335,29 @@ Wholesaler panel → Order Management.
 - **Status**: the same **5 statuses** as purchase orders, no more. The status block sits where it sits on the purchase order detail.
 - **Item breakdown** is the only section that changes:
   - Product ID, **Product Name + New/Exchange** (replaces the brand, e.g. "ACI" → "New"), **Variant** column (size, e.g. 5 kg), **Requested Qty**, **Approved Qty**, Price, Subtotal.
-  - Before the order is accepted, the Approved Qty cell shows the **current stock**, lightly **blurred**, so the seller sees roughly how much is in stock without reading it as an approved number. The column name stays "Approved Qty".
+  - Before the order is accepted, the Approved Qty cell shows the **current stock** as **muted** text (not blurred; user clarified 2026-12-12), so the seller sees how much is in stock without reading it as an approved number. The column name stays "Approved Qty".
   - When the seller enters the approved amount, that number replaces the stock hint and stays fixed.
 - Notes and the rest stay the same.
+
+**Phase 6 built 2026-12-12:**
+- Same order as the PO detail:
+  1. Back + "Order #…".
+  2. Order Information: Order Number, Order Ref, Customer (phone), Type, Order Date, Payment Account, Status.
+  3. Item Breakdown with totals and the Note beside them.
+  4. Invoice Progress (Requested/Approved/Invoiced/Remaining) beside the Payment Summary.
+  5. Order Tracking.
+  6. Actions.
+  7. Order Invoice List, with the shared invoice viewer.
+- Status and tracking come from the PO's own server helper (`purchaseOrderSummary`), so they are exactly the five PO statuses (Submitted, Accepted, Invoiced, Delivering, Delivered); Rejected shows in red.
+- Item Breakdown: Product ID | Product Name - New/Exchange | Variant (size) | Requested Qty | Approved Qty | Price | Subtotal. The unit label no longer repeats the size.
+- While pending, Approved Qty is an empty box showing the current stock as muted grey text (soft red if below the request), not blurred: the user clarified the client meant muted text.
+  - Typing a number replaces the hint and recalculates the totals.
+  - Leaving it empty approves the requested quantity, as before.
+  - Accept/Reject and the `reviewOrder` logic are unchanged. After acceptance the approved number is fixed.
+- Type follows the Phase 5 rule (Salesman when the customer has a salesman assigned). The old source badge component was removed.
+- The seller's own note (approval note) is the textarea under the customer's note while pending, then shown read-only.
+- Not changed: the retailer PO detail still shows "Brand + Variant". Rony's "ACI out, New in" was said about this page; ask before changing the retailer side.
+- Paid Amount in the Payment Summary adds up the invoices' paid amounts, as on the retailer PO detail. So an order paid at order level (e.g. WO-…-3MNA) shows ৳0 paid there.
 
 **Now** (`warehouse/.../order-management/[id]/page.tsx`):
 - The status stepper "Order Tracker" is the **first** section (l.385). Move it to the PO detail position ("Order Tracking", `purchase-order-detail-view.tsx` l.428).

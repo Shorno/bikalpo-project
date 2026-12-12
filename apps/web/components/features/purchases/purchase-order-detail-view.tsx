@@ -614,7 +614,7 @@ export function PurchaseOrderDetailView({
   );
 }
 
-const ACTION_BUTTON =
+export const ACTION_BUTTON =
   "h-9 flex-1 px-2 text-xs sm:flex-none sm:px-3 sm:text-sm max-[380px]:[&_svg]:hidden";
 
 export function PurchaseOrderDetailSkeleton() {
@@ -647,9 +647,9 @@ export function PurchaseOrderNotFound({ backHref }: { backHref: string }) {
  * Left: Note / Upload Proof. Right: totals / Payment Summary at one width,
  * so the right-hand blocks line up edge to edge.
  */
-const SUMMARY_GRID = "md:grid-cols-[minmax(0,1fr)_20rem]";
+export const SUMMARY_GRID = "md:grid-cols-[minmax(0,1fr)_20rem]";
 
-function Panel({
+export function Panel({
   title,
   flush,
   id,
@@ -675,7 +675,7 @@ function Panel({
   );
 }
 
-function Field({
+export function Field({
   label,
   mono,
   children,
@@ -694,7 +694,7 @@ function Field({
   );
 }
 
-function Amount({
+export function Amount({
   label,
   value,
   total,

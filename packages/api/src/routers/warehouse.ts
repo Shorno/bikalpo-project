@@ -3173,6 +3173,19 @@ const orderQueries = {
                   name: true,
                   image: true,
                 },
+                // For each line's Product Code and New/Exchange (client
+                // 2026-12-12), as on the Purchase Order detail.
+                with: {
+                  brand: { columns: { name: true } },
+                  coreProduct: { columns: { catalogCode: true } },
+                  variantPrices: {
+                    columns: {
+                      variantOptionId: true,
+                      brandId: true,
+                      saleTypePrices: true,
+                    },
+                  },
+                },
               },
               variant: {
                 columns: {
@@ -3181,6 +3194,15 @@ const orderQueries = {
                   unitLabel: true,
                   weightKg: true,
                   packType: true,
+                  brandId: true,
+                  exchangeEnabled: true,
+                  sourceVariantOptionId: true,
+                },
+                with: {
+                  sourceVariantOption: {
+                    columns: { skuCode: true, name: true, definition: true },
+                  },
+                  brand: { columns: { name: true } },
                 },
               },
             },
@@ -3288,6 +3310,9 @@ const orderQueries = {
 
         return {
           ...item,
+          productCode: orderLineProductCode(item),
+          saleType: orderLineSaleType(item),
+          variantSize: orderLineSize(item),
           approvedQty,
           approvedTotal: (approvedQty * effectivePrice).toFixed(2),
           stock: {
@@ -3342,11 +3367,34 @@ const orderQueries = {
         ) ||
         !!currentInvoice;
 
+      // The Purchase Order detail's status, tracking, payment and invoice
+      // list, from the seller's side (client 2026-12-12).
+      const purchase = await purchaseOrderSummary(
+        orderData,
+        [...invoices].sort(
+          (a, b) =>
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        ),
+        { receiveByShipment: false },
+      );
+      // Direct = no salesman assigned to the customer (client rule).
+      const [assignment] =
+        orderData.orderSource === "direct"
+          ? await db
+              .select({ hasSalesman: orderBuyerHasSalesman })
+              .from(order)
+              .where(eq(order.id, orderData.id))
+          : [];
+      const orderType = assignment?.hasSalesman
+        ? "salesman"
+        : orderData.orderSource;
+
       return {
         warehouse: {
           label:
             warehouseUser?.warehouseName || warehouseUser?.name || "Warehouse",
         },
+        purchase,
         order: {
           ...orderData,
           customerName:
@@ -3355,6 +3403,7 @@ const orderQueries = {
             orderData.user?.name ||
             orderData.shippingName,
           customerPhone: orderData.user?.phoneNumber || orderData.shippingPhone,
+          type: orderType,
           items,
           finalApprovedTotal: pricingSummary.finalTotal,
           pricingSummary,
