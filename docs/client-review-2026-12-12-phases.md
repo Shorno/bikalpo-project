@@ -12,11 +12,11 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 |---|---|---|---|
 | 1 | Quick fixes: admin Inventory Rules font (F1); wholesaler Orders header, KPIs, text (part of F11) | S | Built and checked in the browser (admin, wholesaler) 2026-12-12. Committed 5e04f47b |
 | 2 | Supplier list and detail, retailer and wholesaler (F3, F4) | M | Built and checked in the browser (desktop and phone) 2026-12-12. Committed: retailer 69946bfe, wholesaler in the commit after it |
-| 3 | Supplier payment works, and Payment History fills (F5) | M | Not started |
+| 3 | Supplier payment works, and Payment History fills (F5) | M | Manual suppliers built and checked 2026-12-12 (uncommitted); connected suppliers and Finance left as they are |
 | 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Not started |
 | 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Not started |
 | 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Not started |
-| 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Done (uncommitted), pulled ahead of Phase 3 |
+| 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Done, committed a0bb8257 (pulled ahead of Phase 3) |
 | 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Not started |
 | 9 | Estimates under the Sales nav group, usable with no salesman: `salesmanId` nullable, migration (F10) | M–L | Not started |
 | 10 | Returns list filter, with the returns work (F13) | S | Waits on the returns feature |
@@ -135,6 +135,17 @@ What Rony said: "I tried to pay, but I can't pay from anywhere." The old invoice
 - Payments are made **per invoice/order**, not as a lump sum against the supplier.
 
 Done when a payment made from the PO and one made from the supplier page both show in Payment History with the right invoice.
+
+**Built (2026-12-12): manual suppliers only, nothing in Finance changed (user's call).**
+- Supplier detail → Action Panel → Payment opens a Pay dialog on the oldest purchase with a due. Each Purchase History row with a due has its own Pay button.
+- The dialog shows: the purchase (switchable), the amount (defaults to the full due, can't exceed it), Cash or Bank, the paid-from account and an optional reference. It calls the existing `purchase.addManualPayment` used by the manual purchase page. That one call lowers the purchase due and the supplier balance, posts the journal and appears in Payment History with Invoice No (supplier bill) and Order No.
+- Connected suppliers: Payment stays disabled ("Pay this supplier from its purchase orders").
+- The Action Panel's link to Finance → Payable is gone (`payHref` removed).
+- Purchase History and Payment History show the purchases' own dues and payments, as before. Nothing on the supplier detail is linked to a Finance page.
+- The Pay dialog keeps its "Paid from" Cash/Bank account, so a payment lowers that account's balance (user decision 2026-12-12).
+- Known data gaps, not fixed:
+  - A Finance → Payable payment isn't tied to a purchase, so it doesn't lower any purchase's due (e.g. Fresh LPG: Balance ৳0, purchases still due). Tried applying such payments to the oldest dues on this page; the user had it undone, since it hid dues and Pay.
+  - A balance with no purchases behind it (an opening balance) can't be paid from here. Example: wholesaler supplier Akbar, ৳11,400.01.
 
 **Now: why Payment History is empty.**
 - It reads `financialLedger` rows with `referenceType='supplier_payment'` and `referenceId=supplierId` (`shop-owner.ts:6672`).

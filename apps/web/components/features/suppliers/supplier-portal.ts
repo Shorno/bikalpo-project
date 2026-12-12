@@ -40,7 +40,6 @@ type PortalApi = {
   ) => Promise<unknown>;
   remove: (id: number) => Promise<unknown>;
   /** Where the action panel's Payment goes for a manual supplier. */
-  payHref: string;
   /** Where the action panel's Purchase goes for a manual supplier. */
   purchaseHref: (supplierId: string) => string;
 };
@@ -56,7 +55,6 @@ export const SUPPLIER_PORTALS: Record<SupplierPortal, PortalApi> = {
     update: (id, values) =>
       orpc.shopOwner.updateSupplier.call({ ...values, id }),
     remove: (id) => orpc.shopOwner.deleteSupplier.call({ id }),
-    payHref: "/dashboard/finance/payable",
     purchaseHref: (id) => `/dashboard/stock/add?supplier=${id}`,
   },
   warehouse: {
@@ -73,7 +71,6 @@ export const SUPPLIER_PORTALS: Record<SupplierPortal, PortalApi> = {
     update: (id, values) =>
       orpc.warehouse.updateSupplier.call({ ...values, id }),
     remove: (id) => orpc.warehouse.deleteSupplier.call({ id }),
-    payHref: "/warehouse/dashboard/finance/payable",
     purchaseHref: (id) => `/warehouse/dashboard/quick-purchase?supplier=${id}`,
   },
 };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BellRing,
@@ -14,7 +14,7 @@ import {
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,6 +30,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { getWarehouseStorefrontUrl } from "@/lib/warehouse-storefront-url";
 import type { orpc } from "@/utils/orpc";
+import { type PayablePurchase, SupplierPayDialog } from "./supplier-pay-dialog";
 import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
 
 const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
@@ -76,6 +77,8 @@ export function SupplierDetailView({
   /** Header buttons, e.g. Edit and Activate/Deactivate. */
   actions?: (supplier: SupplierDetailSupplier) => ReactNode;
 }) {
+  const queryClient = useQueryClient();
+  const [payPurchaseId, setPayPurchaseId] = useState<number | null>(null);
   const detail = useQuery({
     queryKey: [
       SUPPLIER_PORTALS[portal].queryRoot,
@@ -122,6 +125,23 @@ export function SupplierDetailView({
   }
 
   const { supplier, purchases, payments } = detail.data;
+  // Manual suppliers are paid per purchase, oldest due first (client
+  // 2026-12-12). Connected suppliers are paid through their orders instead.
+  const payable: PayablePurchase[] =
+    supplier.kind === "manual"
+      ? purchases
+          .filter((row) => row.due > 0 && row.status !== "Cancelled")
+          .map((row) => ({
+            id: row.id,
+            number: row.number,
+            date: row.date,
+            due: row.due,
+          }))
+          .sort(
+            (a, b) =>
+              new Date(a.date ?? 0).getTime() - new Date(b.date ?? 0).getTime(),
+          )
+      : [];
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -194,11 +214,30 @@ export function SupplierDetailView({
         </Section>
       </div>
 
-      <PurchaseHistory purchases={purchases} />
+      <PurchaseHistory
+        purchases={purchases}
+        payableIds={new Set(payable.map((row) => row.id))}
+        onPay={setPayPurchaseId}
+      />
       <PaymentHistory payments={payments} />
       <LocationCard supplier={supplier} />
       <ContactButtons supplier={supplier} />
-      <ActionPanel supplier={supplier} portal={portal} />
+      <ActionPanel
+        supplier={supplier}
+        portal={portal}
+        onPay={payable[0] ? () => setPayPurchaseId(payable[0].id) : undefined}
+      />
+      <SupplierPayDialog
+        supplierName={supplier.name}
+        purchases={payable}
+        purchaseId={payPurchaseId}
+        onClose={() => setPayPurchaseId(null)}
+        onPaid={() =>
+          queryClient.invalidateQueries({
+            queryKey: [SUPPLIER_PORTALS[portal].queryRoot, "supplierPage"],
+          })
+        }
+      />
     </div>
   );
 }
@@ -264,8 +303,13 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
 
 function PurchaseHistory({
   purchases,
+  payableIds,
+  onPay,
 }: {
   purchases: SupplierDetailData["purchases"];
+  /** Purchases that can be paid from here (manual, with a due). */
+  payableIds: Set<number>;
+  onPay: (purchaseId: number) => void;
 }) {
   const isMobile = useIsMobile();
   return (
@@ -345,7 +389,18 @@ function PurchaseHistory({
                   {isMobile ? row.due.toLocaleString("en-IN") : money(row.due)}
                 </TableCell>
                 <TableCell className="text-right">
-                  <ViewLink href={row.href} label={row.number} />
+                  {/* On a phone the order number already opens it. */}
+                  <div className="flex justify-end gap-1">
+                    {payableIds.has(row.id) ? (
+                      <PayButton
+                        label={row.number}
+                        onClick={() => onPay(row.id)}
+                      />
+                    ) : null}
+                    {isMobile && payableIds.has(row.id) ? null : (
+                      <ViewLink href={row.href} label={row.number} />
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))
@@ -353,6 +408,22 @@ function PurchaseHistory({
         </TableBody>
       </Table>
     </Section>
+  );
+}
+
+function PayButton({ label, onClick }: { label: string; onClick: () => void }) {
+  const isMobile = useIsMobile();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className={cn("h-8 gap-1.5 px-2", isMobile && "h-7 px-2 text-xs")}
+      aria-label={`Pay ${label}`}
+      onClick={onClick}
+    >
+      {isMobile ? null : <Wallet className="size-4" />}
+      Pay
+    </Button>
   );
 }
 
@@ -523,6 +594,7 @@ type PanelButton = {
   label: string;
   icon: ReactNode;
   href?: string;
+  onClick?: () => void;
   external?: boolean;
   disabledReason?: string;
 };
@@ -565,8 +637,9 @@ function ButtonRow({ buttons }: { buttons: PanelButton[] }) {
             key={button.label}
             variant="outline"
             className={stacked}
-            disabled
-            title={button.disabledReason}
+            onClick={button.onClick}
+            disabled={!button.onClick}
+            title={button.onClick ? undefined : button.disabledReason}
           >
             {button.icon}
             {button.label}
@@ -621,9 +694,12 @@ function ContactButtons({ supplier }: { supplier: SupplierDetailSupplier }) {
 function ActionPanel({
   supplier,
   portal,
+  onPay,
 }: {
   supplier: SupplierDetailSupplier;
   portal: SupplierPortal;
+  /** Opens Pay on the oldest due purchase; missing when nothing is due. */
+  onPay?: () => void;
 }) {
   const manual = supplier.kind === "manual";
   const api = SUPPLIER_PORTALS[portal];
@@ -637,8 +713,10 @@ function ActionPanel({
           {
             label: "Payment",
             icon: <Wallet />,
-            href: manual ? api.payHref : undefined,
-            disabledReason: "Payments to this supplier are not available yet",
+            onClick: onPay,
+            disabledReason: manual
+              ? "No purchase from this supplier has a due to pay"
+              : "Pay this supplier from its purchase orders",
           },
           {
             label: "Purchase",
