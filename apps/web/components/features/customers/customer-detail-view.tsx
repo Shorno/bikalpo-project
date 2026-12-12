@@ -1,0 +1,628 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  BellRing,
+  Facebook,
+  Globe,
+  MapPin,
+  MessageCircle,
+  Pencil,
+  Phone,
+  Power,
+  ShoppingCart,
+  Wallet,
+} from "lucide-react";
+import Link from "next/link";
+import { type ReactNode, useState } from "react";
+import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import {
+  ButtonRow,
+  formatDate,
+  Info,
+  InfoList,
+  Section,
+  whatsappNumber,
+} from "@/components/features/suppliers/supplier-detail-view";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import { getWarehouseStorefrontUrl } from "@/lib/warehouse-storefront-url";
+import { orpc } from "@/utils/orpc";
+import { CustomerFormDialog } from "./customer-form-dialog";
+import {
+  CUSTOMER_PORTALS,
+  CUSTOMER_QUERY_ROOT,
+  type CustomerPortal,
+} from "./customer-portal";
+
+type CustomerDetailData = Awaited<
+  ReturnType<typeof orpc.customerPage.detail.call>
+>;
+type CustomerInfo = CustomerDetailData["customer"];
+type InvoiceLink = CustomerDetailData["purchases"][number]["invoices"][number];
+type OpenInvoice = (link: InvoiceLink) => void;
+
+const money = (value: number) =>
+  `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const shortDate = (value: string | Date) =>
+  new Date(value).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "2-digit",
+  });
+
+/**
+ * Customer detail for the retailer and the wholesaler, in the client's order
+ * (review 2026-12-12): header with area and balance, Customer Information
+ * beside Business Summary, Purchase History, Payment History, Location with
+ * the contact buttons, then the Action Panel.
+ */
+export function CustomerDetailView({
+  portal,
+  customerKey,
+}: {
+  portal: CustomerPortal;
+  customerKey: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [invoice, setInvoice] = useState<InvoiceLink | null>(null);
+  const config = CUSTOMER_PORTALS[portal];
+  const detail = useQuery({
+    queryKey: [CUSTOMER_QUERY_ROOT, portal, "detail", customerKey],
+    queryFn: () => orpc.customerPage.detail.call({ key: customerKey }),
+    retry: false,
+  });
+
+  const back = (
+    <Button asChild size="sm" variant="outline" className="w-fit shrink-0">
+      <Link href={config.listHref}>
+        <ArrowLeft className="size-4" />
+        Back
+      </Link>
+    </Button>
+  );
+
+  if (detail.isLoading) {
+    return (
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Skeleton className="h-52 w-full rounded-xl" />
+          <Skeleton className="h-52 w-full rounded-xl" />
+        </div>
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </div>
+    );
+  }
+
+  if (detail.isError || !detail.data) {
+    return (
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+        {back}
+        <p className="rounded-xl border bg-card p-10 text-center text-sm text-muted-foreground">
+          This customer could not be found.
+        </p>
+      </div>
+    );
+  }
+
+  const { customer, summary, purchases, payments } = detail.data;
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <header className="rounded-xl border bg-card shadow-sm">
+        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            {back}
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary">
+              {customer.name.trim().charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-semibold tracking-tight">
+                {customer.name}
+              </h1>
+              <p className="truncate text-sm text-muted-foreground tabular-nums">
+                {customer.code ?? "No customer ID"}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!customer.editable}
+              title={
+                customer.editable
+                  ? undefined
+                  : "Online customers keep the details from their own account"
+              }
+              onClick={() => setEditing(true)}
+            >
+              <Pencil className="size-4" />
+              Edit
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled
+              title="Deactivating customers is coming soon"
+            >
+              <Power className="size-4" />
+              Deactivate
+            </Button>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-sm sm:px-5">
+          <p className="flex min-w-0 items-center gap-2 text-muted-foreground">
+            <span
+              aria-hidden
+              className="size-2 shrink-0 rounded-full bg-emerald-500"
+            />
+            <span className="truncate">{customer.area ?? "No area saved"}</span>
+          </p>
+          <p className="shrink-0">
+            <span className="text-muted-foreground">Balance: </span>
+            <span
+              className={cn(
+                "font-semibold tabular-nums",
+                customer.balance < 0 && "text-orange-600",
+              )}
+            >
+              {customer.balance < 0
+                ? `- ${money(-customer.balance)}`
+                : money(0)}
+            </span>
+          </p>
+        </div>
+      </header>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Section title="Customer Information">
+          <InfoList>
+            <Info label="Customer" value={customer.name} />
+            <Info label="Owner" value={customer.owner} />
+            <Info label="Phone" value={customer.phone} />
+            <Info label="Area" value={customer.area} />
+            <Info label="Join Date" value={formatDate(customer.joinedAt)} />
+          </InfoList>
+        </Section>
+        <Section title="Business Summary">
+          <InfoList>
+            <Info
+              label="Total Orders"
+              value={`${summary.totalOrders} ${summary.totalOrders === 1 ? "Order" : "Orders"}`}
+            />
+            <Info label="Pending" value={String(summary.pending)} />
+            <Info label="Cancel" value={String(summary.cancelled)} />
+            <Info
+              label="Sales"
+              value={
+                <span className="tabular-nums">{money(summary.sales)}</span>
+              }
+            />
+            <Info
+              label="Due"
+              value={
+                <span
+                  className={cn(
+                    "tabular-nums",
+                    summary.due > 0 && "text-orange-600",
+                  )}
+                >
+                  {money(summary.due)}
+                </span>
+              }
+            />
+          </InfoList>
+        </Section>
+      </div>
+
+      <PurchaseHistory purchases={purchases} onOpenInvoice={setInvoice} />
+      <PaymentHistory payments={payments} onOpenInvoice={setInvoice} />
+      <Location customer={customer} />
+      <ActionPanel addPurchaseHref={config.addPurchaseHref} />
+
+      {/* The same invoice viewer as Purchase Orders and Sales (Phase 7). */}
+      <InvoicePreviewDialog
+        invoiceId={invoice?.kind === "invoice" ? invoice.id : null}
+        posSaleId={invoice?.kind === "pos" ? invoice.id : null}
+        onClose={() => setInvoice(null)}
+      />
+
+      {customer.editable && customer.posId ? (
+        <CustomerFormDialog
+          portal={portal}
+          open={editing}
+          onOpenChange={setEditing}
+          customerId={customer.posId}
+          initial={{
+            name: customer.name,
+            phone: customer.phone ?? "",
+            address: customer.address ?? "",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function CountAside({ count, unit }: { count: number; unit: string }) {
+  return (
+    <span className="text-xs text-muted-foreground">
+      {count} {count === 1 ? unit : `${unit}s`}
+    </span>
+  );
+}
+
+function EmptyRow({
+  columns,
+  children,
+}: {
+  columns: number;
+  children: ReactNode;
+}) {
+  return (
+    <TableRow>
+      <TableCell
+        colSpan={columns}
+        className="h-20 whitespace-normal text-center text-muted-foreground"
+      >
+        {children}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** Invoice numbers that open the invoice viewer. */
+function InvoiceLinks({
+  links,
+  onOpen,
+  className,
+}: {
+  links: InvoiceLink[];
+  onOpen: OpenInvoice;
+  className?: string;
+}) {
+  return (
+    <span className={cn("inline-flex flex-wrap gap-x-2", className)}>
+      {links.map((link) => (
+        <button
+          key={`${link.kind}${link.id}`}
+          type="button"
+          className="text-primary tabular-nums hover:underline"
+          onClick={() => onOpen(link)}
+        >
+          {link.number}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+function PurchaseHistory({
+  purchases,
+  onOpenInvoice,
+}: {
+  purchases: CustomerDetailData["purchases"];
+  onOpenInvoice: OpenInvoice;
+}) {
+  const isMobile = useIsMobile();
+  return (
+    <Section
+      title="Purchase History"
+      aside={<CountAside count={purchases.length} unit="order" />}
+    >
+      <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+        {isMobile ? (
+          <colgroup>
+            <col className="w-[46%]" />
+            <col className="w-[28%]" />
+            <col className="w-[26%]" />
+          </colgroup>
+        ) : null}
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead>Order No</TableHead>
+            {isMobile ? null : (
+              <>
+                <TableHead>Date</TableHead>
+                <TableHead className="text-right">Items</TableHead>
+              </>
+            )}
+            <TableHead className="text-right">Amount</TableHead>
+            <TableHead className="text-right">Due</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {purchases.length === 0 ? (
+            <EmptyRow columns={isMobile ? 3 : 5}>
+              No orders from this customer yet.
+            </EmptyRow>
+          ) : (
+            purchases.map((row) => (
+              <TableRow
+                key={row.id}
+                className={cn(row.cancelled && "opacity-60")}
+              >
+                <TableCell
+                  className={cn(
+                    "font-medium tabular-nums",
+                    isMobile && "truncate",
+                  )}
+                  title={row.number}
+                >
+                  {row.href ? (
+                    <Link href={row.href} className="hover:underline">
+                      {row.number}
+                    </Link>
+                  ) : (
+                    // A POS sale: its receipt number is the invoice.
+                    <InvoiceLinks
+                      links={row.invoices}
+                      onOpen={onOpenInvoice}
+                      className="font-medium"
+                    />
+                  )}
+                  {row.cancelled ? (
+                    <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                      Cancelled
+                    </span>
+                  ) : null}
+                  {row.href && row.invoices.length > 0 ? (
+                    <InvoiceLinks
+                      links={row.invoices}
+                      onOpen={onOpenInvoice}
+                      className="mt-0.5 flex text-[11px] font-normal"
+                    />
+                  ) : null}
+                  {isMobile ? (
+                    <p className="text-[11px] font-normal text-muted-foreground">
+                      {shortDate(row.date)} · {row.items} items
+                    </p>
+                  ) : null}
+                </TableCell>
+                {isMobile ? null : (
+                  <>
+                    <TableCell className="tabular-nums text-muted-foreground">
+                      {shortDate(row.date)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {row.items}
+                    </TableCell>
+                  </>
+                )}
+                <TableCell className="text-right tabular-nums">
+                  {isMobile
+                    ? row.amount.toLocaleString("en-IN")
+                    : money(row.amount)}
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    "text-right tabular-nums",
+                    row.due && row.due > 0
+                      ? "text-orange-600"
+                      : "text-muted-foreground",
+                  )}
+                  title={row.due === null ? "Not invoiced yet" : undefined}
+                >
+                  {row.due === null
+                    ? "—"
+                    : isMobile
+                      ? row.due.toLocaleString("en-IN")
+                      : money(row.due)}
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+    </Section>
+  );
+}
+
+function PaymentHistory({
+  payments,
+  onOpenInvoice,
+}: {
+  payments: CustomerDetailData["payments"];
+  onOpenInvoice: OpenInvoice;
+}) {
+  const isMobile = useIsMobile();
+  const dash = <span className="text-muted-foreground">—</span>;
+  return (
+    <Section
+      title="Payment History"
+      aside={<CountAside count={payments.length} unit="payment" />}
+    >
+      <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+        {isMobile ? (
+          <colgroup>
+            <col className="w-[44%]" />
+            <col className="w-[24%]" />
+            <col className="w-[32%]" />
+          </colgroup>
+        ) : null}
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            {isMobile ? (
+              <TableHead>Invoice / Order</TableHead>
+            ) : (
+              <>
+                <TableHead>Invoice No</TableHead>
+                <TableHead>Order No</TableHead>
+                <TableHead>Date</TableHead>
+              </>
+            )}
+            <TableHead className="text-right">Amount</TableHead>
+            <TableHead>Reference</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {payments.length === 0 ? (
+            <EmptyRow columns={isMobile ? 3 : 5}>
+              No payments from this customer yet.
+            </EmptyRow>
+          ) : (
+            payments.map((row) => (
+              <TableRow key={row.id}>
+                {isMobile ? (
+                  <TableCell className="truncate tabular-nums">
+                    {row.invoices.length > 0 ? (
+                      <InvoiceLinks
+                        links={row.invoices}
+                        onOpen={onOpenInvoice}
+                      />
+                    ) : (
+                      <p className="text-muted-foreground">No invoice</p>
+                    )}
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {row.orderNumber ?? "—"} · {shortDate(row.date)}
+                    </p>
+                  </TableCell>
+                ) : (
+                  <>
+                    <TableCell className="max-w-64 whitespace-normal">
+                      {row.invoices.length > 0 ? (
+                        <InvoiceLinks
+                          links={row.invoices}
+                          onOpen={onOpenInvoice}
+                        />
+                      ) : (
+                        dash
+                      )}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {row.orderNumber ?? dash}
+                    </TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">
+                      {shortDate(row.date)}
+                    </TableCell>
+                  </>
+                )}
+                <TableCell className="text-right font-medium tabular-nums">
+                  {isMobile
+                    ? row.amount.toLocaleString("en-IN")
+                    : money(row.amount)}
+                </TableCell>
+                <TableCell
+                  className={cn("tabular-nums", isMobile && "truncate")}
+                  title={row.reference ?? undefined}
+                >
+                  {row.reference ?? dash}
+                </TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+    </Section>
+  );
+}
+
+/** Contact buttons, then the address with Open In Map (client mock). */
+function Location({ customer }: { customer: CustomerInfo }) {
+  const phone = customer.phone?.trim();
+  const address = customer.address?.trim();
+  const mapUrl = address
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
+    : null;
+  return (
+    <Section title="Location">
+      <ButtonRow
+        buttons={[
+          {
+            label: "Call",
+            icon: <Phone />,
+            href: phone ? `tel:${phone}` : undefined,
+            disabledReason: "No phone saved for this customer",
+          },
+          {
+            label: "WhatsApp",
+            icon: <MessageCircle />,
+            href: phone ? `https://wa.me/${whatsappNumber(phone)}` : undefined,
+            external: true,
+            disabledReason: "No phone saved for this customer",
+          },
+          {
+            label: "Website",
+            icon: <Globe />,
+            href: customer.storeSlug
+              ? getWarehouseStorefrontUrl(customer.storeSlug)
+              : undefined,
+            external: true,
+            disabledReason: "No website for this customer",
+          },
+          {
+            label: "Facebook",
+            icon: <Facebook />,
+            disabledReason: "No Facebook page saved for this customer",
+          },
+        ]}
+      />
+      <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <p className="min-w-0 text-sm">
+          <span className="text-muted-foreground">Address: </span>
+          <span
+            className={cn(
+              "font-medium",
+              !address && "font-normal text-muted-foreground",
+            )}
+          >
+            {address || "No address saved"}
+          </span>
+        </p>
+        {mapUrl ? (
+          <Button asChild size="sm" variant="outline" className="w-fit">
+            <a href={mapUrl} target="_blank" rel="noreferrer">
+              <MapPin className="size-4" />
+              Open In Map
+            </a>
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" className="w-fit" disabled>
+            <MapPin className="size-4" />
+            Open In Map
+          </Button>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** Record Payment, Add Purchase and Send Reminder (client 2026-12-12). */
+function ActionPanel({ addPurchaseHref }: { addPurchaseHref: string }) {
+  return (
+    <Section title="Action Panel">
+      <ButtonRow
+        buttons={[
+          {
+            label: "Record Payment",
+            icon: <Wallet />,
+            disabledReason: "Recording customer payments is coming soon",
+          },
+          {
+            label: "Add Purchase",
+            icon: <ShoppingCart />,
+            href: addPurchaseHref,
+          },
+          {
+            label: "Send Reminder",
+            icon: <BellRing />,
+            disabledReason: "Reminders are coming soon",
+          },
+        ]}
+      />
+    </Section>
+  );
+}

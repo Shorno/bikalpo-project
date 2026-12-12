@@ -5,9 +5,10 @@ import {
   sellerApplication,
   user,
   warehouseApplication,
+  warehousePosSale,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { desc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { protectedProcedure } from "../index";
 import { shopSessionUser } from "../shop-portal-scope";
@@ -256,6 +257,103 @@ export const invoiceDocumentRouter = {
         },
         note: note ? note.slice(0, NOTE_LIMIT) : null,
         deliveryDate: record.expectedDeliveryAt ?? null,
+      };
+    }),
+  /**
+   * A POS sale's receipt in the same printable layout, so customer invoices
+   * open the same way from POS as from online orders (client 2026-12-12).
+   * Open to the shop or wholesaler that made the sale, and admins.
+   */
+  getPosSale: protectedProcedure
+    .route({
+      method: "POST",
+      path: "/invoice-document/pos-sale",
+      tags: ["Invoices"],
+      summary: "Printable invoice for a POS sale",
+    })
+    .input(z.object({ saleId: z.number().int().positive() }))
+    .handler(async ({ context, input }) => {
+      const viewer = context.session.user;
+      const sale = await db.query.warehousePosSale.findFirst({
+        where: eq(warehousePosSale.id, input.saleId),
+        with: {
+          items: { orderBy: (item) => [asc(item.id)] },
+        },
+      });
+      if (!sale) {
+        throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
+      }
+
+      const viewerIds = new Set<string>([viewer.id]);
+      const shopPortal = resolveShopPortalActor(shopSessionUser(viewer));
+      if (shopPortal) viewerIds.add(shopPortal.shopId);
+      const sellerId = sale.warehouseId ?? sale.shopId;
+      if (viewer.role !== "admin" && !(sellerId && viewerIds.has(sellerId))) {
+        throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
+      }
+
+      const [seller] = sellerId
+        ? await db
+            .select({
+              name: user.name,
+              warehouseName: user.warehouseName,
+              shopName: user.shopName,
+            })
+            .from(user)
+            .where(eq(user.id, sellerId))
+            .limit(1)
+        : [];
+      const due = toNumber(sale.due);
+      const note = (sale.note ?? "").trim();
+
+      return {
+        invoiceNumber: sale.invoiceNo,
+        createdAt: sale.createdAt,
+        seller: {
+          name:
+            seller?.warehouseName ||
+            seller?.shopName ||
+            seller?.name ||
+            "Bikalpo",
+          code: sellerId ? await sellerCode(sellerId) : null,
+        },
+        customer: {
+          name: sale.customerName || "Customer",
+          location: sale.customerAddress?.trim() || null,
+          phone: sale.customerPhone ?? "",
+          due,
+          paid: due <= 0,
+          paymentMethod: paymentMethodLabel(sale.paymentMethod),
+        },
+        items: sale.items.map((item) => {
+          const name = item.productName.trim();
+          const label = item.variantLabel.trim();
+          return {
+            id: item.id,
+            sku: item.sku,
+            // Skip a variant label the product name already contains.
+            title:
+              label && !name.toLowerCase().includes(label.toLowerCase())
+                ? `${name} ${label}`
+                : name,
+            quantity: toNumber(item.quantity),
+            unitPrice: toNumber(item.unitPrice),
+            lineTotal: toNumber(item.lineTotal),
+          };
+        }),
+        totals: {
+          subtotal: toNumber(sale.subtotal),
+          productDiscount: 0,
+          otherDiscount: toNumber(sale.discount),
+          tax: toNumber(sale.tax),
+          deliveryCharge: 0,
+          shippingCharge: 0,
+          otherCharge: 0,
+          grandTotal: toNumber(sale.total),
+          paid: toNumber(sale.paid),
+        },
+        note: note ? note.slice(0, NOTE_LIMIT) : null,
+        deliveryDate: null as Date | null,
       };
     }),
 };

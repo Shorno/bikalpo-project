@@ -13,7 +13,7 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 | 1 | Quick fixes: admin Inventory Rules font (F1); wholesaler Orders header, KPIs, text (part of F11) | S | Built and checked in the browser (admin, wholesaler) 2026-12-12. Committed 5e04f47b |
 | 2 | Supplier list and detail, retailer and wholesaler (F3, F4) | M | Built and checked in the browser (desktop and phone) 2026-12-12. Committed: retailer 69946bfe, wholesaler in the commit after it |
 | 3 | Supplier payment works, and Payment History fills (F5) | M | Manual suppliers built and checked 2026-12-12 (uncommitted); connected suppliers and Finance left as they are |
-| 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Not started |
+| 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Built and checked in the browser (both portals, desktop and phone) 2026-12-12, uncommitted |
 | 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Not started |
 | 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Not started |
 | 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Done, committed a0bb8257 (pulled ahead of Phase 3) |
@@ -206,6 +206,34 @@ List page:
 - Remove the same extra block Rony struck out on the supplier detail page.
 
 **Now:** none of these blocks exist on a customer page. "Customer Information" is on order detail (`order-management/[id]` l.422), "Assigned Salesman" on `connected-suppliers/[id]` (l.758), and "Business Summary" nowhere. Business Summary contents per the doc: Total orders, Pending, Phone, Area, Join date, totals/due. Join date needs a stored "became customer" date. Hand-added customers have `createdAt`; online ones need the first completed order date (compute it, or store it on a seller-customer link row).
+
+**Built (2026-12-12), from the client's list and detail mocks:**
+- Who is a customer: added by hand (name + phone), or an online buyer with at least one **delivered** order. POS walk-ins never count. A hand-added customer whose account or phone matches an online buyer is one customer, with both histories. No migration: hand-added customers are the existing POS customer rows (`warehouse_pos_customer`, shop or warehouse owner).
+- API: `customerPage.list / detail / update` (`packages/api/src/routers/customer-pages.ts`), one router for both portals (owner from the session, "contacts" module).
+- List: the Purchase Orders filter (Date Range, Status, Name) plus search, 30 rows. Columns ID | Name | Location | Orders | Action. IDs:
+  - hand-added: `CUS-0013`
+  - retailer/wholesaler buyers: their Bikalpo application number (`SELLER-2026-000001`)
+  - consumers: none
+  - A date range counts only orders in that range.
+- Detail, in the mock's order:
+  1. Header with area and Balance (minus what they owe).
+  2. Customer Information (Customer, Owner, Phone, Area, Join Date) beside Business Summary (Total Orders, Pending, Cancel, Sales, Due).
+  3. Purchase History: Order No, Date, Items, Amount, Due.
+  4. Payment History: Invoice No, Order No, Date, Amount, Reference.
+  5. Location: Call / WhatsApp / Website / Facebook, then the address with Open In Map.
+  6. Action Panel.
+- Due counts only orders that are invoiced or delivered (or have an invoice). Orders not billed yet show "—".
+- Join Date = when added by hand or the first delivered order, whichever came first.
+- Named POS sales count as orders, and their paid amount appears as a payment (receipt = invoice).
+- Edit works only for hand-added customers. Online customers keep their account details.
+- Disabled for now:
+  - Deactivate: customers have no status column, so everyone is Active and the Status filter only has Active.
+  - Record Payment, Send Reminder.
+- Add Purchase opens POS.
+- Customer invoices open in the same invoice viewer as Purchase Orders and Sales (Image, Print, PDF):
+  - Online orders: the invoice numbers under the order in Purchase History, and in Payment History.
+  - POS sales: the receipt number, shown in the same invoice layout (`invoiceDocument.getPosSale`).
+- Shop subdomain: `/dashboard/customers/[id]` needed its own alias page under `app/(dashboard)`, like suppliers.
 
 ## Feature 9: Follow page
 

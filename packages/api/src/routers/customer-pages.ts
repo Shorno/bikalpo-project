@@ -1,0 +1,654 @@
+import { db } from "@bikalpo-project/db";
+import {
+  invoice,
+  order,
+  orderItem,
+  payment,
+  sellerApplication,
+  user,
+  warehouseApplication,
+  warehousePosCustomer,
+  warehousePosSale,
+  warehousePosSaleItem,
+} from "@bikalpo-project/db/schema";
+import { ORPCError } from "@orpc/server";
+import { and, count, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { z } from "zod";
+import { shopOrWarehousePermissionProcedure } from "../index";
+import { normalizePosPhone } from "../services/owner-pos";
+import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
+
+/**
+ * Customer pages (client review 2026-12-12), shared by the retailer
+ * (customers = consumers) and the wholesaler (customers = retailers and other
+ * wholesalers). Someone is a customer once the seller adds them by hand (name
+ * + phone) or once one of their online orders is completed (delivered). POS
+ * walk-ins never count. A hand-added customer whose phone or account matches
+ * an online buyer is one customer, with both histories.
+ */
+
+type Owner = { ownerType: "shop" | "warehouse"; ownerId: string };
+
+const toNumber = (value: string | number | null | undefined) =>
+  Number(value ?? 0) || 0;
+
+// An order is owed only once it is invoiced or delivered; before that its
+// due is just the order total waiting to be billed.
+const BILLED_STATUSES = new Set([
+  "partially_invoiced",
+  "invoiced",
+  "delivered",
+]);
+
+/**
+ * An invoice the customer detail can open in the shared invoice viewer: an
+ * online order's invoice, or a POS sale's receipt (client 2026-12-12).
+ */
+type InvoiceLink = { kind: "invoice" | "pos"; id: number; number: string };
+
+const OPEN_STATUSES = new Set([
+  "pending",
+  "approved",
+  "ready_for_dispatch",
+  "partially_invoiced",
+  "invoiced",
+  "matching_shop",
+  "negotiating",
+  "confirmed",
+  "processing",
+]);
+
+function ownerScope(sessionUser: { id: string; role?: string | null }) {
+  return shopOrWarehouseOwnerScope(sessionUser, "contacts") as Owner;
+}
+
+function posOwnerCondition(owner: Owner) {
+  return owner.ownerType === "shop"
+    ? eq(warehousePosCustomer.shopId, owner.ownerId)
+    : eq(warehousePosCustomer.warehouseId, owner.ownerId);
+}
+
+function orderOwnerCondition(owner: Owner): SQL {
+  return owner.ownerType === "shop"
+    ? (and(eq(order.shopId, owner.ownerId), eq(order.orderType, "b2c")) as SQL)
+    : eq(order.warehouseId, owner.ownerId);
+}
+
+function posSaleOwnerCondition(owner: Owner) {
+  return owner.ownerType === "shop"
+    ? eq(warehousePosSale.shopId, owner.ownerId)
+    : eq(warehousePosSale.warehouseId, owner.ownerId);
+}
+
+export function manualCustomerCode(id: number) {
+  return `CUS-${String(id).padStart(4, "0")}`;
+}
+
+function joinParts(parts: Array<string | null | undefined>) {
+  const seen = new Set<string>();
+  return (
+    parts
+      .map((part) => part?.trim())
+      .filter((part): part is string => {
+        if (!part) return false;
+        const key = part.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .join(", ") || null
+  );
+}
+
+type OrderRow = {
+  id: number;
+  orderNumber: string;
+  userId: string;
+  status: string;
+  total: string;
+  dueAmount: string | null;
+  createdAt: Date;
+  deliveredAt: Date | null;
+  updatedAt: Date;
+  shippingName: string;
+  shippingPhone: string;
+  shippingAddress: string;
+  shippingArea: string | null;
+  shippingCity: string;
+};
+
+type BuyerInfo = {
+  id: string;
+  name: string;
+  role: string | null;
+  phone: string | null;
+  shopName: string | null;
+  warehouseName: string | null;
+  warehouseSlug: string | null;
+};
+
+type Customer = {
+  key: string;
+  posId: number | null;
+  userId: string | null;
+  code: string | null;
+  name: string;
+  owner: string | null;
+  phone: string | null;
+  area: string | null;
+  address: string | null;
+  joinedAt: Date | null;
+  storeSlug: string | null;
+  orders: OrderRow[];
+};
+
+async function sellerCodes(userIds: string[]) {
+  const codes = new Map<string, string>();
+  if (userIds.length === 0) return codes;
+  const [warehouses, shops] = await Promise.all([
+    db
+      .select({
+        userId: warehouseApplication.userId,
+        code: warehouseApplication.applicationNumber,
+      })
+      .from(warehouseApplication)
+      .where(inArray(warehouseApplication.userId, userIds))
+      .orderBy(desc(warehouseApplication.createdAt)),
+    db
+      .select({
+        userId: sellerApplication.userId,
+        code: sellerApplication.applicationNumber,
+      })
+      .from(sellerApplication)
+      .where(inArray(sellerApplication.userId, userIds))
+      .orderBy(desc(sellerApplication.createdAt)),
+  ]);
+  for (const row of [...warehouses, ...shops]) {
+    if (row.userId && row.code && !codes.has(row.userId)) {
+      codes.set(row.userId, row.code);
+    }
+  }
+  return codes;
+}
+
+/** Every customer of this seller, with their online orders. */
+async function loadCustomers(owner: Owner): Promise<Customer[]> {
+  const [manual, orders] = await Promise.all([
+    db.query.warehousePosCustomer.findMany({
+      where: and(
+        posOwnerCondition(owner),
+        eq(warehousePosCustomer.isDefault, false),
+      ),
+      orderBy: [desc(warehousePosCustomer.createdAt)],
+    }),
+    db
+      .select({
+        id: order.id,
+        orderNumber: order.orderNumber,
+        userId: order.userId,
+        status: order.status,
+        total: order.total,
+        dueAmount: order.dueAmount,
+        createdAt: order.createdAt,
+        deliveredAt: order.deliveredAt,
+        updatedAt: order.updatedAt,
+        shippingName: order.shippingName,
+        shippingPhone: order.shippingPhone,
+        shippingAddress: order.shippingAddress,
+        shippingArea: order.shippingArea,
+        shippingCity: order.shippingCity,
+      })
+      .from(order)
+      .where(orderOwnerCondition(owner))
+      .orderBy(desc(order.createdAt)),
+  ]);
+
+  const ordersByBuyer = new Map<string, OrderRow[]>();
+  for (const row of orders) {
+    const list = ordersByBuyer.get(row.userId) ?? [];
+    list.push(row as OrderRow);
+    ordersByBuyer.set(row.userId, list);
+  }
+
+  const buyerIds = [...ordersByBuyer.keys()];
+  const linkedIds = manual
+    .map((row) => row.linkedUserId)
+    .filter((id): id is string => !!id);
+  const userIds = [...new Set([...buyerIds, ...linkedIds])];
+  const buyers = new Map<string, BuyerInfo>();
+  if (userIds.length > 0) {
+    const rows = await db
+      .select({
+        id: user.id,
+        name: user.name,
+        role: user.role,
+        phone: user.phoneNumber,
+        shopName: user.shopName,
+        warehouseName: user.warehouseName,
+        warehouseSlug: user.warehouseSlug,
+      })
+      .from(user)
+      .where(inArray(user.id, userIds));
+    for (const row of rows) buyers.set(row.id, row);
+  }
+  const codes =
+    owner.ownerType === "warehouse" ? await sellerCodes(buyerIds) : new Map();
+
+  // Phone → online buyer, from the buyer's account and order contact phones.
+  const buyerByPhone = new Map<string, string>();
+  for (const [buyerId, list] of ordersByBuyer) {
+    const phones = [
+      buyers.get(buyerId)?.phone,
+      ...list.map((o) => o.shippingPhone),
+    ];
+    for (const phone of phones) {
+      const key = normalizePosPhone(phone);
+      if (key && !buyerByPhone.has(key)) buyerByPhone.set(key, buyerId);
+    }
+  }
+
+  const firstCompleted = (list: OrderRow[]) => {
+    const dates = list
+      .filter((row) => row.status === "delivered")
+      .map((row) => (row.deliveredAt ?? row.updatedAt).getTime());
+    return dates.length ? new Date(Math.min(...dates)) : null;
+  };
+  const businessName = (info: BuyerInfo | undefined) =>
+    info?.role === "warehouse"
+      ? info.warehouseName
+      : info?.role === "shop_owner"
+        ? info.shopName
+        : null;
+
+  const customers: Customer[] = [];
+  const claimed = new Set<string>();
+  for (const row of manual) {
+    const buyerId =
+      (row.linkedUserId && ordersByBuyer.has(row.linkedUserId)
+        ? row.linkedUserId
+        : null) ??
+      buyerByPhone.get(normalizePosPhone(row.phone) ?? "") ??
+      row.linkedUserId ??
+      null;
+    const list = buyerId ? (ordersByBuyer.get(buyerId) ?? []) : [];
+    if (buyerId) claimed.add(buyerId);
+    const info = buyerId ? buyers.get(buyerId) : undefined;
+    const completed = firstCompleted(list);
+    customers.push({
+      key: `pos:${row.id}`,
+      posId: row.id,
+      userId: buyerId,
+      code: manualCustomerCode(row.id),
+      name: row.name,
+      owner: businessName(info) ? (info?.name ?? null) : null,
+      phone: row.phone,
+      area: row.address,
+      address: row.address,
+      joinedAt:
+        completed && completed < row.createdAt ? completed : row.createdAt,
+      storeSlug: info?.role === "warehouse" ? info.warehouseSlug : null,
+      orders: list,
+    });
+  }
+
+  for (const [buyerId, list] of ordersByBuyer) {
+    if (claimed.has(buyerId)) continue;
+    const joinedAt = firstCompleted(list);
+    // Only a completed online order makes an online buyer a customer.
+    if (!joinedAt) continue;
+    const info = buyers.get(buyerId);
+    const latest = list[0];
+    if (!latest) continue;
+    const business = businessName(info);
+    customers.push({
+      key: `user:${buyerId}`,
+      posId: null,
+      userId: buyerId,
+      code: codes.get(buyerId) ?? null,
+      name: business || info?.name || latest.shippingName,
+      owner: business ? (info?.name ?? null) : null,
+      phone: info?.phone || latest.shippingPhone,
+      area: joinParts([latest.shippingArea, latest.shippingCity]),
+      address: joinParts([
+        latest.shippingAddress,
+        latest.shippingArea,
+        latest.shippingCity,
+      ]),
+      joinedAt,
+      storeSlug: info?.role === "warehouse" ? info.warehouseSlug : null,
+      orders: list,
+    });
+  }
+  return customers;
+}
+
+async function posSalesFor(owner: Owner, posIds: number[]) {
+  if (posIds.length === 0) return [];
+  return db
+    .select({
+      id: warehousePosSale.id,
+      customerId: warehousePosSale.customerId,
+      number: warehousePosSale.invoiceNo,
+      total: warehousePosSale.total,
+      paid: warehousePosSale.paid,
+      due: warehousePosSale.due,
+      createdAt: warehousePosSale.createdAt,
+    })
+    .from(warehousePosSale)
+    .where(
+      and(
+        posSaleOwnerCondition(owner),
+        inArray(warehousePosSale.customerId, posIds),
+      ),
+    )
+    .orderBy(desc(warehousePosSale.createdAt));
+}
+
+const listInput = z.object({
+  search: z.string().trim().max(100).optional(),
+  status: z.enum(["active", "inactive"]).optional(),
+  name: z.string().optional(),
+  dateFrom: z.string().datetime().optional(),
+});
+
+const ORDER_DETAIL_BASE = {
+  shop: "/dashboard/incoming-orders",
+  warehouse: "/warehouse/dashboard/order-management",
+} as const;
+
+export const customerPagesRouter = {
+  /** Customer list: ID, Name, Location, Orders (client 2026-12-12). */
+  list: shopOrWarehousePermissionProcedure("shop_customers", "view", "contacts")
+    .route({
+      method: "POST",
+      path: "/customer-page/list",
+      tags: ["Customers"],
+      summary:
+        "Customer list for the retailer's or wholesaler's Customers page",
+    })
+    .input(listInput)
+    .handler(async ({ context, input }) => {
+      const owner = ownerScope(context.session.user);
+      const customers = await loadCustomers(owner);
+      const sales = await posSalesFor(
+        owner,
+        customers.flatMap((row) => (row.posId ? [row.posId] : [])),
+      );
+      const from = input.dateFrom ? new Date(input.dateFrom) : null;
+      const inRange = (date: Date) => !from || date >= from;
+
+      const rows = customers.map((row) => {
+        const orders =
+          row.orders.filter(
+            (item) => item.status !== "cancelled" && inRange(item.createdAt),
+          ).length +
+          sales.filter(
+            (sale) => sale.customerId === row.posId && inRange(sale.createdAt),
+          ).length;
+        return {
+          key: row.key,
+          code: row.code,
+          name: row.name,
+          phone: row.phone,
+          location: row.area,
+          orders,
+          // Customers can't be deactivated yet, so all are active.
+          status: "active" as const,
+        };
+      });
+
+      const term = input.search?.toLowerCase();
+      const filtered = rows
+        .filter((row) => !from || row.orders > 0)
+        .filter((row) => !input.status || row.status === input.status)
+        .filter((row) => !input.name || row.key === input.name)
+        .filter(
+          (row) =>
+            !term ||
+            [row.name, row.code, row.phone, row.location].some((value) =>
+              value?.toLowerCase().includes(term),
+            ),
+        )
+        .sort((a, b) => b.orders - a.orders || a.name.localeCompare(b.name));
+
+      return {
+        customers: filtered,
+        names: rows
+          .map((row) => ({ value: row.key, label: row.name }))
+          .sort((a, b) => a.label.localeCompare(b.label)),
+      };
+    }),
+
+  /** Customer detail in the client's section order (2026-12-12). */
+  detail: shopOrWarehousePermissionProcedure(
+    "shop_customers",
+    "view",
+    "contacts",
+  )
+    .route({
+      method: "POST",
+      path: "/customer-page/detail",
+      tags: ["Customers"],
+      summary:
+        "Customer detail for the retailer's or wholesaler's Customers page",
+    })
+    .input(z.object({ key: z.string().min(3).max(200) }))
+    .handler(async ({ context, input }) => {
+      const owner = ownerScope(context.session.user);
+      const customers = await loadCustomers(owner);
+      const customer = customers.find((row) => row.key === input.key);
+      if (!customer) {
+        throw new ORPCError("NOT_FOUND", { message: "Customer not found" });
+      }
+
+      const orderIds = customer.orders.map((row) => row.id);
+      const [sales, itemCounts, invoices, payments] = await Promise.all([
+        posSalesFor(owner, customer.posId ? [customer.posId] : []),
+        orderIds.length
+          ? db
+              .select({ orderId: orderItem.orderId, items: count() })
+              .from(orderItem)
+              .where(inArray(orderItem.orderId, orderIds))
+              .groupBy(orderItem.orderId)
+          : [],
+        orderIds.length
+          ? db
+              .select({
+                id: invoice.id,
+                orderId: invoice.orderId,
+                number: invoice.invoiceNumber,
+              })
+              .from(invoice)
+              .where(inArray(invoice.orderId, orderIds))
+              .orderBy(invoice.createdAt)
+          : [],
+        orderIds.length
+          ? db
+              .select({
+                id: payment.id,
+                orderId: payment.orderId,
+                amount: payment.amount,
+                createdAt: payment.createdAt,
+                completedAt: payment.completedAt,
+                referenceNo: payment.referenceNo,
+                transactionId: payment.transactionId,
+              })
+              .from(payment)
+              .where(
+                and(
+                  inArray(payment.orderId, orderIds),
+                  eq(payment.status, "completed"),
+                  eq(payment.entryType, "payment"),
+                ),
+              )
+          : [],
+      ]);
+
+      const saleIds = sales.map((sale) => sale.id);
+      const saleItemCounts = saleIds.length
+        ? await db
+            .select({ saleId: warehousePosSaleItem.saleId, items: count() })
+            .from(warehousePosSaleItem)
+            .where(inArray(warehousePosSaleItem.saleId, saleIds))
+            .groupBy(warehousePosSaleItem.saleId)
+        : [];
+      const saleItemsBySale = new Map(
+        saleItemCounts.map((row) => [row.saleId, Number(row.items)]),
+      );
+      const itemsByOrder = new Map(
+        itemCounts.map((row) => [row.orderId, Number(row.items)]),
+      );
+      const invoicesByOrder = new Map<number, InvoiceLink[]>();
+      for (const row of invoices) {
+        const list = invoicesByOrder.get(row.orderId) ?? [];
+        list.push({ kind: "invoice", id: row.id, number: row.number });
+        invoicesByOrder.set(row.orderId, list);
+      }
+      const numberByOrder = new Map(
+        customer.orders.map((row) => [row.id, row.orderNumber]),
+      );
+
+      const live = customer.orders.filter((row) => row.status !== "cancelled");
+      const billed = (row: OrderRow) =>
+        BILLED_STATUSES.has(row.status) || invoicesByOrder.has(row.id);
+      const purchases = [
+        ...customer.orders.map((row) => ({
+          id: `o${row.id}`,
+          number: row.orderNumber,
+          date: row.createdAt,
+          items: itemsByOrder.get(row.id) ?? 0,
+          amount: toNumber(row.total),
+          due: billed(row) ? toNumber(row.dueAmount) : null,
+          cancelled: row.status === "cancelled",
+          href: `${ORDER_DETAIL_BASE[owner.ownerType]}/${row.id}` as
+            | string
+            | null,
+          invoices: invoicesByOrder.get(row.id) ?? [],
+        })),
+        ...sales.map((sale) => ({
+          id: `s${sale.id}`,
+          number: sale.number,
+          date: sale.createdAt,
+          items: saleItemsBySale.get(sale.id) ?? 0,
+          amount: toNumber(sale.total),
+          due: toNumber(sale.due) as number | null,
+          cancelled: false,
+          href: null as string | null,
+          // The POS receipt is the invoice; it opens in the same viewer.
+          invoices: [
+            { kind: "pos", id: sale.id, number: sale.number },
+          ] as InvoiceLink[],
+        })),
+      ].sort((a, b) => b.date.getTime() - a.date.getTime());
+
+      const paymentRows = [
+        ...payments.map((row) => ({
+          id: `p${row.id}`,
+          invoices: (row.orderId && invoicesByOrder.get(row.orderId)) || [],
+          orderNumber: row.orderId
+            ? (numberByOrder.get(row.orderId) ?? null)
+            : null,
+          date: row.completedAt ?? row.createdAt,
+          amount: toNumber(row.amount),
+          reference: row.referenceNo || row.transactionId || null,
+        })),
+        // A POS sale is paid at the counter; its receipt is the invoice.
+        ...sales
+          .filter((sale) => toNumber(sale.paid) > 0)
+          .map((sale) => ({
+            id: `s${sale.id}`,
+            invoices: [
+              { kind: "pos", id: sale.id, number: sale.number },
+            ] as InvoiceLink[],
+              orderNumber: null as string | null,
+            date: sale.createdAt,
+            amount: toNumber(sale.paid),
+            reference: null as string | null,
+          })),
+      ].sort((a, b) => b.date.getTime() - a.date.getTime());
+
+      const due =
+        live
+          .filter(billed)
+          .reduce((sum, row) => sum + toNumber(row.dueAmount), 0) +
+        sales.reduce((sum, sale) => sum + toNumber(sale.due), 0);
+      const roundedDue = Math.round(due * 100) / 100;
+
+      return {
+        customer: {
+          key: customer.key,
+          editable: customer.posId !== null,
+          posId: customer.posId,
+          code: customer.code,
+          name: customer.name,
+          owner: customer.owner,
+          phone: customer.phone,
+          area: customer.area,
+          address: customer.address,
+          joinedAt: customer.joinedAt,
+          storeSlug: customer.storeSlug,
+          status: "active" as const,
+          // What the customer owes shows as a negative balance (client mock).
+          balance: roundedDue > 0 ? -roundedDue : 0,
+        },
+        summary: {
+          totalOrders: customer.orders.length + sales.length,
+          pending: customer.orders.filter((row) =>
+            OPEN_STATUSES.has(row.status),
+          ).length,
+          cancelled: customer.orders.filter((row) => row.status === "cancelled")
+            .length,
+          sales:
+            live.reduce((sum, row) => sum + toNumber(row.total), 0) +
+            sales.reduce((sum, sale) => sum + toNumber(sale.total), 0),
+          due: roundedDue,
+        },
+        purchases,
+        payments: paymentRows,
+      };
+    }),
+
+  /** Edit a hand-added customer's name, phone and address. */
+  update: shopOrWarehousePermissionProcedure(
+    "shop_customers",
+    "update",
+    "contacts",
+  )
+    .route({
+      method: "POST",
+      path: "/customer-page/update",
+      tags: ["Customers"],
+      summary: "Edit a hand-added customer",
+    })
+    .input(
+      z.object({
+        id: z.number().int().positive(),
+        name: z.string().trim().min(2).max(150),
+        phone: z.string().trim().min(7).max(30),
+        address: z.string().trim().max(500).optional(),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const owner = ownerScope(context.session.user);
+      const [updated] = await db
+        .update(warehousePosCustomer)
+        .set({
+          name: input.name,
+          phone: input.phone,
+          normalizedPhone: normalizePosPhone(input.phone),
+          address: input.address || null,
+        })
+        .where(
+          and(
+            eq(warehousePosCustomer.id, input.id),
+            posOwnerCondition(owner),
+            eq(warehousePosCustomer.isDefault, false),
+          ),
+        )
+        .returning({ id: warehousePosCustomer.id });
+      if (!updated) {
+        throw new ORPCError("NOT_FOUND", { message: "Customer not found" });
+      }
+      return { success: true };
+    }),
+};

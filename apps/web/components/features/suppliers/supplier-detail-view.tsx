@@ -35,7 +35,7 @@ import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
 
 const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
 
-function formatDate(value: string | Date | null | undefined) {
+export function formatDate(value: string | Date | null | undefined) {
   if (!value) return null;
   return new Date(value).toLocaleDateString("en-GB", {
     day: "2-digit",
@@ -45,7 +45,7 @@ function formatDate(value: string | Date | null | undefined) {
 }
 
 /** Bangladeshi numbers to WhatsApp's international form (8801…). */
-function whatsappNumber(phone: string) {
+export function whatsappNumber(phone: string) {
   const digits = phone.replace(/\D/g, "");
   if (digits.startsWith("880")) return digits;
   if (digits.startsWith("0")) return `88${digits}`;
@@ -242,7 +242,7 @@ export function SupplierDetailView({
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status }: { status: string }) {
   const active = status === "active";
   return (
     <Badge
@@ -259,7 +259,7 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-function Section({
+export function Section({
   title,
   aside,
   children,
@@ -279,12 +279,12 @@ function Section({
   );
 }
 
-function InfoList({ children }: { children: ReactNode }) {
+export function InfoList({ children }: { children: ReactNode }) {
   return <dl className="divide-y">{children}</dl>;
 }
 
 /** One "Label : value" row, as in the client's layout. */
-function Info({ label, value }: { label: string; value: ReactNode }) {
+export function Info({ label, value }: { label: string; value: ReactNode }) {
   const empty = value === null || value === undefined || value === "";
   return (
     <div className="grid grid-cols-[7.5rem_1fr] items-center gap-3 px-4 py-2.5 sm:grid-cols-[9rem_1fr] sm:px-5">
@@ -590,7 +590,7 @@ function LocationCard({ supplier }: { supplier: SupplierDetailSupplier }) {
   );
 }
 
-type PanelButton = {
+export type PanelButton = {
   label: string;
   icon: ReactNode;
   href?: string;
@@ -599,7 +599,7 @@ type PanelButton = {
   disabledReason?: string;
 };
 
-function ButtonRow({ buttons }: { buttons: PanelButton[] }) {
+export function ButtonRow({ buttons }: { buttons: PanelButton[] }) {
   // Three across is tight on a phone, so the icon sits above the label there.
   const stacked =
     buttons.length === 3

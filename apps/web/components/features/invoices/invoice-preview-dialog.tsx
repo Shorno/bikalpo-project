@@ -42,15 +42,21 @@ type Busy = "pdf" | "image" | "print" | null;
  */
 export function InvoicePreviewDialog({
   invoiceId,
+  posSaleId = null,
   onClose,
 }: {
   invoiceId: number | null;
+  /** A POS sale's receipt, shown in the same layout (customer detail). */
+  posSaleId?: number | null;
   onClose: () => void;
 }) {
   const invoice = useQuery({
-    queryKey: ["invoiceDocument", invoiceId],
-    queryFn: () => orpc.invoiceDocument.get.call({ invoiceId: invoiceId! }),
-    enabled: invoiceId !== null,
+    queryKey: ["invoiceDocument", invoiceId, posSaleId],
+    queryFn: () =>
+      invoiceId !== null
+        ? orpc.invoiceDocument.get.call({ invoiceId })
+        : orpc.invoiceDocument.getPosSale.call({ saleId: posSaleId! }),
+    enabled: invoiceId !== null || posSaleId !== null,
     retry: false,
   });
   const [busy, setBusy] = useState<Busy>(null);
@@ -94,7 +100,7 @@ export function InvoicePreviewDialog({
 
   return (
     <Dialog
-      open={invoiceId !== null}
+      open={invoiceId !== null || posSaleId !== null}
       onOpenChange={(open) => !open && onClose()}
     >
       <DialogContent className="flex max-h-[92vh] w-[calc(100vw-1.5rem)] flex-col gap-3 p-3 sm:max-w-[880px] sm:p-5">
