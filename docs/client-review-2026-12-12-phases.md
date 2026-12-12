@@ -112,6 +112,8 @@ Retailer panel → Suppliers.
   6. Call, WhatsApp, Website, Facebook. Website = the wholesaler's store. Facebook has no field anywhere, so it stays disabled until one is added (needs a migration).
   7. Action Panel: Payment (manual: Finance → Payable, until Phase 3 adds per-invoice pay; connected: disabled), Purchase (manual: Add Stock with this supplier picked; connected: the wholesaler's store), Reminder (disabled; reminders were set aside in the meeting).
 
+**Add/Edit supplier form (follow-up 2026-12-12, from the client's mock):** "Add New" with Name *, Category | Phone, Email | Address, then Cancel / Save. Company, Contact Person, Credit Limit, Notes and Return Pack Agreement are gone from the form. Saving sends only the five fields, so values already stored stay as they are. Shared by retailer and wholesaler (`supplier-form-dialog.tsx`).
+
 ## Feature 4: Supplier detail (retailer)
 
 - **Sections**: only **Basic Information** (basic info + business information), **Purchase History**, **Payment History**. Drop billing, expense and the other tabs.

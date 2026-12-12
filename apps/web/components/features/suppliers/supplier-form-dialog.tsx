@@ -21,31 +21,35 @@ import {
 } from "@/components/ui/select";
 import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
 
+/**
+ * The fields the client's Add New form asks for (2026-12-12): Name, Category,
+ * Phone, Email, Address. Company, contact person, credit limit, notes and the
+ * return-pack flag are no longer edited here; saving leaves stored values as
+ * they are, because only these fields are sent.
+ */
 export type SupplierFormValues = {
   name: string;
-  company: string;
-  contactPerson: string;
   phone: string;
   email: string;
   address: string;
-  notes: string;
-  creditLimit: string;
-  returnPackAgreement: boolean;
   categoryId: number | null;
 };
 
 export const emptySupplierForm: SupplierFormValues = {
   name: "",
-  company: "",
-  contactPerson: "",
   phone: "",
   email: "",
   address: "",
-  notes: "",
-  creditLimit: "0",
-  returnPackAgreement: false,
   categoryId: null,
 };
+
+const pickFormValues = (values: SupplierFormValues): SupplierFormValues => ({
+  name: values.name.trim(),
+  phone: values.phone ?? "",
+  email: values.email ?? "",
+  address: values.address ?? "",
+  categoryId: values.categoryId ?? null,
+});
 
 const NO_CATEGORY = "none";
 
@@ -68,7 +72,7 @@ export function SupplierFormDialog({
   const [form, setForm] = useState<SupplierFormValues>(emptySupplierForm);
 
   useEffect(() => {
-    if (open) setForm(initial ?? emptySupplierForm);
+    if (open) setForm(initial ? pickFormValues(initial) : emptySupplierForm);
   }, [open, initial]);
 
   const api = SUPPLIER_PORTALS[portal];
@@ -103,20 +107,18 @@ export function SupplierFormDialog({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    save.mutate(form);
+    save.mutate(pickFormValues(form));
   };
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {supplierId ? "Edit Supplier" : "Add Supplier"}
-          </DialogTitle>
+          <DialogTitle>{supplierId ? "Edit Supplier" : "Add New"}</DialogTitle>
         </DialogHeader>
         <form className="mt-2 space-y-4" onSubmit={submit}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Supplier Name *">
+            <Field label="Name *">
               <Input
                 onChange={(event) => set("name", event.target.value)}
                 placeholder="e.g. ACI Ltd."
@@ -164,57 +166,13 @@ export function SupplierFormDialog({
                 value={form.email}
               />
             </Field>
-            <Field label="Location" wide>
+            <Field label="Address" wide>
               <Input
                 onChange={(event) => set("address", event.target.value)}
                 placeholder="e.g. Tejgaon Industrial Area, Dhaka"
                 value={form.address}
               />
             </Field>
-            <Field label="Company">
-              <Input
-                onChange={(event) => set("company", event.target.value)}
-                placeholder="e.g. ACI Industries Ltd."
-                value={form.company}
-              />
-            </Field>
-            <Field label="Contact Person">
-              <Input
-                onChange={(event) => set("contactPerson", event.target.value)}
-                placeholder="e.g. Mr. Karim"
-                value={form.contactPerson}
-              />
-            </Field>
-            <Field label="Credit Limit (৳)">
-              <Input
-                min="0"
-                onChange={(event) => set("creditLimit", event.target.value)}
-                placeholder="0"
-                step="0.01"
-                type="number"
-                value={form.creditLimit}
-              />
-            </Field>
-            <Field label="Notes">
-              <Input
-                onChange={(event) => set("notes", event.target.value)}
-                placeholder="Internal notes"
-                value={form.notes}
-              />
-            </Field>
-            <label className="flex cursor-pointer items-center gap-2 sm:col-span-2">
-              <input
-                checked={form.returnPackAgreement}
-                className="rounded border-gray-300"
-                onChange={(event) =>
-                  set("returnPackAgreement", event.target.checked)
-                }
-                type="checkbox"
-              />
-              <span className="text-sm">
-                Return Pack Agreement (accepts empty pack returns)
-              </span>
-            </label>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
@@ -225,8 +183,11 @@ export function SupplierFormDialog({
             >
               Cancel
             </Button>
-            <Button disabled={save.isPending} type="submit">
-              {supplierId ? "Save changes" : "Add Supplier"}
+            <Button
+              disabled={save.isPending || !form.name.trim()}
+              type="submit"
+            >
+              Save
             </Button>
           </div>
         </form>

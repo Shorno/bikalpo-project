@@ -39,7 +39,6 @@ type PortalApi = {
     },
   ) => Promise<unknown>;
   remove: (id: number) => Promise<unknown>;
-  /** Where the action panel's Payment goes for a manual supplier. */
   /** Where the action panel's Purchase goes for a manual supplier. */
   purchaseHref: (supplierId: string) => string;
 };
