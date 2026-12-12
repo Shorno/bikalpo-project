@@ -18,6 +18,7 @@ import {
 } from "@/lib/warehouse-storefront-cart";
 import type { WarehouseStorefrontProductDetail } from "@/types/warehouse-storefront";
 import { orpc } from "@/utils/orpc";
+import { getPortalUrl } from "@/lib/portal-urls";
 
 interface WarehouseProductDetailActionsProps {
   product: WarehouseStorefrontProductDetail;
@@ -177,7 +178,7 @@ export function WarehouseProductDetailActions({
           </p>
         </div>
         <Button asChild variant="outline" className="h-12 w-full">
-          <Link href="/warehouse/dashboard/suppliers">
+          <Link href={`${getPortalUrl("warehouse")}/dashboard/warehouses`}>
             <ArrowLeft className="mr-2 size-4" />
             Open supplier connections
           </Link>

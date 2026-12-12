@@ -1847,7 +1847,7 @@ export default function WarehouseStorefrontPage() {
                   Supplier connection required
                 </h4>
                 <p className="text-sm text-amber-700 mt-0.5">
-                  Request access from this warehouse in your suppliers list
+                  Request access from this warehouse in My Warehouses
                   before you can order.
                 </p>
               </div>
@@ -1858,8 +1858,8 @@ export default function WarehouseStorefrontPage() {
               variant="outline"
               className="shrink-0 border-amber-300 bg-white text-amber-800 hover:bg-amber-100 hover:text-amber-900"
             >
-              <Link href="/warehouse/dashboard/suppliers">
-                Go to Suppliers List
+              <Link href={`${getPortalUrl("warehouse")}/dashboard/warehouses`}>
+                Go to My Warehouses
               </Link>
             </Button>
           </div>

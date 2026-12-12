@@ -6403,6 +6403,9 @@ const supplierQueries = {
     })
     .input(
       z.object({
+        // Connected = other wholesalers this wholesaler buys from, as on
+        // the retailer's Connected Suppliers.
+        kind: z.enum(["manual", "connected"]).default("manual"),
         search: z.string().optional(),
         status: z.enum(["active", "inactive"]).optional(),
         name: z.string().optional(),
@@ -6410,11 +6413,7 @@ const supplierQueries = {
       }),
     )
     .handler(({ context, input }) =>
-      listSupplierPage(
-        context.session.user.id,
-        { ...input, kind: "manual" },
-        "warehouse",
-      ),
+      listSupplierPage(context.session.user.id, input, "warehouse"),
     ),
 
   /** Wholesaler supplier detail, same layout as the retailer's. */
@@ -6425,13 +6424,14 @@ const supplierQueries = {
       tags: ["Warehouse"],
       summary: "Supplier detail for the wholesaler's Suppliers page",
     })
-    .input(z.object({ id: z.string().min(1) }))
+    .input(
+      z.object({
+        kind: z.enum(["manual", "connected"]).default("manual"),
+        id: z.string().min(1),
+      }),
+    )
     .handler(({ context, input }) =>
-      supplierPageDetail(
-        context.session.user.id,
-        { kind: "manual", id: input.id },
-        "warehouse",
-      ),
+      supplierPageDetail(context.session.user.id, input, "warehouse"),
     ),
 
   // Get all suppliers for the current warehouse — enriched with category + purchase totals

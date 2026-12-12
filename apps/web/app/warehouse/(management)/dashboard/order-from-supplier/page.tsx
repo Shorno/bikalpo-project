@@ -9,7 +9,7 @@ export default function WarehouseOrderFromSupplierPage() {
   const router = useRouter();
 
   useEffect(() => {
-    router.push("/warehouse/dashboard/suppliers");
+    router.push("/warehouse/dashboard/warehouses");
   }, [router]);
 
   return (
@@ -18,13 +18,13 @@ export default function WarehouseOrderFromSupplierPage() {
       <h1 className="text-xl font-bold text-zinc-900">Ordering page has moved</h1>
       <p className="text-sm text-zinc-500 max-w-md">
         Warehouse-to-Warehouse orders are now placed directly from the supplier's storefront.
-        We are redirecting you to your suppliers list...
+        We are redirecting you to your connected warehouses...
       </p>
       <Button
-        onClick={() => router.push("/warehouse/dashboard/suppliers")}
+        onClick={() => router.push("/warehouse/dashboard/warehouses")}
         className="gap-1.5"
       >
-        Go to Suppliers
+        Go to My Warehouses
         <ArrowRight className="w-4 h-4" />
       </Button>
     </div>

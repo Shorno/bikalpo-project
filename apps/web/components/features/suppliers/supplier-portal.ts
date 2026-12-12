@@ -2,9 +2,10 @@ import { orpc } from "@/utils/orpc";
 import type { SupplierFormValues } from "./supplier-form-dialog";
 
 /**
- * Which portal a supplier page belongs to. The retailer (shop) has manual
- * Suppliers and Connected Suppliers; the wholesaler (warehouse) has manual
- * Suppliers. Both use the same list and detail layout (client 2026-12-12).
+ * Which portal a supplier page belongs to. The retailer (shop) and the
+ * wholesaler (warehouse) both have manual Suppliers and Connected Suppliers
+ * (wholesalers they buy from). Both use the same list and detail layout
+ * (client 2026-12-12).
  */
 export type SupplierPortal = "shop" | "warehouse";
 export type SupplierKind = "manual" | "connected";
@@ -58,9 +59,9 @@ export const SUPPLIER_PORTALS: Record<SupplierPortal, PortalApi> = {
   },
   warehouse: {
     queryRoot: "warehouse",
-    list: ({ kind: _kind, ...input }) =>
-      orpc.warehouse.getSupplierPageList.call(input),
-    detail: (_kind, id) => orpc.warehouse.getSupplierPageDetail.call({ id }),
+    list: (input) => orpc.warehouse.getSupplierPageList.call(input),
+    detail: (kind, id) =>
+      orpc.warehouse.getSupplierPageDetail.call({ kind, id }),
     categories: () => orpc.warehouse.getSupplierCategories.call({}),
     create: (values) =>
       orpc.warehouse.createSupplier.call({

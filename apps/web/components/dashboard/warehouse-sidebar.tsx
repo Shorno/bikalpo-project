@@ -93,6 +93,8 @@ const warehouseNavGroups: NavGroup[] = [
           { title: "Purchase Orders", url: `${WH}/purchases` },
           { title: "Quick Purchase", url: `${WH}/quick-purchase` },
           { title: "Suppliers", url: `${WH}/suppliers` },
+          // Other wholesalers it buys from, as on the retailer panel.
+          { title: "Warehouses", url: `${WH}/warehouses` },
         ],
       },
     ],
@@ -215,6 +217,11 @@ const warehouseNavGroups: NavGroup[] = [
         title: "Warehouse Requests",
         url: `${WH}/supplier-requests`,
         icon: WarehouseIcon,
+      },
+      {
+        title: "Connected Suppliers",
+        url: `${WH}/connected-suppliers`,
+        icon: UsersIcon,
       },
       { title: "Following", url: `${WH}/following`, icon: UserCheckIcon },
     ],

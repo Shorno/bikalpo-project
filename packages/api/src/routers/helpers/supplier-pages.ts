@@ -15,6 +15,7 @@ import {
   supplier,
   user,
   warehouseApplication,
+  warehouseWarehouseConnection,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -25,8 +26,11 @@ import {
 } from "./purchase-order-stage";
 
 /**
- * Supplier pages (client review 2026-12-12). The retailer has manual Suppliers
- * and platform Connected Suppliers; the wholesaler has manual Suppliers. All
+ * Supplier pages (client review 2026-12-12). The retailer and the wholesaler
+ * both have manual Suppliers and platform Connected Suppliers (other
+ * wholesalers they are connected to; a wholesaler's come from
+ * `warehouse_warehouse_connection`, a retailer's from
+ * `shop_warehouse_connection`). All
  * share one list and one detail layout. List: the purchase filter (Date range,
  * Status, Name), columns ID, Supplier Name, Location, Purchase; Purchase is
  * the last 12 months unless a date range is picked. Detail: basic and business
@@ -233,24 +237,74 @@ async function manualRows(shopId: string, from: Date): Promise<ListRow[]> {
   }));
 }
 
-async function connectedRows(shopId: string, from: Date): Promise<ListRow[]> {
-  const connections = await db
-    .select({
-      warehouseId: user.id,
-      warehouseName: user.warehouseName,
-      name: user.name,
-      address: user.warehouseAddress,
-      phone: user.phoneNumber,
-      connectedAt: shopWarehouseConnection.connectedAt,
-    })
-    .from(shopWarehouseConnection)
-    .innerJoin(user, eq(shopWarehouseConnection.warehouseId, user.id))
+/**
+ * The buyer's connections to supplier wholesalers: a retailer's from
+ * `shop_warehouse_connection`, a wholesaler's from
+ * `warehouse_warehouse_connection`. Same shape either way.
+ */
+async function supplierConnections(
+  buyerId: string,
+  portal: SupplierPortal,
+  options: { activeOnly?: boolean; warehouseId?: string } = {},
+): Promise<{ warehouseId: string; connectedAt: Date | null }[]> {
+  if (portal === "warehouse") {
+    const table = warehouseWarehouseConnection;
+    return db
+      .select({
+        warehouseId: table.supplierWarehouseId,
+        connectedAt: table.connectedAt,
+      })
+      .from(table)
+      .where(
+        and(
+          eq(table.buyerWarehouseId, buyerId),
+          options.activeOnly ? eq(table.status, "active") : undefined,
+          options.warehouseId
+            ? eq(table.supplierWarehouseId, options.warehouseId)
+            : undefined,
+        ),
+      );
+  }
+  const table = shopWarehouseConnection;
+  return db
+    .select({ warehouseId: table.warehouseId, connectedAt: table.connectedAt })
+    .from(table)
     .where(
       and(
-        eq(shopWarehouseConnection.shopId, shopId),
-        eq(shopWarehouseConnection.status, "active"),
+        eq(table.shopId, buyerId),
+        options.activeOnly ? eq(table.status, "active") : undefined,
+        options.warehouseId
+          ? eq(table.warehouseId, options.warehouseId)
+          : undefined,
       ),
     );
+}
+
+async function connectedRows(
+  shopId: string,
+  from: Date,
+  portal: SupplierPortal,
+): Promise<ListRow[]> {
+  const links = await supplierConnections(shopId, portal, { activeOnly: true });
+  if (links.length === 0) return [];
+  const connectedAtById = new Map(
+    links.map((link) => [link.warehouseId, link.connectedAt]),
+  );
+  const connections = (
+    await db
+      .select({
+        warehouseId: user.id,
+        warehouseName: user.warehouseName,
+        name: user.name,
+        address: user.warehouseAddress,
+        phone: user.phoneNumber,
+      })
+      .from(user)
+      .where(inArray(user.id, [...connectedAtById.keys()]))
+  ).map((row) => ({
+    ...row,
+    connectedAt: connectedAtById.get(row.warehouseId) ?? null,
+  }));
   if (connections.length === 0) return [];
 
   const ids = connections.map((row) => row.warehouseId);
@@ -316,13 +370,10 @@ export async function listSupplierPage(
   portal: SupplierPortal = "shop",
 ) {
   const from = input.dateFrom ? new Date(input.dateFrom) : twelveMonthsAgo();
-  // Only a shop has connected (platform) suppliers.
   const all =
     input.kind === "manual"
       ? await manualRows(ownerId, from)
-      : portal === "shop"
-        ? await connectedRows(ownerId, from)
-        : [];
+      : await connectedRows(ownerId, from, portal);
 
   // The Name filter lists every supplier, whatever the other filters say.
   const names = all
@@ -525,30 +576,33 @@ async function manualDetail(
   };
 }
 
-async function connectedDetail(shopId: string, warehouseId: string) {
-  const [row] = await db
-    .select({
-      warehouseId: user.id,
-      warehouseName: user.warehouseName,
-      warehouseSlug: user.warehouseSlug,
-      name: user.name,
-      phone: user.phoneNumber,
-      email: user.email,
-      address: user.warehouseAddress,
-      lat: user.warehouseLat,
-      lng: user.warehouseLng,
-      connectedAt: shopWarehouseConnection.connectedAt,
-    })
-    .from(shopWarehouseConnection)
-    .innerJoin(user, eq(shopWarehouseConnection.warehouseId, user.id))
-    .where(
-      and(
-        eq(shopWarehouseConnection.shopId, shopId),
-        eq(shopWarehouseConnection.warehouseId, warehouseId),
-      ),
-    )
-    .limit(1);
-  if (!row) throw new ORPCError("NOT_FOUND", { message: "Supplier not found" });
+async function connectedDetail(
+  shopId: string,
+  warehouseId: string,
+  portal: SupplierPortal,
+) {
+  const [link] = await supplierConnections(shopId, portal, { warehouseId });
+  const [found] = link
+    ? await db
+        .select({
+          warehouseId: user.id,
+          warehouseName: user.warehouseName,
+          warehouseSlug: user.warehouseSlug,
+          name: user.name,
+          phone: user.phoneNumber,
+          email: user.email,
+          address: user.warehouseAddress,
+          lat: user.warehouseLat,
+          lng: user.warehouseLng,
+        })
+        .from(user)
+        .where(eq(user.id, warehouseId))
+        .limit(1)
+    : [];
+  if (!link || !found) {
+    throw new ORPCError("NOT_FOUND", { message: "Supplier not found" });
+  }
+  const row = { ...found, connectedAt: link.connectedAt };
 
   const [application] = await db
     .select({
@@ -620,7 +674,11 @@ async function connectedDetail(shopId: string, warehouseId: string) {
       amount: toNumber(item.total),
       due: orderInvoices.reduce((sum, inv) => sum + toNumber(inv.dueAmount), 0),
       status: PURCHASE_STATUS_LABELS[stage],
-      href: `/dashboard/orders/${item.id}`,
+      // Each portal's purchase order detail.
+      href:
+        portal === "warehouse"
+          ? `/warehouse/dashboard/purchases/${item.id}`
+          : `/dashboard/orders/${item.id}`,
     });
   }
 
@@ -754,9 +812,6 @@ export async function supplierPageDetail(
     }
     return manualDetail(shopId, id, portal);
   }
-  if (portal !== "shop") {
-    throw new ORPCError("NOT_FOUND", { message: "Supplier not found" });
-  }
-  return connectedDetail(shopId, input.id);
+  return connectedDetail(shopId, input.id, portal);
 }
 

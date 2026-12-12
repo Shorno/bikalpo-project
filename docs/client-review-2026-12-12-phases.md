@@ -265,6 +265,15 @@ Behaviour:
   - The mock's admin-controlled banner slider at the top is **left out** until an admin banner feature is built (user's choice).
 - The mock has no Unfollow on the card; unfollow is from the store's Following button.
 
+**Wholesaler → wholesaler made the same as retailer → wholesaler (user, 2026-12-12, after Phase 8):**
+- Meeting check: Rony said the wholesaler's Following page is "same", a wholesaler can follow other wholesalers, and not retailers.
+- Gap found: Phase 2 had replaced the wholesaler's Suppliers page with manual suppliers only, removing its "Warehouse Suppliers" tab. So a wholesaler had no page listing other wholesalers or opening their stores (where Follow is). The store's "Supplier connection required" button pointed at that list.
+- Now the wholesaler has the retailer's two pages, built from the same code:
+  - **Connected Suppliers** (`/warehouse/dashboard/connected-suppliers` and `[id]`, sidebar: Network Stores): the shared supplier list and detail with `portal="warehouse"`, `kind="connected"`. Data comes from `warehouse_warehouse_connection`; `helpers/supplier-pages.ts` reads either connection table (`supplierConnections`). Purchase rows open the wholesaler's PO detail. Website and Purchase open the supplier's store.
+  - **My Warehouses** (`/warehouse/dashboard/warehouses`, sidebar: Purchase Management → Warehouses): the retailer's page moved into `components/features/suppliers/my-warehouses-view.tsx` and fed each portal's hooks. Connect Warehouse looks up by code/slug and sends Request Access; tabs All, Connected, Pending, Rejected / Disconnected. A wholesaler's Order button opens the supplier's store (W2W orders are placed there).
+- The store page's "Go to My Warehouses", the product page's "Open supplier connections" and the old "Ordering page has moved" redirect now open My Warehouses. The first two link to the wholesaler site directly, because the main site sends a wholesaler on a dashboard path to the dashboard home.
+- Checked: TechLand → Algoverse (the one active W2W connection) through the API, as Algoverse in the browser (My Warehouses with the pending TechLand request, the Connect lookup, Connected Suppliers, a detail, the store link), and the retailer's My Warehouses unchanged.
+
 **Before Phase 8:**
 - The only follow table is `shop_follower` (`packages/db/src/schema/shop-follower.ts`), linking consumer → retailer shop.
 - The consumer storefront has a working Follow and count (`customer.setShopFollow`, `components/storefront/retailer-storefront.tsx`). Rony now says **consumers can't follow**, so remove or hide that (confirm first, since it works today).
