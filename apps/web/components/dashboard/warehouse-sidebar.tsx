@@ -92,9 +92,19 @@ const warehouseNavGroups: NavGroup[] = [
         items: [
           { title: "Purchase Orders", url: `${WH}/purchases` },
           { title: "Quick Purchase", url: `${WH}/quick-purchase` },
-          { title: "Suppliers", url: `${WH}/suppliers` },
           // Other wholesalers it buys from, as on the retailer panel.
           { title: "Warehouses", url: `${WH}/warehouses` },
+        ],
+      },
+      {
+        // The people the wholesaler deals with (client layout, 2026-12-13).
+        title: "Contacts",
+        url: `${WH}/customers`,
+        icon: UsersIcon,
+        items: [
+          { title: "Customers", url: `${WH}/customers` },
+          { title: "Suppliers", url: `${WH}/suppliers` },
+          { title: "Follow", url: `${WH}/following` },
         ],
       },
     ],
@@ -169,7 +179,6 @@ const warehouseNavGroups: NavGroup[] = [
         url: `${WH}/estimates`,
         icon: FileTextIcon,
       },
-      { title: "Customer", url: `${WH}/customers`, icon: UsersIcon },
       {
         title: "Sales History",
         url: `${WH}/sales-history`,
@@ -223,7 +232,6 @@ const warehouseNavGroups: NavGroup[] = [
         url: `${WH}/connected-suppliers`,
         icon: UsersIcon,
       },
-      { title: "Following", url: `${WH}/following`, icon: UserCheckIcon },
     ],
   },
   {
