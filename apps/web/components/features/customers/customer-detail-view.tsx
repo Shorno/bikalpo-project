@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BellRing,
+  Eye,
   Facebook,
   Globe,
   MapPin,
@@ -22,6 +23,7 @@ import {
   formatDate,
   Info,
   InfoList,
+  type PanelButton,
   Section,
   whatsappNumber,
 } from "@/components/features/suppliers/supplier-detail-view";
@@ -230,7 +232,7 @@ export function CustomerDetailView({
 
       <PurchaseHistory purchases={purchases} onOpenInvoice={setInvoice} />
       <PaymentHistory payments={payments} onOpenInvoice={setInvoice} />
-      <Location customer={customer} />
+      <Location customer={customer} showStoreLinks={portal === "warehouse"} />
       <ActionPanel addPurchaseHref={config.addPurchaseHref} />
 
       {/* The same invoice viewer as Purchase Orders and Sales (Phase 7). */}
@@ -310,6 +312,11 @@ function InvoiceLinks({
   );
 }
 
+/**
+ * The supplier page's Purchase History, as the client asked on 2026-12-14:
+ * Order No | Items | Amount | Due | Action, no Date column, and no links in
+ * the row. Only View opens the order; invoices live inside the order.
+ */
 function PurchaseHistory({
   purchases,
   onOpenInvoice,
@@ -326,27 +333,26 @@ function PurchaseHistory({
       <Table className={isMobile ? "table-fixed text-xs" : undefined}>
         {isMobile ? (
           <colgroup>
-            <col className="w-[46%]" />
-            <col className="w-[28%]" />
-            <col className="w-[26%]" />
+            <col className="w-[38%]" />
+            <col className="w-[22%]" />
+            <col className="w-[20%]" />
+            <col className="w-[20%]" />
           </colgroup>
         ) : null}
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead>Order No</TableHead>
             {isMobile ? null : (
-              <>
-                <TableHead>Date</TableHead>
-                <TableHead className="text-right">Items</TableHead>
-              </>
+              <TableHead className="text-right">Items</TableHead>
             )}
             <TableHead className="text-right">Amount</TableHead>
             <TableHead className="text-right">Due</TableHead>
+            <TableHead className="text-right">Action</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {purchases.length === 0 ? (
-            <EmptyRow columns={isMobile ? 3 : 5}>
+            <EmptyRow columns={isMobile ? 4 : 5}>
               No orders from this customer yet.
             </EmptyRow>
           ) : (
@@ -362,45 +368,22 @@ function PurchaseHistory({
                   )}
                   title={row.number}
                 >
-                  {row.href ? (
-                    <Link href={row.href} className="hover:underline">
-                      {row.number}
-                    </Link>
-                  ) : (
-                    // A POS sale: its receipt number is the invoice.
-                    <InvoiceLinks
-                      links={row.invoices}
-                      onOpen={onOpenInvoice}
-                      className="font-medium"
-                    />
-                  )}
+                  {row.number}
                   {row.cancelled ? (
                     <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
                       Cancelled
                     </span>
                   ) : null}
-                  {row.href && row.invoices.length > 0 ? (
-                    <InvoiceLinks
-                      links={row.invoices}
-                      onOpen={onOpenInvoice}
-                      className="mt-0.5 flex text-[11px] font-normal"
-                    />
-                  ) : null}
                   {isMobile ? (
                     <p className="text-[11px] font-normal text-muted-foreground">
-                      {shortDate(row.date)} · {row.items} items
+                      {row.items} {row.items === 1 ? "item" : "items"}
                     </p>
                   ) : null}
                 </TableCell>
                 {isMobile ? null : (
-                  <>
-                    <TableCell className="tabular-nums text-muted-foreground">
-                      {shortDate(row.date)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {row.items}
-                    </TableCell>
-                  </>
+                  <TableCell className="text-right tabular-nums">
+                    {row.items}
+                  </TableCell>
                 )}
                 <TableCell className="text-right tabular-nums">
                   {isMobile
@@ -422,12 +405,68 @@ function PurchaseHistory({
                       ? row.due.toLocaleString("en-IN")
                       : money(row.due)}
                 </TableCell>
+                <TableCell className="text-right">
+                  <ViewAction
+                    label={row.number}
+                    href={row.href}
+                    // A POS sale has no order page: View opens its receipt.
+                    onClick={
+                      row.href || !row.invoices[0]
+                        ? undefined
+                        : () => onOpenInvoice(row.invoices[0])
+                    }
+                  />
+                </TableCell>
               </TableRow>
             ))
           )}
         </TableBody>
       </Table>
     </Section>
+  );
+}
+
+/** The supplier page's View button: a link to the order, or opens a receipt. */
+function ViewAction({
+  label,
+  href,
+  onClick,
+}: {
+  label: string;
+  href: string | null;
+  onClick?: () => void;
+}) {
+  const isMobile = useIsMobile();
+  const className = cn(
+    "h-8 gap-1.5 px-2 text-primary",
+    isMobile && "h-7 px-1.5 text-xs",
+  );
+  const content = (
+    <>
+      {isMobile ? null : <Eye className="size-4" />}
+      View
+    </>
+  );
+  if (href) {
+    return (
+      <Button asChild size="sm" variant="ghost" className={className}>
+        <Link href={href} aria-label={`View ${label}`}>
+          {content}
+        </Link>
+      </Button>
+    );
+  }
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className={className}
+      aria-label={`View ${label}`}
+      disabled={!onClick}
+      onClick={onClick}
+    >
+      {content}
+    </Button>
   );
 }
 
@@ -530,45 +569,61 @@ function PaymentHistory({
   );
 }
 
-/** Contact buttons, then the address with Open In Map (client mock). */
-function Location({ customer }: { customer: CustomerInfo }) {
+/**
+ * Contact buttons, then the address with Open In Map (client mock). Website
+ * and Facebook only on the wholesaler's page, where the customer is a retailer
+ * or wholesaler with a store: a retailer's customers are consumers (client
+ * 2026-12-14).
+ */
+function Location({
+  customer,
+  showStoreLinks,
+}: {
+  customer: CustomerInfo;
+  showStoreLinks: boolean;
+}) {
   const phone = customer.phone?.trim();
   const address = customer.address?.trim();
   const mapUrl = address
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
     : null;
+  const contactButtons: PanelButton[] = [
+    {
+      label: "Call",
+      icon: <Phone />,
+      href: phone ? `tel:${phone}` : undefined,
+      disabledReason: "No phone saved for this customer",
+    },
+    {
+      label: "WhatsApp",
+      icon: <MessageCircle />,
+      href: phone ? `https://wa.me/${whatsappNumber(phone)}` : undefined,
+      external: true,
+      disabledReason: "No phone saved for this customer",
+    },
+  ];
+  const storeButtons: PanelButton[] = [
+    {
+      label: "Website",
+      icon: <Globe />,
+      href: customer.storeSlug
+        ? getWarehouseStorefrontUrl(customer.storeSlug)
+        : undefined,
+      external: true,
+      disabledReason: "No website for this customer",
+    },
+    {
+      label: "Facebook",
+      icon: <Facebook />,
+      disabledReason: "No Facebook page saved for this customer",
+    },
+  ];
   return (
     <Section title="Location">
       <ButtonRow
-        buttons={[
-          {
-            label: "Call",
-            icon: <Phone />,
-            href: phone ? `tel:${phone}` : undefined,
-            disabledReason: "No phone saved for this customer",
-          },
-          {
-            label: "WhatsApp",
-            icon: <MessageCircle />,
-            href: phone ? `https://wa.me/${whatsappNumber(phone)}` : undefined,
-            external: true,
-            disabledReason: "No phone saved for this customer",
-          },
-          {
-            label: "Website",
-            icon: <Globe />,
-            href: customer.storeSlug
-              ? getWarehouseStorefrontUrl(customer.storeSlug)
-              : undefined,
-            external: true,
-            disabledReason: "No website for this customer",
-          },
-          {
-            label: "Facebook",
-            icon: <Facebook />,
-            disabledReason: "No Facebook page saved for this customer",
-          },
-        ]}
+        buttons={
+          showStoreLinks ? [...contactButtons, ...storeButtons] : contactButtons
+        }
       />
       <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <p className="min-w-0 text-sm">

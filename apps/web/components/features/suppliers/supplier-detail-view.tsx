@@ -609,7 +609,11 @@ export function ButtonRow({ buttons }: { buttons: PanelButton[] }) {
     <div
       className={cn(
         "grid gap-2 p-4 sm:p-5",
-        buttons.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3",
+        buttons.length === 4
+          ? "grid-cols-2 sm:grid-cols-4"
+          : buttons.length === 2
+            ? "grid-cols-2"
+            : "grid-cols-3",
       )}
     >
       {buttons.map((button) =>

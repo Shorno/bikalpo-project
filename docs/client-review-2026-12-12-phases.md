@@ -235,6 +235,12 @@ List page:
   - POS sales: the receipt number, shown in the same invoice layout (`invoiceDocument.getPosSale`).
 - Shop subdomain: `/dashboard/customers/[id]` needed its own alias page under `app/(dashboard)`, like suppliers.
 
+**Changed (2026-12-14 meeting): "build the customer pages like the supplier one":**
+- Purchase History matches the supplier page: Order No | Items | Amount | Due | Action. The Date column is gone and Action (View) is at the end.
+- Nothing in the row is a link: the order number is plain text, and the invoice numbers under each order are gone (invoices live inside the order). View opens the order detail; for a POS sale, which has no order page, View opens the receipt in the invoice viewer.
+- Location: Website and Facebook appear only on the wholesaler's customer page (the customer is a retailer or wholesaler with a store). The retailer's customers are consumers, so they get Call and WhatsApp only.
+- Still open: Payment History (left for later), and whether View should open a Purchase Order-style detail instead of the existing order pages.
+
 ## Feature 9: Follow page
 
 Rules:
