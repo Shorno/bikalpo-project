@@ -60,7 +60,10 @@ async function generatePurchaseNumber(warehouseId: string): Promise<string> {
   return `${prefix}${String(seq).padStart(3, "0")}`;
 }
 
-function manualPurchaseScope(user: { id: string; role?: string | null }) {
+export function manualPurchaseScope(user: {
+  id: string;
+  role?: string | null;
+}) {
   if (user.role === "warehouse") {
     return {
       actorId: user.id,

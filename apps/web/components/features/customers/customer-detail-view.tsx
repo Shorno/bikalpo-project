@@ -17,7 +17,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
-import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import {
+  InvoicePreviewDialog,
+  InvoiceSwitcher,
+  openInvoiceRowProps,
+} from "@/components/features/invoices/invoice-preview-dialog";
 import {
   ButtonRow,
   formatDate,
@@ -53,7 +57,7 @@ type CustomerDetailData = Awaited<
 >;
 type CustomerInfo = CustomerDetailData["customer"];
 type InvoiceLink = CustomerDetailData["purchases"][number]["invoices"][number];
-type OpenInvoice = (link: InvoiceLink) => void;
+type OpenInvoice = (links: InvoiceLink[]) => void;
 
 const money = (value: number) =>
   `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -78,7 +82,14 @@ export function CustomerDetailView({
   customerKey: string;
 }) {
   const [editing, setEditing] = useState(false);
-  const [invoice, setInvoice] = useState<InvoiceLink | null>(null);
+  // The invoices a clicked row opens, and which one is showing.
+  const [opened, setOpened] = useState<{
+    links: InvoiceLink[];
+    index: number;
+  } | null>(null);
+  const invoice = opened?.links[opened.index] ?? null;
+  const openInvoices: OpenInvoice = (links) =>
+    links.length > 0 && setOpened({ links, index: 0 });
   const config = CUSTOMER_PORTALS[portal];
   const detail = useQuery({
     queryKey: [CUSTOMER_QUERY_ROOT, portal, "detail", customerKey],
@@ -230,8 +241,8 @@ export function CustomerDetailView({
         </Section>
       </div>
 
-      <PurchaseHistory purchases={purchases} onOpenInvoice={setInvoice} />
-      <PaymentHistory payments={payments} onOpenInvoice={setInvoice} />
+      <PurchaseHistory purchases={purchases} onOpenInvoice={openInvoices} />
+      <PaymentHistory payments={payments} onOpenInvoice={openInvoices} />
       <Location customer={customer} showStoreLinks={portal === "warehouse"} />
       <ActionPanel addPurchaseHref={config.addPurchaseHref} />
 
@@ -239,7 +250,16 @@ export function CustomerDetailView({
       <InvoicePreviewDialog
         invoiceId={invoice?.kind === "invoice" ? invoice.id : null}
         posSaleId={invoice?.kind === "pos" ? invoice.id : null}
-        onClose={() => setInvoice(null)}
+        switcher={
+          opened ? (
+            <InvoiceSwitcher
+              numbers={opened.links.map((link) => link.number)}
+              index={opened.index}
+              onSelect={(index) => setOpened({ ...opened, index })}
+            />
+          ) : null
+        }
+        onClose={() => setOpened(null)}
       />
 
       {customer.editable && customer.posId ? (
@@ -286,30 +306,9 @@ function EmptyRow({
   );
 }
 
-/** Invoice numbers that open the invoice viewer. */
-function InvoiceLinks({
-  links,
-  onOpen,
-  className,
-}: {
-  links: InvoiceLink[];
-  onOpen: OpenInvoice;
-  className?: string;
-}) {
-  return (
-    <span className={cn("inline-flex flex-wrap gap-x-2", className)}>
-      {links.map((link) => (
-        <button
-          key={`${link.kind}${link.id}`}
-          type="button"
-          className="text-primary tabular-nums hover:underline"
-          onClick={() => onOpen(link)}
-        >
-          {link.number}
-        </button>
-      ))}
-    </span>
-  );
+/** Invoice numbers as plain text, never links (client 2026-12-14). */
+function invoiceNumbers(links: InvoiceLink[]) {
+  return links.map((link) => link.number).join(", ");
 }
 
 /**
@@ -413,7 +412,7 @@ function PurchaseHistory({
                     onClick={
                       row.href || !row.invoices[0]
                         ? undefined
-                        : () => onOpenInvoice(row.invoices[0])
+                        : () => onOpenInvoice([row.invoices[0]])
                     }
                   />
                 </TableCell>
@@ -514,14 +513,20 @@ function PaymentHistory({
             </EmptyRow>
           ) : (
             payments.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow
+                key={row.id}
+                // Clicking the row opens its invoice; the number is plain
+                // text, never a link (client 2026-12-14).
+                {...openInvoiceRowProps(
+                  row.invoices.length > 0
+                    ? () => onOpenInvoice(row.invoices)
+                    : null,
+                )}
+              >
                 {isMobile ? (
                   <TableCell className="truncate tabular-nums">
                     {row.invoices.length > 0 ? (
-                      <InvoiceLinks
-                        links={row.invoices}
-                        onOpen={onOpenInvoice}
-                      />
+                      <p className="truncate">{invoiceNumbers(row.invoices)}</p>
                     ) : (
                       <p className="text-muted-foreground">No invoice</p>
                     )}
@@ -532,14 +537,9 @@ function PaymentHistory({
                 ) : (
                   <>
                     <TableCell className="max-w-64 whitespace-normal">
-                      {row.invoices.length > 0 ? (
-                        <InvoiceLinks
-                          links={row.invoices}
-                          onOpen={onOpenInvoice}
-                        />
-                      ) : (
-                        dash
-                      )}
+                      {row.invoices.length > 0
+                        ? invoiceNumbers(row.invoices)
+                        : dash}
                     </TableCell>
                     <TableCell className="tabular-nums">
                       {row.orderNumber ?? dash}

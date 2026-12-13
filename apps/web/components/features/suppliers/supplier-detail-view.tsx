@@ -15,6 +15,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
+import {
+  InvoicePreviewDialog,
+  InvoiceSwitcher,
+  openInvoiceRowProps,
+} from "@/components/features/invoices/invoice-preview-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -455,7 +460,24 @@ function PaymentHistory({
   payments: SupplierDetailData["payments"];
 }) {
   const isMobile = useIsMobile();
+  // Clicking a row opens its bill or invoice with Image, Print and PDF; the
+  // number itself is plain text, never a link (client 2026-12-14).
+  const [opened, setOpened] = useState<{
+    documents: PaymentDocument[];
+    index: number;
+  } | null>(null);
+  const current = opened?.documents[opened.index] ?? null;
   const dash = <span className="text-muted-foreground">—</span>;
+  const invoiceCell = (row: (typeof payments)[number]) =>
+    row.documents.length > 0
+      ? row.documents.map((document) => document.number).join(", ")
+      : (row.invoiceNumber ?? null);
+  const rowProps = (row: (typeof payments)[number]) =>
+    openInvoiceRowProps(
+      row.documents.length > 0
+        ? () => setOpened({ documents: row.documents, index: 0 })
+        : null,
+    );
   return (
     <Section
       title="Payment History"
@@ -500,14 +522,14 @@ function PaymentHistory({
             </TableRow>
           ) : (
             payments.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow key={row.id} {...rowProps(row)}>
                 {isMobile ? (
                   <TableCell className="truncate tabular-nums">
                     <p
                       className="truncate"
                       title={row.invoiceNumber ?? undefined}
                     >
-                      {row.invoiceNumber ?? "No invoice"}
+                      {invoiceCell(row) ?? "No invoice"}
                     </p>
                     <p
                       className="truncate text-[11px] text-muted-foreground"
@@ -519,7 +541,7 @@ function PaymentHistory({
                 ) : (
                   <>
                     <TableCell className="tabular-nums">
-                      {row.invoiceNumber ?? dash}
+                      {invoiceCell(row) ?? dash}
                     </TableCell>
                     <TableCell className="tabular-nums">
                       {row.orderNumber ?? dash}
@@ -543,9 +565,29 @@ function PaymentHistory({
           )}
         </TableBody>
       </Table>
+      <InvoicePreviewDialog
+        invoiceId={current?.kind === "invoice" ? current.invoiceId : null}
+        manualPurchaseId={
+          current?.kind === "purchase" ? current.purchaseId : null
+        }
+        // A payment over several invoices: switch between them here.
+        switcher={
+          opened ? (
+            <InvoiceSwitcher
+              numbers={opened.documents.map((document) => document.number)}
+              index={opened.index}
+              onSelect={(index) => setOpened({ ...opened, index })}
+            />
+          ) : null
+        }
+        onClose={() => setOpened(null)}
+      />
     </Section>
   );
 }
+
+type PaymentDocument =
+  SupplierDetailData["payments"][number]["documents"][number];
 
 function mapUrl(supplier: SupplierDetailSupplier) {
   if (supplier.coordinates) {

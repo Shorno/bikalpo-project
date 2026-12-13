@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, ImageDown, Loader2, Printer } from "lucide-react";
 import {
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -43,26 +44,48 @@ type Busy = "pdf" | "image" | "print" | null;
 export function InvoicePreviewDialog({
   invoiceId,
   posSaleId = null,
+  manualPurchaseId = null,
+  switcher = null,
   onClose,
 }: {
   invoiceId: number | null;
   /** A POS sale's receipt, shown in the same layout (customer detail). */
   posSaleId?: number | null;
+  /** A manual purchase's bill, from supplier Payment History (2026-12-14). */
+  manualPurchaseId?: number | null;
+  /** Shown under the title, e.g. to pick one of several invoices. */
+  switcher?: ReactNode;
   onClose: () => void;
 }) {
+  const open =
+    invoiceId !== null || posSaleId !== null || manualPurchaseId !== null;
+  const isBill = invoiceId === null && manualPurchaseId !== null;
   const invoice = useQuery({
-    queryKey: ["invoiceDocument", invoiceId, posSaleId],
+    queryKey: ["invoiceDocument", invoiceId, posSaleId, manualPurchaseId],
     queryFn: () =>
       invoiceId !== null
         ? orpc.invoiceDocument.get.call({ invoiceId })
-        : orpc.invoiceDocument.getPosSale.call({ saleId: posSaleId! }),
-    enabled: invoiceId !== null || posSaleId !== null,
+        : posSaleId !== null
+          ? orpc.invoiceDocument.getPosSale.call({ saleId: posSaleId })
+          : orpc.invoiceDocument.getManualPurchase.call({
+              purchaseId: manualPurchaseId!,
+            }),
+    enabled: open,
     retry: false,
   });
+  // While the dialog fades out, keep showing what was open rather than an
+  // empty "could not be loaded" state.
+  const shown = useRef<{ data: InvoiceDocumentData; isBill: boolean } | null>(
+    null,
+  );
+  if (open && invoice.data) shown.current = { data: invoice.data, isBill };
+  const showBill = open ? isBill : (shown.current?.isBill ?? false);
+  const heading = showBill ? "PURCHASE BILL" : undefined;
+  const label = showBill ? "Bill" : "Invoice";
   const [busy, setBusy] = useState<Busy>(null);
   // An unscaled copy, off screen, is what the PDF and image are made from.
   const captureRef = useRef<HTMLDivElement>(null);
-  const data = invoice.data;
+  const data = open ? invoice.data : shown.current?.data;
   const fileName = data?.invoiceNumber ?? "invoice";
 
   const run = async (kind: Exclude<Busy, null>) => {
@@ -99,30 +122,28 @@ export function InvoicePreviewDialog({
   };
 
   return (
-    <Dialog
-      open={invoiceId !== null || posSaleId !== null}
-      onOpenChange={(open) => !open && onClose()}
-    >
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="flex max-h-[92vh] w-[calc(100vw-1.5rem)] flex-col gap-3 p-3 sm:max-w-[880px] sm:p-5">
         <DialogHeader className="pr-8">
           <DialogTitle className="tabular-nums">
-            Invoice {data?.invoiceNumber ?? ""}
+            {label} {data?.invoiceNumber ?? ""}
           </DialogTitle>
           <DialogDescription className="sr-only">
             Preview of the printed invoice with download and print options.
           </DialogDescription>
         </DialogHeader>
+        {switcher}
 
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg bg-muted/60 p-2 sm:p-4">
-          {invoice.isLoading ? (
+          {open && invoice.isLoading ? (
             <Skeleton className="mx-auto aspect-[210/297] w-full max-w-[794px]" />
-          ) : invoice.isError || !data ? (
+          ) : (open && invoice.isError) || !data ? (
             <p className="p-10 text-center text-sm text-muted-foreground">
-              This invoice could not be loaded.
+              This {label.toLowerCase()} could not be loaded.
             </p>
           ) : (
             <ScaledPage>
-              <InvoiceDocument invoice={data} />
+              <InvoiceDocument invoice={data} heading={heading} />
             </ScaledPage>
           )}
         </div>
@@ -162,7 +183,13 @@ export function InvoicePreviewDialog({
           </Button>
         </div>
 
-        {data ? <OffscreenCopy captureRef={captureRef} invoice={data} /> : null}
+        {data ? (
+          <OffscreenCopy
+            captureRef={captureRef}
+            invoice={data}
+            heading={heading}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -213,9 +240,11 @@ function ScaledPage({ children }: { children: ReactNode }) {
 function OffscreenCopy({
   captureRef,
   invoice,
+  heading,
 }: {
   captureRef: RefObject<HTMLDivElement | null>;
   invoice: InvoiceDocumentData;
+  heading?: string;
 }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -230,8 +259,57 @@ function OffscreenCopy({
         pointerEvents: "none",
       }}
     >
-      <InvoiceDocument ref={captureRef} invoice={invoice} />
+      <InvoiceDocument ref={captureRef} invoice={invoice} heading={heading} />
     </div>,
     document.body,
+  );
+}
+
+/**
+ * Props that make a table row open its invoice when clicked or on Enter,
+ * where the invoice number is plain text and never a link (client
+ * 2026-12-14). Empty when there is nothing to open.
+ */
+export function openInvoiceRowProps(onOpen: (() => void) | null) {
+  if (!onOpen) return {};
+  return {
+    className: "cursor-pointer",
+    tabIndex: 0,
+    title: "Open the invoice",
+    onClick: onOpen,
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onOpen();
+      }
+    },
+  };
+}
+
+/** Buttons for a payment that covers several invoices, under the title. */
+export function InvoiceSwitcher({
+  numbers,
+  index,
+  onSelect,
+}: {
+  numbers: string[];
+  index: number;
+  onSelect: (index: number) => void;
+}) {
+  if (numbers.length < 2) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {numbers.map((number, position) => (
+        <Button
+          key={number}
+          size="sm"
+          variant={position === index ? "default" : "outline"}
+          className="h-7 px-2.5 text-xs tabular-nums"
+          onClick={() => onSelect(position)}
+        >
+          {number}
+        </Button>
+      ))}
+    </div>
   );
 }

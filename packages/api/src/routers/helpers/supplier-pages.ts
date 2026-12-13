@@ -423,6 +423,14 @@ type PaymentRow = {
   amount: number;
   /** Bank/mobile transaction or receipt reference, when one was recorded. */
   reference: string | null;
+  /**
+   * What each invoice number opens in the invoice viewer (client
+   * 2026-12-14): a wholesaler's invoice, or a manual purchase's bill.
+   */
+  documents: Array<
+    | { number: string; kind: "invoice"; invoiceId: number }
+    | { number: string; kind: "purchase"; purchaseId: number }
+  >;
 };
 
 async function manualDetail(
@@ -523,6 +531,18 @@ async function manualDetail(
       method: paymentMethodLabel(row.method),
       amount: toNumber(row.amount),
       reference: row.referenceNo || row.transactionId || null,
+      documents: row.purchaseId
+        ? [
+            {
+              number:
+                invoiceByPurchase.get(row.purchaseId) ||
+                numberByPurchase.get(row.purchaseId) ||
+                "Bill",
+              kind: "purchase" as const,
+              purchaseId: row.purchaseId,
+            },
+          ]
+        : [],
     })),
     ...ledgerPayments.map((row) => ({
       id: `l${row.id}`,
@@ -532,6 +552,7 @@ async function manualDetail(
       method: paymentMethodLabel(row.description),
       amount: toNumber(row.amount),
       reference: null,
+      documents: [],
     })),
   ].sort(
     (a, b) => new Date(b.date ?? 0).getTime() - new Date(a.date ?? 0).getTime(),
@@ -726,12 +747,16 @@ async function connectedDetail(
             ),
           );
   const invoicesByPayment = new Map<number, string[]>();
+  const documentsByPayment = new Map<number, PaymentRow["documents"]>();
   for (const item of allocations) {
     const number = invoiceNumberById.get(item.invoiceId);
     if (!number) continue;
     const list = invoicesByPayment.get(item.paymentId) ?? [];
     list.push(number);
     invoicesByPayment.set(item.paymentId, list);
+    const documents = documentsByPayment.get(item.paymentId) ?? [];
+    documents.push({ number, kind: "invoice", invoiceId: item.invoiceId });
+    documentsByPayment.set(item.paymentId, documents);
   }
 
   const payments: PaymentRow[] = paymentRows
@@ -745,6 +770,16 @@ async function connectedDetail(
       method: paymentMethodLabel(item.method),
       amount: toNumber(item.amount),
       reference: item.referenceNo || item.transactionId || null,
+      // A payment not tied to one invoice opens its order's invoices.
+      documents:
+        documentsByPayment.get(item.id) ??
+        (item.orderId ? (invoicesByOrder.get(item.orderId) ?? []) : []).map(
+          (row) => ({
+            number: row.invoiceNumber,
+            kind: "invoice" as const,
+            invoiceId: row.id,
+          }),
+        ),
     }))
     .sort(
       (a, b) =>
@@ -814,4 +849,3 @@ export async function supplierPageDetail(
   }
   return connectedDetail(shopId, input.id, portal);
 }
-

@@ -2,21 +2,26 @@ import { resolveShopPortalActor } from "@bikalpo-project/auth/shop-staff-access"
 import { db } from "@bikalpo-project/db";
 import {
   invoice,
+  purchase,
   sellerApplication,
   user,
   warehouseApplication,
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { protectedProcedure } from "../index";
+import {
+  protectedProcedure,
+  shopOrWarehousePermissionProcedure,
+} from "../index";
 import { shopSessionUser } from "../shop-portal-scope";
 import {
   orderLineProductCode,
   orderLineSaleType,
   orderLineSize,
 } from "./helpers/product-codes";
+import { manualPurchaseScope } from "./purchase";
 
 /** The client's note line holds at most 50 characters (review 2026-12-12). */
 const NOTE_LIMIT = 50;
@@ -257,6 +262,143 @@ export const invoiceDocumentRouter = {
         },
         note: note ? note.slice(0, NOTE_LIMIT) : null,
         deliveryDate: record.expectedDeliveryAt ?? null,
+      };
+    }),
+  /**
+   * A manual purchase's bill in the same printable layout, opened from the
+   * supplier's Payment History (client 2026-12-14): the supplier as the
+   * seller, the shop or wholesaler as the buyer, 13-digit Product IDs, and
+   * Paid and Balance Due as they stand now.
+   */
+  getManualPurchase: shopOrWarehousePermissionProcedure(
+    "shop_purchase_orders",
+    "view",
+    "purchase",
+  )
+    .route({
+      method: "POST",
+      path: "/invoice-document/manual-purchase",
+      tags: ["Invoices"],
+      summary: "Printable bill for a manual purchase",
+    })
+    .input(z.object({ purchaseId: z.number().int().positive() }))
+    .handler(async ({ context, input }) => {
+      const scope = manualPurchaseScope(context.session.user);
+      const record = await db.query.purchase.findFirst({
+        where: and(
+          eq(purchase.id, input.purchaseId),
+          eq(purchase.warehouseId, scope.ownerId),
+          eq(purchase.ownerType, scope.ownerType),
+        ),
+        with: {
+          supplier: true,
+          items: {
+            orderBy: (item) => [asc(item.id)],
+            with: {
+              variant: {
+                with: {
+                  sourceVariantOption: true,
+                  product: {
+                    columns: { id: true },
+                    with: {
+                      coreProduct: { columns: { catalogCode: true } },
+                      variantPrices: {
+                        columns: {
+                          variantOptionId: true,
+                          brandId: true,
+                          saleTypePrices: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      if (!record) {
+        throw new ORPCError("NOT_FOUND", { message: "Bill not found" });
+      }
+
+      const [buyer] = await db
+        .select({
+          name: user.name,
+          shopName: user.shopName,
+          warehouseName: user.warehouseName,
+          shopAddress: user.shopAddress,
+          warehouseAddress: user.warehouseAddress,
+          phone: user.phoneNumber,
+        })
+        .from(user)
+        .where(eq(user.id, scope.ownerId))
+        .limit(1);
+
+      const subtotal = toNumber(record.subtotal);
+      const discount = toNumber(record.discount);
+      const tax = toNumber(record.vatAmount);
+      const transport = toNumber(record.transportCost);
+      const grandTotal = toNumber(record.total);
+      const paid = toNumber(record.paidAmount);
+      const due = toNumber(record.dueAmount);
+      // Charges added in the purchase form beyond VAT and transport.
+      const otherCharge =
+        Math.round((grandTotal - subtotal + discount - tax - transport) * 100) /
+        100;
+      const supplierRecord = record.supplier;
+      const note = (record.note ?? "").trim();
+
+      return {
+        invoiceNumber: record.supplierInvoiceNo || record.purchaseNumber,
+        createdAt: record.createdAt,
+        seller: {
+          name: supplierRecord?.company || supplierRecord?.name || "Supplier",
+          code: supplierRecord?.phone ?? null,
+        },
+        customer: {
+          name:
+            buyer?.shopName || buyer?.warehouseName || buyer?.name || "Buyer",
+          location:
+            (buyer?.shopAddress || buyer?.warehouseAddress || "").trim() ||
+            null,
+          phone: buyer?.phone ?? "",
+          due,
+          paid: due <= 0,
+          paymentMethod: paymentMethodLabel(record.paymentMethod),
+        },
+        items: record.items.map(({ variant, ...item }) => {
+          const line = {
+            cylinderSaleMode: record.entryMode,
+            product: variant?.product ?? null,
+            variant,
+          };
+          return {
+            id: item.id,
+            sku: orderLineProductCode(line),
+            title: lineTitle({
+              name: item.productName,
+              saleType: orderLineSaleType(line),
+              brand: item.brandName,
+              size: orderLineSize({ productSize: item.sizeLabel, variant }),
+            }),
+            quantity: toNumber(item.quantity),
+            unitPrice: toNumber(item.unitCost),
+            lineTotal: toNumber(item.totalCost),
+          };
+        }),
+        totals: {
+          subtotal,
+          productDiscount: 0,
+          otherDiscount: discount,
+          tax,
+          deliveryCharge: transport,
+          shippingCharge: 0,
+          otherCharge: otherCharge > 0 ? otherCharge : 0,
+          grandTotal,
+          paid,
+        },
+        note: note ? note.slice(0, NOTE_LIMIT) : null,
+        deliveryDate: null as Date | null,
       };
     }),
   /**
