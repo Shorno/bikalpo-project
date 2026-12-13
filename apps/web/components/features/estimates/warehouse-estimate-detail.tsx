@@ -102,6 +102,16 @@ function stamp(value: string | Date | null | undefined) {
 }
 
 /** The snapshot name ends with " - <size>"; the size has its own column. */
+/** Size and Type, e.g. "12KG · New"; the saved size when neither is known. */
+function variantLabel(item: {
+  variantSize: string | null;
+  saleType: string | null;
+  productSize: string | null;
+}) {
+  const parts = [item.variantSize, item.saleType].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : (item.productSize ?? "—");
+}
+
 function productNameOnly(name: string, size: string | null) {
   const suffix = size ? ` - ${size}` : "";
   return suffix && name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
@@ -358,7 +368,7 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
           <Table className="min-w-[640px]">
             <TableHeader>
               <TableRow className="bg-muted/30 hover:bg-muted/30">
-                <TableHead className="px-4 sm:px-5">SKU</TableHead>
+                <TableHead className="px-4 sm:px-5">Product ID</TableHead>
                 <TableHead>Product Name</TableHead>
                 <TableHead>Variant</TableHead>
                 <TableHead className="text-right">Qty</TableHead>
@@ -369,14 +379,15 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
             <TableBody>
               {estimate.items.map((item) => (
                 <TableRow key={item.id}>
-                  <TableCell className="px-4 font-mono text-xs sm:px-5">
-                    {item.variant?.sku ?? "—"}
+                  {/* 13-digit Product Code: Product ID + size + Type. */}
+                  <TableCell className="px-4 font-mono text-xs tabular-nums sm:px-5">
+                    {item.productCode ?? item.variant?.sku ?? "—"}
                   </TableCell>
                   <TableCell className="font-medium">
                     {productNameOnly(item.productName, item.productSize)}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {item.productSize ?? "—"}
+                    {variantLabel(item)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {item.quantity.toLocaleString("en-IN")}

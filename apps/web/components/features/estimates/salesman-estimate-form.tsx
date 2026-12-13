@@ -53,6 +53,8 @@ type CatalogProduct = {
   brandName: string | null;
   variantLabel: string;
   sku: string | null;
+  /** 13-digit Product Code: Product ID + size + Type. */
+  productCode?: string | null;
   image: string | null;
   availableQty: number;
   unitPrice: number;
@@ -103,6 +105,7 @@ type ExistingEstimate = {
     productName: string;
     productImage?: string | null;
     productSize?: string | null;
+    productCode?: string | null;
     quantity: number;
     unitPrice: string | number;
   }>;
@@ -188,6 +191,7 @@ export function SalesmanEstimateForm({
             brandName: null,
             variantLabel: item.productSize || "Variant",
             sku: null,
+            productCode: item.productCode ?? null,
             image: item.productImage ?? null,
             availableQty: item.quantity,
             unitPrice: Number(item.unitPrice),
@@ -524,7 +528,7 @@ export function SalesmanEstimateForm({
               <Input
                 value={productSearch}
                 onChange={(event) => setProductSearch(event.target.value)}
-                placeholder="Search products, brand, SKU..."
+                placeholder="Search products, brand, Product ID..."
                 className="pl-9"
               />
             </div>
@@ -709,6 +713,11 @@ export function SalesmanEstimateForm({
                         <p className="line-clamp-1 text-sm font-medium">
                           {product.name}
                         </p>
+                        {product.productCode ? (
+                          <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                            {product.productCode}
+                          </p>
+                        ) : null}
                         <p className="text-xs text-muted-foreground">
                           {formatMoney(product.unitPrice)} · Stock{" "}
                           {product.availableQty}
@@ -774,6 +783,11 @@ export function SalesmanEstimateForm({
                           <p className="truncate text-sm font-medium">
                             {item.name}
                           </p>
+                          {item.productCode ? (
+                            <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                              {item.productCode}
+                            </p>
+                          ) : null}
                           <p className="text-xs text-muted-foreground">
                             {formatMoney(item.unitPrice)} each ·{" "}
                             {item.variantLabel}

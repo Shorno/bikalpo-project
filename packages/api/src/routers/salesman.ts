@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { adminProcedure, salesmanProcedure } from "../index";
 import { localDateStamp } from "../utils/date";
+import { orderLineProductCode } from "./helpers/product-codes";
 
 // Validation schemas
 const salesmanIdSchema = z.object({
@@ -569,8 +570,15 @@ export async function loadEstimateCatalog(
                     packWeightKg: true,
                     packType: true,
                     packagingType: true,
+                    // For the 13-digit Product Code (client 2026-12-13).
+                    brandId: true,
+                    exchangeEnabled: true,
+                    sourceVariantOptionId: true,
                 },
                 with: {
+                    sourceVariantOption: {
+                        columns: { skuCode: true, name: true, definition: true },
+                    },
                     brand: {
                         columns: {
                             id: true,
@@ -616,6 +624,14 @@ export async function loadEstimateCatalog(
                                     image: true,
                                     categoryId: true,
                                     subCategoryId: true,
+                                    catalogCode: true,
+                                },
+                            },
+                            variantPrices: {
+                                columns: {
+                                    variantOptionId: true,
+                                    brandId: true,
+                                    saleTypePrices: true,
                                 },
                             },
                         },
@@ -648,7 +664,10 @@ export async function loadEstimateCatalog(
                 variantLabel,
             ].filter(Boolean);
             const displayName = nameParts.join(" - ");
+            // An estimate becomes a New order, so a cylinder shows its New code.
+            const productCode = orderLineProductCode({ product, variant });
             const haystack = [
+                productCode,
                 displayName,
                 product.name,
                 coreProductName,
@@ -671,6 +690,7 @@ export async function loadEstimateCatalog(
                 brandName: variant.brand?.name ?? null,
                 variantLabel,
                 sku: variant.sku,
+                productCode,
                 image: product.coreProduct?.image || product.image,
                 availableQty: toNumber(row.availableQty),
                 unitPrice:

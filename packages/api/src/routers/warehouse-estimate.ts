@@ -17,6 +17,11 @@ import { z } from "zod";
 import { warehouseProcedure } from "../index";
 import { convertEstimateToB2bOrder } from "./helpers/estimate-order-conversion";
 import {
+	orderLineProductCode,
+	orderLineSaleType,
+	orderLineSize,
+} from "./helpers/product-codes";
+import {
 	createEstimates,
 	enrichAssignedShopSources,
 	estimateCatalogSchema,
@@ -231,8 +236,39 @@ async function getWarehouseEstimate(
 	const estimateData = await db.query.estimate.findFirst({
 		where: and(eq(estimate.id, id), accessCondition),
 		with: {
-			// SKU for the detail's Product Breakdown (client 2026-12-13).
-			items: { with: { variant: { columns: { sku: true } } } },
+			// Each line's 13-digit Product Code and size + Type for the detail's
+			// Product Breakdown (client 2026-12-13), as on the order pages.
+			items: {
+				with: {
+					product: {
+						columns: { id: true },
+						with: {
+							coreProduct: { columns: { catalogCode: true } },
+							variantPrices: {
+								columns: {
+									variantOptionId: true,
+									brandId: true,
+									saleTypePrices: true,
+								},
+							},
+						},
+					},
+					variant: {
+						columns: {
+							sku: true,
+							unitLabel: true,
+							brandId: true,
+							exchangeEnabled: true,
+							sourceVariantOptionId: true,
+						},
+						with: {
+							sourceVariantOption: {
+								columns: { skuCode: true, name: true, definition: true },
+							},
+						},
+					},
+				},
+			},
 			customer: {
 				columns: {
 					id: true,
@@ -267,7 +303,16 @@ async function getWarehouseEstimate(
 		throw new ORPCError("NOT_FOUND", { message: "Estimate not found" });
 	}
 
-	return estimateData;
+	return {
+		...estimateData,
+		// An estimate becomes a New order, so a cylinder line shows its New code.
+		items: estimateData.items.map(({ product, ...item }) => ({
+			...item,
+			productCode: orderLineProductCode({ ...item, product }),
+			saleType: orderLineSaleType({ ...item, product }),
+			variantSize: orderLineSize(item),
+		})),
+	};
 }
 
 export const warehouseEstimateRouter = {
