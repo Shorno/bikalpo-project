@@ -27,7 +27,6 @@ import {
   TrendingDownIcon,
   TrendingUpIcon,
   TruckIcon,
-  UserCheckIcon,
   UsersIcon,
   WalletIcon,
   Warehouse as WarehouseIcon,
@@ -97,6 +96,17 @@ const shopOwnerNavGroups: NavGroup[] = [
           { title: "Order Tracking", url: `${D}/orders/tracking` },
         ],
       },
+      {
+        // The people the shop deals with (client layout, 2026-12-13).
+        title: "Contacts",
+        url: `${D}/customers`,
+        icon: UsersIcon,
+        items: [
+          { title: "Customers", url: `${D}/customers` },
+          { title: "Suppliers", url: `${D}/suppliers` },
+          { title: "Follow", url: `${D}/following` },
+        ],
+      },
     ],
   },
   {
@@ -137,7 +147,6 @@ const shopOwnerNavGroups: NavGroup[] = [
     label: "Supply & Purchasing",
     items: [
       { title: "Warehouses", url: `${D}/warehouses`, icon: WarehouseIcon },
-      { title: "Suppliers", url: `${D}/suppliers`, icon: UsersIcon },
     ],
   },
   {
@@ -209,11 +218,7 @@ const shopOwnerNavGroups: NavGroup[] = [
   },
   {
     label: "Contacts & Locations",
-    items: [
-      { title: "Customers", url: `${D}/customers`, icon: UsersIcon },
-      { title: "Suppliers", url: `${D}/suppliers`, icon: UsersIcon },
-      { title: "Payees", url: `${D}/payees`, icon: UsersIcon },
-    ],
+    items: [{ title: "Payees", url: `${D}/payees`, icon: UsersIcon }],
   },
   {
     label: "Network",
@@ -223,7 +228,6 @@ const shopOwnerNavGroups: NavGroup[] = [
         url: `${D}/connected-suppliers`,
         icon: UsersIcon,
       },
-      { title: "Following", url: `${D}/following`, icon: UserCheckIcon },
     ],
   },
   {
