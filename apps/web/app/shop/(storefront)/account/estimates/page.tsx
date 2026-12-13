@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCustomerEstimates } from "@/hooks/use-customer-api";
 import { formatPrice } from "@/utils/currency";
+import { estimateLineName } from "@/components/features/estimates/estimate-line";
 
 const statusConfig: Record<
   string,
@@ -51,6 +52,10 @@ function EstimatesSkeleton() {
 interface EstimateItem {
   id: number;
   productName: string;
+  productLabel?: string | null;
+  saleType?: string | null;
+  variantSize?: string | null;
+  productCode?: string | null;
   productImage: string | null;
   quantity: number;
   unitPrice: string;
@@ -143,10 +148,15 @@ function EstimateCard({ estimate }: { estimate: Estimate }) {
                 )}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-gray-900 truncate">
-                  {item.productName}
+                <p className="text-sm font-medium text-gray-900 break-words">
+                  {estimateLineName(item)}
                 </p>
+                {/* 13-digit Product ID and size (client 2026-12-13). */}
                 <p className="text-xs text-gray-500">
+                  {[item.productCode, item.variantSize]
+                    .filter(Boolean)
+                    .map((part) => `${part} · `)
+                    .join("")}
                   {formatPrice(item.unitPrice)} × {item.quantity}
                 </p>
               </div>

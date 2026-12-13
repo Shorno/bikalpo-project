@@ -6,7 +6,12 @@ import { z } from "zod";
 
 import { adminProcedure, salesmanProcedure } from "../index";
 import { localDateStamp } from "../utils/date";
-import { orderLineProductCode } from "./helpers/product-codes";
+import { isLpgProduct, productBrandLabel } from "./helpers/estimate-lines";
+import {
+    orderLineProductCode,
+    orderLineSaleType,
+    orderLineSize,
+} from "./helpers/product-codes";
 
 // Validation schemas
 const salesmanIdSchema = z.object({
@@ -606,6 +611,7 @@ export async function loadEstimateCatalog(
                                         columns: {
                                             id: true,
                                             name: true,
+                                            family: true,
                                         },
                                     },
                                 },
@@ -664,8 +670,16 @@ export async function loadEstimateCatalog(
                 variantLabel,
             ].filter(Boolean);
             const displayName = nameParts.join(" - ");
-            // An estimate becomes a New order, so a cylinder shows its New code.
-            const productCode = orderLineProductCode({ product, variant });
+            // "Product - Brand", New/Exchange for LPG, the short size and the
+            // 13-digit Product ID (client 2026-12-13). An estimate becomes a
+            // New order, so an LPG line is New.
+            const line = { product, variant };
+            const productLabel = productBrandLabel(product, variant, displayName);
+            const saleType = isLpgProduct(product)
+                ? orderLineSaleType(line)
+                : null;
+            const sizeLabel = orderLineSize({ variant });
+            const productCode = orderLineProductCode(line);
             const haystack = [
                 productCode,
                 displayName,
@@ -691,6 +705,9 @@ export async function loadEstimateCatalog(
                 variantLabel,
                 sku: variant.sku,
                 productCode,
+                productLabel,
+                saleType,
+                sizeLabel,
                 image: product.coreProduct?.image || product.image,
                 availableQty: toNumber(row.availableQty),
                 unitPrice:

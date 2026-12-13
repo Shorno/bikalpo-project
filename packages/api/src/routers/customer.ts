@@ -125,6 +125,7 @@ import {
   convertEstimateToB2bOrder,
   estimateOrderAcceptSchema,
 } from "./helpers/estimate-order-conversion";
+import { ESTIMATE_LINE_WITH, toEstimateLine } from "./helpers/estimate-lines";
 import {
   collectAvailableRetailerBrands,
   isAvailableRetailerStock,
@@ -3085,7 +3086,8 @@ const queries = {
           inArray(estimate.status, ["sent", "approved", "converted"]),
         ),
         with: {
-          items: true,
+          // "Product - Brand", LPG Type and Product ID (client 2026-12-13).
+          items: { with: ESTIMATE_LINE_WITH },
           salesman: {
             columns: {
               id: true,
@@ -3097,7 +3099,12 @@ const queries = {
         orderBy: [desc(estimate.createdAt)],
       });
 
-      return { estimates };
+      return {
+        estimates: estimates.map((row) => ({
+          ...row,
+          items: row.items.map(toEstimateLine),
+        })),
+      };
     }),
 
   /** Get single estimate by ID */
@@ -3115,7 +3122,7 @@ const queries = {
       const estimateData = await db.query.estimate.findFirst({
         where: eq(estimate.id, input.id),
         with: {
-          items: true,
+          items: { with: ESTIMATE_LINE_WITH },
           customer: {
             columns: {
               id: true,
@@ -3158,7 +3165,12 @@ const queries = {
         }
       }
 
-      return { estimate: estimateData };
+      return {
+        estimate: {
+          ...estimateData,
+          items: estimateData.items.map(toEstimateLine),
+        },
+      };
     }),
 
   // ── Estimated Delivery Cost ──────────────────────────────────

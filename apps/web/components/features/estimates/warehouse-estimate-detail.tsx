@@ -52,6 +52,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
+import { estimateLineName } from "./estimate-line";
 
 const LIST = "/warehouse/dashboard/estimates";
 
@@ -99,22 +100,6 @@ function stamp(value: string | Date | null | undefined) {
   });
   const day = date.toLocaleDateString("en-GB");
   return `${time}, ${day}`;
-}
-
-/** The snapshot name ends with " - <size>"; the size has its own column. */
-/** Size and Type, e.g. "12KG · New"; the saved size when neither is known. */
-function variantLabel(item: {
-  variantSize: string | null;
-  saleType: string | null;
-  productSize: string | null;
-}) {
-  const parts = [item.variantSize, item.saleType].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : (item.productSize ?? "—");
-}
-
-function productNameOnly(name: string, size: string | null) {
-  const suffix = size ? ` - ${size}` : "";
-  return suffix && name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
 }
 
 /**
@@ -384,10 +369,10 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
                     {item.productCode ?? item.variant?.sku ?? "—"}
                   </TableCell>
                   <TableCell className="font-medium">
-                    {productNameOnly(item.productName, item.productSize)}
+                    {estimateLineName(item)}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {variantLabel(item)}
+                    {item.variantSize ?? item.productSize ?? "—"}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {item.quantity.toLocaleString("en-IN")}

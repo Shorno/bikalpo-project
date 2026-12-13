@@ -43,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SALES_PORTAL_BASE } from "@/lib/sales-routing";
 import { cn } from "@/lib/utils";
 import { client, orpc } from "@/utils/orpc";
+import { estimateLineName } from "./estimate-line";
 
 type CatalogProduct = {
   inventoryId: number;
@@ -55,6 +56,12 @@ type CatalogProduct = {
   sku: string | null;
   /** 13-digit Product Code: Product ID + size + Type. */
   productCode?: string | null;
+  /** "Product - Brand". */
+  productLabel?: string | null;
+  /** New / Exchange, LPG only. */
+  saleType?: string | null;
+  /** Short size, e.g. "12KG". */
+  sizeLabel?: string | null;
   image: string | null;
   availableQty: number;
   unitPrice: number;
@@ -106,6 +113,9 @@ type ExistingEstimate = {
     productImage?: string | null;
     productSize?: string | null;
     productCode?: string | null;
+    productLabel?: string | null;
+    saleType?: string | null;
+    variantSize?: string | null;
     quantity: number;
     unitPrice: string | number;
   }>;
@@ -192,6 +202,9 @@ export function SalesmanEstimateForm({
             variantLabel: item.productSize || "Variant",
             sku: null,
             productCode: item.productCode ?? null,
+            productLabel: item.productLabel ?? null,
+            saleType: item.saleType ?? null,
+            sizeLabel: item.variantSize ?? null,
             image: item.productImage ?? null,
             availableQty: item.quantity,
             unitPrice: Number(item.unitPrice),
@@ -711,7 +724,10 @@ export function SalesmanEstimateForm({
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-1 text-sm font-medium">
-                          {product.name}
+                          {estimateLineName({
+                            ...product,
+                            productName: product.name,
+                          })}
                         </p>
                         {product.productCode ? (
                           <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -719,6 +735,7 @@ export function SalesmanEstimateForm({
                           </p>
                         ) : null}
                         <p className="text-xs text-muted-foreground">
+                          {product.sizeLabel ? `${product.sizeLabel} · ` : ""}
                           {formatMoney(product.unitPrice)} · Stock{" "}
                           {product.availableQty}
                         </p>
@@ -781,7 +798,10 @@ export function SalesmanEstimateForm({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">
-                            {item.name}
+                            {estimateLineName({
+                              ...item,
+                              productName: item.name,
+                            })}
                           </p>
                           {item.productCode ? (
                             <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -790,7 +810,7 @@ export function SalesmanEstimateForm({
                           ) : null}
                           <p className="text-xs text-muted-foreground">
                             {formatMoney(item.unitPrice)} each ·{" "}
-                            {item.variantLabel}
+                            {item.sizeLabel || item.variantLabel}
                           </p>
                         </div>
                         <Button
