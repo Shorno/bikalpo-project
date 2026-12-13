@@ -320,6 +320,11 @@ Code: migration `0109_estimate_without_salesman.sql` (applied): `estimate.salesm
 
 Checked as Algoverse: create for Shorno XYZ at 0% → Sent, "Direct"; edit to 10% → Pending Approval; Approve → Approved; Send → Sent; the salesman's estimate shows no Edit/Delete; Delete with confirm removed it (DB back to the one salesman estimate, no stray items); phone width fine. The retailer's estimate pages don't read the salesman.
 
+**Estimate list and detail per the client's layout (2026-12-13):**
+- List: no KPIs, no subheading; columns ID, Name, Item, Amount (৳), Status. Status words Waiting (sent), Accept (approved), Reject, Convert, plus Pending for an over-5% estimate awaiting approval (user's choice). Filters, Sent/Received tabs, Export and Create Estimate stay. A row opens the estimate.
+- Detail is now a page (`/warehouse/dashboard/estimates/[id]`, `components/features/estimates/warehouse-estimate-detail.tsx`), replacing the side panel: Estimate Info (ID, Customer/Supplier, Phone, Reference = salesman or "Direct", Status), Product Breakdown (SKU, Product Name, Variant, Qty, Unit Price, Total), totals in the client's order (Coupon, Reward, VAT, Delivery and Shipping show ৳0: estimates don't record them), notes with Add Note while Pending, the Pending → Accept → Convert line with times, and Approve Estimate / Modify & Approve (change the discount) / Reject; then Send to Customer, Accept & Create Order for received ones, View Order once converted, Edit/Delete for its own.
+- Checked as Algoverse with a 10% test estimate: Modify & Approve to 8% with a note, Delete from the header; test estimate removed. Phone width fine.
+
 ## Feature 11: Wholesaler Orders list
 
 Wholesaler panel → Order Management.

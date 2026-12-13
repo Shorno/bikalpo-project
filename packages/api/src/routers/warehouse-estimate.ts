@@ -231,7 +231,8 @@ async function getWarehouseEstimate(
 	const estimateData = await db.query.estimate.findFirst({
 		where: and(eq(estimate.id, id), accessCondition),
 		with: {
-			items: true,
+			// SKU for the detail's Product Breakdown (client 2026-12-13).
+			items: { with: { variant: { columns: { sku: true } } } },
 			customer: {
 				columns: {
 					id: true,
