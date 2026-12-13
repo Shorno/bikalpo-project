@@ -16,6 +16,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import type { EstimatePortal } from "@/components/features/estimates/customer-select";
 import { CustomerSelect } from "@/components/features/estimates/customer-select";
 import { MultiCustomerSelect } from "@/components/features/estimates/multi-customer-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -112,6 +113,8 @@ type SalesmanEstimateFormProps = {
   estimate?: ExistingEstimate;
   preselectedCustomerId?: string | null;
   basePath?: string;
+  /** "warehouse" = the seller making its own estimate, with no salesman. */
+  portal?: EstimatePortal;
 };
 
 function formatMoney(value: number | string | null | undefined) {
@@ -143,7 +146,22 @@ export function SalesmanEstimateForm({
   estimate,
   preselectedCustomerId,
   basePath = SALES_PORTAL_BASE,
+  portal = "sales",
 }: SalesmanEstimateFormProps) {
+  const estimateApi =
+    portal === "warehouse"
+      ? {
+          catalog: client.warehouseEstimate.getEstimateCatalog,
+          create: client.warehouseEstimate.createEstimate,
+          update: client.warehouseEstimate.updateEstimate,
+          listKey: orpc.warehouseEstimate.key(),
+        }
+      : {
+          catalog: client.salesman.getEstimateCatalog,
+          create: client.salesman.createEstimate,
+          update: client.salesman.updateEstimate,
+          listKey: orpc.salesman.getEstimates.key(),
+        };
   const router = useRouter();
   const queryClient = useQueryClient();
   const [productSearch, setProductSearch] = useState("");
@@ -205,6 +223,7 @@ export function SalesmanEstimateForm({
   const { data: catalogData, isLoading: catalogLoading } = useQuery({
     queryKey: [
       "salesman-estimate-catalog",
+      portal,
       productSearch,
       catalogFilters.productTypeId ?? null,
       catalogFilters.coreProductId ?? null,
@@ -212,7 +231,7 @@ export function SalesmanEstimateForm({
       catalogFilters.subCategoryId ?? null,
     ],
     queryFn: () =>
-      client.salesman.getEstimateCatalog({
+      estimateApi.catalog({
         search: productSearch.trim() || undefined,
         productTypeId: catalogFilters.productTypeId,
         coreProductId: catalogFilters.coreProductId,
@@ -254,7 +273,7 @@ export function SalesmanEstimateForm({
 
   const createMutation = useMutation({
     mutationFn: () =>
-      client.salesman.createEstimate({
+      estimateApi.create({
         customerIds: selectedCustomerIds,
         items: items.map((item) => ({
           variantId: item.variantId,
@@ -267,7 +286,7 @@ export function SalesmanEstimateForm({
     onSuccess: async (result) => {
       toast.success(result.message);
       await queryClient.invalidateQueries({
-        queryKey: orpc.salesman.getEstimates.key(),
+        queryKey: estimateApi.listKey,
       });
       router.push(`${basePath}/estimates`);
     },
@@ -278,7 +297,7 @@ export function SalesmanEstimateForm({
 
   const updateMutation = useMutation({
     mutationFn: () =>
-      client.salesman.updateEstimate({
+      estimateApi.update({
         id: estimate!.id,
         customerIds: selectedCustomerIds,
         items: items.map((item) => ({
@@ -292,7 +311,7 @@ export function SalesmanEstimateForm({
     onSuccess: async () => {
       toast.success("Estimate updated");
       await queryClient.invalidateQueries({
-        queryKey: orpc.salesman.getEstimates.key(),
+        queryKey: estimateApi.listKey,
       });
       router.push(`${basePath}/estimates`);
     },
@@ -716,6 +735,7 @@ export function SalesmanEstimateForm({
               </div>
               {mode === "edit" ? (
                 <CustomerSelect
+                  portal={portal}
                   value={selectedCustomerIds[0]}
                   onSelect={(customerId) =>
                     setSelectedCustomerIds([customerId])
@@ -723,6 +743,7 @@ export function SalesmanEstimateForm({
                 />
               ) : (
                 <MultiCustomerSelect
+                  portal={portal}
                   value={selectedCustomerIds}
                   onSelect={setSelectedCustomerIds}
                 />
@@ -931,7 +952,9 @@ export function SalesmanEstimateForm({
               )}
               <span>
                 {needsApproval
-                  ? "Discount is above 5%, so the estimate will wait for warehouse approval."
+                  ? portal === "warehouse"
+                    ? "Discount is above 5%, so the estimate will wait in Pending until you approve it."
+                    : "Discount is above 5%, so the estimate will wait for warehouse approval."
                   : "Discount is 5% or below, so the estimate will be sent to the customer."}
               </span>
             </div>

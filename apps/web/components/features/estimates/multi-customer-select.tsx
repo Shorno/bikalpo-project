@@ -11,11 +11,12 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { client } from "@/utils/orpc";
+import { type EstimatePortal, fetchEstimateCustomers } from "./customer-select";
 
 interface MultiCustomerSelectProps {
   value: string[];
   onSelect: (customerIds: string[]) => void;
+  portal?: EstimatePortal;
 }
 
 type CustomerOption = {
@@ -40,14 +41,15 @@ function getCustomerLabel(customer: CustomerOption) {
 export function MultiCustomerSelect({
   value = [],
   onSelect,
+  portal = "sales",
 }: MultiCustomerSelectProps) {
   const [open, setOpen] = React.useState(false);
   const [searchTerm, setSearchTerm] = React.useState("");
 
   const { data: customers = [], isLoading } = useQuery({
-    queryKey: ["estimate-customers"],
+    queryKey: ["estimate-customers", portal],
     queryFn: async () => {
-      const result = await client.salesman.getAssignedCustomers();
+      const result = await fetchEstimateCustomers(portal);
       return result.customers;
     },
     // Fetch when the dropdown is open, or when there are already-selected ids to

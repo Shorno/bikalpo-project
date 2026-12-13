@@ -18,13 +18,17 @@ import {
   Inbox,
   Loader2,
   Package,
+  Pencil,
   Phone,
+  Plus,
   RefreshCcw,
   Search,
   Send,
   ShoppingBag,
+  Trash2,
   XCircle,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ElementType, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -35,6 +39,17 @@ import {
   type DashboardKpiTone,
   type DashboardKpiTrend,
 } from "@/components/dashboard/dashboard-kpi-card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -656,23 +671,29 @@ export default function WarehouseEstimateManagementPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Estimate Management
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Estimates</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Review salesman estimates, approve discounts, and monitor customer
-            responses.
+            Create estimates yourself or review your salesmen's, approve
+            discounts, and follow customer responses.
           </p>
         </div>
-        <Button
-          variant="outline"
-          onClick={exportRows}
-          disabled={!data?.exportRows?.length}
-          className="h-9 gap-2"
-        >
-          <Download className="h-4 w-4" />
-          Export
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={exportRows}
+            disabled={!data?.exportRows?.length}
+            className="h-9 gap-2"
+          >
+            <Download className="h-4 w-4" />
+            Export
+          </Button>
+          <Button asChild className="h-9 gap-2">
+            <Link href="/warehouse/dashboard/estimates/create">
+              <Plus className="h-4 w-4" />
+              Create Estimate
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <DashboardKpiGrid className="sm:grid-cols-2 xl:grid-cols-4">
@@ -909,7 +930,7 @@ export default function WarehouseEstimateManagementPage() {
                     </div>
                   </TableCell>
                   <TableCell className="px-4 py-3">
-                    {estimate.salesman?.name ?? "Salesman"}
+                    {estimate.salesman?.name ?? "Direct"}
                   </TableCell>
                   <TableCell className="px-4 py-3 text-right font-mono font-medium tabular-nums">
                     {formatMoney(estimate.total)}
@@ -1111,6 +1132,17 @@ function EstimateDetailPanel({
     onError: (error) => toast.error(error.message || "Failed to send estimate"),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: () =>
+      orpc.warehouseEstimate.deleteEstimate.call({ id: estimate.id }),
+    onSuccess: () => {
+      toast.success("Estimate deleted");
+      onDone();
+    },
+    onError: (error) =>
+      toast.error(error.message || "Failed to delete estimate"),
+  });
+
   const acceptMutation = useMutation({
     mutationFn: () =>
       orpc.warehouseEstimate.acceptEstimate.call({
@@ -1145,6 +1177,14 @@ function EstimateDetailPanel({
     sendMutation.isPending ||
     acceptMutation.isPending;
   const isReceived = estimate.direction === "received";
+  // Estimates the seller made itself (no salesman) can still be changed or
+  // deleted until the customer turns them into an order or they're rejected.
+  const isOwnEstimate = canManage && !isReceived && !estimate.salesman;
+  const canEditOwn =
+    isOwnEstimate &&
+    estimate.status !== "converted" &&
+    estimate.status !== "rejected";
+  const canDeleteOwn = isOwnEstimate && estimate.status !== "converted";
   const canAcceptReceived =
     isReceived &&
     (estimate.status === "sent" || estimate.status === "approved");
@@ -1262,7 +1302,10 @@ function EstimateDetailPanel({
             </InfoBlock>
 
             <InfoBlock title="Salesman Information">
-              <InfoLine label="Salesman" value={estimate.salesman?.name} />
+              <InfoLine
+                label="Salesman"
+                value={estimate.salesman?.name ?? "Direct (no salesman)"}
+              />
               <InfoLine
                 label="Total Estimates"
                 value={detail.insights.salesman.totalEstimates.toLocaleString()}
@@ -1382,6 +1425,61 @@ function EstimateDetailPanel({
                   View Order
                 </Button>
               </InfoBlock>
+            </section>
+          )}
+
+          {(canEditOwn || canDeleteOwn) && (
+            <section className="px-6 py-5">
+              <SectionTitle>Your Estimate</SectionTitle>
+              <p className="mt-1 text-sm text-muted-foreground">
+                You made this estimate yourself, with no salesman.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {canEditOwn && (
+                  <Button asChild variant="outline" className="gap-2">
+                    <Link
+                      href={`/warehouse/dashboard/estimates/${estimate.id}/edit`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                      Edit
+                    </Link>
+                  </Button>
+                )}
+                {canDeleteOwn && (
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="outline"
+                        className="gap-2 text-destructive hover:text-destructive"
+                        disabled={deleteMutation.isPending}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Delete
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>
+                          Delete {estimate.estimateNumber}?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                          The customer will no longer see it. This can't be
+                          undone.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          variant="destructive"
+                          onClick={() => deleteMutation.mutate()}
+                        >
+                          Delete
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                )}
+              </div>
             </section>
           )}
 

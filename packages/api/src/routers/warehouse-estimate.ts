@@ -8,6 +8,7 @@ import {
 	eq,
 	gte,
 	inArray,
+	isNull,
 	lte,
 	or,
 	type SQL,
@@ -15,6 +16,16 @@ import {
 import { z } from "zod";
 import { warehouseProcedure } from "../index";
 import { convertEstimateToB2bOrder } from "./helpers/estimate-order-conversion";
+import {
+	createEstimates,
+	enrichAssignedShopSources,
+	estimateCatalogSchema,
+	getAssignedShopSources,
+	loadEstimateCatalog,
+	updateEstimateRecord,
+	updateSalesmanEstimateSchema,
+	writeEstimateSchema,
+} from "./salesman";
 
 const estimateStatusSchema = z.enum([
 	"draft",
@@ -561,7 +572,7 @@ export const warehouseEstimateRouter = {
 					direction: getDirection(row, warehouseId),
 					counterparty: getCounterparty(row, warehouseId)?.name ?? "",
 					customer: getDisplayName(row.customer),
-					salesman: row.salesman?.name ?? "",
+					salesman: row.salesman?.name ?? "Direct",
 					total: toNumber(row.total),
 					discountPercent: toNumber(row.discountPercent),
 					status: row.status,
@@ -573,7 +584,7 @@ export const warehouseEstimateRouter = {
 					direction: getDirection(row, warehouseId),
 					counterparty: getCounterparty(row, warehouseId)?.name ?? "",
 					customer: getDisplayName(row.customer),
-					salesman: row.salesman?.name ?? "",
+					salesman: row.salesman?.name ?? "Direct",
 					total: toNumber(row.total),
 					discountPercent: toNumber(row.discountPercent),
 					status: row.status,
@@ -611,7 +622,10 @@ export const warehouseEstimateRouter = {
 				}),
 				db.query.estimate.findMany({
 					where: and(
-						eq(estimate.salesmanId, estimateData.salesmanId),
+						// The seller's own estimates (no salesman) are compared with each other.
+						estimateData.salesmanId
+							? eq(estimate.salesmanId, estimateData.salesmanId)
+							: isNull(estimate.salesmanId),
 						eq(estimate.warehouseId, sourceWarehouseId),
 					),
 					columns: {
@@ -783,5 +797,108 @@ export const warehouseEstimateRouter = {
 				estimateId: input.id,
 				receiverId: context.session.user.id,
 			});
+		}),
+
+	// ── The seller's own estimates, with no salesman (client review
+	// 2026-12-12, Phase 9). Same rules as the sales panel: one estimate per
+	// customer, priced from this warehouse's stock, and a discount above 5%
+	// waits in Pending for the warehouse to approve.
+
+	/** Every retailer and wholesaler actively connected to this warehouse. */
+	getEstimateCustomers: warehouseProcedure
+		.route({
+			method: "GET",
+			path: "/warehouse/estimates/customers",
+			tags: ["Warehouse Estimates"],
+			summary: "Customers the warehouse can send an estimate to",
+		})
+		.handler(async ({ context }) => {
+			const warehouseId = context.session.user.id;
+			const sources = await getAssignedShopSources({
+				warehouseId,
+				salesmanId: null,
+			});
+			const customers = await enrichAssignedShopSources({
+				sources,
+				warehouseId,
+				salesmanId: null,
+			});
+			return { customers };
+		}),
+
+	getEstimateCatalog: warehouseProcedure
+		.route({
+			method: "GET",
+			path: "/warehouse/estimates/catalog",
+			tags: ["Warehouse Estimates"],
+			summary: "Stocked variants the warehouse can put on an estimate",
+		})
+		.input(estimateCatalogSchema)
+		.handler(async ({ context, input }) =>
+			loadEstimateCatalog(context.session.user.id, input),
+		),
+
+	createEstimate: warehouseProcedure
+		.route({
+			method: "POST",
+			path: "/warehouse/estimates",
+			tags: ["Warehouse Estimates"],
+			summary: "Create an estimate without a salesman",
+		})
+		.input(writeEstimateSchema)
+		.handler(async ({ context, input }) => {
+			const warehouseId = context.session.user.id;
+			return createEstimates({
+				warehouseId,
+				salesmanId: null,
+				createdBy: warehouseId,
+				input,
+			});
+		}),
+
+	updateEstimate: warehouseProcedure
+		.route({
+			method: "PUT",
+			path: "/warehouse/estimates/{id}",
+			tags: ["Warehouse Estimates"],
+			summary: "Edit an estimate the warehouse made itself",
+		})
+		.input(updateSalesmanEstimateSchema)
+		.handler(async ({ context, input }) =>
+			updateEstimateRecord({
+				warehouseId: context.session.user.id,
+				salesmanId: null,
+				input,
+			}),
+		),
+
+	deleteEstimate: warehouseProcedure
+		.route({
+			method: "DELETE",
+			path: "/warehouse/estimates/{id}",
+			tags: ["Warehouse Estimates"],
+			summary: "Delete an estimate the warehouse made itself",
+		})
+		.input(detailSchema)
+		.handler(async ({ context, input }) => {
+			const warehouseId = context.session.user.id;
+			const existing = await db.query.estimate.findFirst({
+				where: and(
+					eq(estimate.id, input.id),
+					eq(estimate.warehouseId, warehouseId),
+					isNull(estimate.salesmanId),
+				),
+				columns: { id: true, status: true },
+			});
+			if (!existing) {
+				throw new ORPCError("NOT_FOUND", { message: "Estimate not found" });
+			}
+			if (existing.status === "converted") {
+				throw new ORPCError("BAD_REQUEST", {
+					message: "Cannot delete an estimate that became an order",
+				});
+			}
+			await db.delete(estimate).where(eq(estimate.id, input.id));
+			return { success: true };
 		}),
 };

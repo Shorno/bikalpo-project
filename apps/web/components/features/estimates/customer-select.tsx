@@ -24,6 +24,18 @@ interface Customer {
 interface CustomerSelectProps {
   value?: string;
   onSelect: (customerId: string) => void;
+  portal?: EstimatePortal;
+}
+/**
+ * Who can receive an estimate: a salesman's assigned shops, or, for the
+ * seller making its own estimate, every connected retailer and wholesaler.
+ */
+export type EstimatePortal = "sales" | "warehouse";
+
+export function fetchEstimateCustomers(portal: EstimatePortal) {
+  return portal === "warehouse"
+    ? client.warehouseEstimate.getEstimateCustomers()
+    : client.salesman.getAssignedCustomers();
 }
 
 function getCustomerLabel(customer: Customer) {
@@ -36,7 +48,11 @@ function getCustomerLabel(customer: Customer) {
   );
 }
 
-export function CustomerSelect({ value, onSelect }: CustomerSelectProps) {
+export function CustomerSelect({
+  value,
+  onSelect,
+  portal = "sales",
+}: CustomerSelectProps) {
   const [open, setOpen] = React.useState(false);
   const [customers, setCustomers] = React.useState<Customer[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -58,7 +74,7 @@ export function CustomerSelect({ value, onSelect }: CustomerSelectProps) {
     const fetchCustomers = async () => {
       setLoading(true);
       try {
-        const result = await client.salesman.getAssignedCustomers();
+        const result = await fetchEstimateCustomers(portal);
         setCustomers(result.customers as Customer[]);
       } catch (error) {
         console.error("Failed to fetch customers", error);
@@ -71,7 +87,7 @@ export function CustomerSelect({ value, onSelect }: CustomerSelectProps) {
     if (open || value) {
       fetchCustomers();
     }
-  }, [open, value]);
+  }, [open, value, portal]);
 
   const selectedCustomer = customers.find((customer) => customer.id === value);
 

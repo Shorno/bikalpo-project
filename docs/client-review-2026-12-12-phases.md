@@ -12,13 +12,13 @@ We do one phase at a time, check it in the browser, then move on. Phase order fo
 |---|---|---|---|
 | 1 | Quick fixes: admin Inventory Rules font (F1); wholesaler Orders header, KPIs, text (part of F11) | S | Built and checked in the browser (admin, wholesaler) 2026-12-12. Committed 5e04f47b |
 | 2 | Supplier list and detail, retailer and wholesaler (F3, F4) | M | Built and checked in the browser (desktop and phone) 2026-12-12. Committed: retailer 69946bfe, wholesaler in the commit after it |
-| 3 | Supplier payment works, and Payment History fills (F5) | M | Manual suppliers built and checked 2026-12-12 (uncommitted); connected suppliers and Finance left as they are |
-| 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Built and checked in the browser (both portals, desktop and phone) 2026-12-12, uncommitted |
-| 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Built and checked in the browser (desktop, 1024px, phone) 2026-12-12, uncommitted |
-| 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with blurred stock (F12) | M–L | Built and checked in the browser (desktop and phone) 2026-12-12, uncommitted |
+| 3 | Supplier payment works, and Payment History fills (F5) | M | Manual suppliers done, pushed 0f5c9d41 (form fa96b030); connected suppliers and Finance left as they are |
+| 4 | Customer list and detail (retailer = consumers, wholesaler = retailers + wholesalers; wholesaler page is "Coming Soon" today) (F6, F7, F8) | L | Done, pushed 23f9e73b |
+| 5 | Wholesaler Orders list: filter, columns, alignment, mobile (F11) | M | Done, pushed 41419a14 |
+| 6 | Wholesaler order detail: PO detail layout, New/Exchange, Variant, Requested/Approved Qty with muted stock hint (F12) | M–L | Done, pushed 0741bdea |
 | 7 | Invoice preview as a picture/PDF, retailer and wholesaler (F2) | M | Done, committed a0bb8257 (pulled ahead of Phase 3) |
-| 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Built and checked in the browser (retailer and wholesaler, desktop and phone) 2026-12-12, uncommitted; migration 0108 applied; admin banner slider left for later |
-| 9 | Estimates under the Sales nav group, usable with no salesman: `salesmanId` nullable, migration (F10) | M–L | Not started |
+| 8 | Follow page (cards, follower count, who may follow whom): new follow table, migration (F9) | M–L | Done, pushed 4e41006e (migration 0108); wholesaler Connected Suppliers + My Warehouses pushed 995f6fce; admin banner slider left for later |
+| 9 | Estimates usable with no salesman (F10) | M–L | Wholesaler built and checked in the browser 2026-12-12, uncommitted; migration 0109 applied. Retailer → consumer estimates left for a later phase (user's choice) |
 | 10 | Returns list filter, with the returns work (F13) | S | Waits on the returns feature |
 | — | Salesman panel data fix; send Rony the salesman login | S | Not started |
 
@@ -303,6 +303,22 @@ What Rony said: "Keep estimates outside the salesman for now." They'll test the 
   - reuse the salesman estimate form on a seller route;
   - move the nav item. Sidebar: `components/dashboard/warehouse-sidebar.tsx` l.161 ("Sales Management" already holds "Estimate Management"; Rony wants it reachable under Sales and working with no salesman). Retailer sidebar `shop-owner-sidebar.tsx` l.143 has no estimates.
 - Orders created from an estimate must still show as type "Estimate" on the Orders list.
+
+**Built (2026-12-12). User's rules:** keep the sales panel for anyone who wants salesmen, nothing deleted; the seller must be able to do everything the sales panel does without one. Wholesaler first; retailer → consumer estimates later (retailers have no salesmen and an accepted estimate always becomes a wholesale order, so that is a new flow). The seller's own estimates follow the same 5% rule: above 5% waits in Pending until the seller approves.
+
+What the sales panel does, and where the wholesaler now does it:
+- Dashboard stats and upcoming orders → the wholesaler's own Dashboard and Orders (already there).
+- Assign Shops list and shop detail → Customers list and detail (Phase 4).
+- Estimates: create, edit, send, delete → **new** on the wholesaler's Estimates page (sidebar Sales Management → "Estimates", renamed from "Estimate Management").
+  - "Create Estimate" opens `/warehouse/dashboard/estimates/create`: the sales panel's own form (`SalesmanEstimateForm`, `portal="warehouse"`), with every actively connected retailer and wholesaler as customers and the wholesaler's stock as the catalog.
+  - The detail panel shows "Your Estimate" with Edit (`/estimates/[id]/edit`) and Delete for estimates the wholesaler made itself, until they become an order (Edit also stops at Rejected). A salesman's estimates stay his to edit.
+  - The Salesman column and detail show "Direct" when there is no salesman (same word as the Orders list).
+  - Approve / Reject / Send are the existing review actions.
+- Accepting an estimate stays with the customer, as before.
+
+Code: migration `0109_estimate_without_salesman.sql` (applied): `estimate.salesman_id` nullable, new `created_by` (backfilled from salesman_id). `salesman.ts` now exports the shared pieces (`loadEstimateCatalog`, `createEstimates`, `updateEstimateRecord`, `getAssignedShopSources` / `enrichAssignedShopSources`, where salesmanId null = the seller and all connected customers). `warehouse-estimate.ts` adds `getEstimateCustomers`, `getEstimateCatalog`, `createEstimate`, `updateEstimate`, `deleteEstimate`.
+
+Checked as Algoverse: create for Shorno XYZ at 0% → Sent, "Direct"; edit to 10% → Pending Approval; Approve → Approved; Send → Sent; the salesman's estimate shows no Edit/Delete; Delete with confirm removed it (DB back to the one salesman estimate, no stray items); phone width fine. The retailer's estimate pages don't read the salesman.
 
 ## Feature 11: Wholesaler Orders list
 

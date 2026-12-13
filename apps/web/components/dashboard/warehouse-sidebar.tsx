@@ -165,7 +165,7 @@ const warehouseNavGroups: NavGroup[] = [
       { title: "POS", url: `${WH}/pos`, icon: CalculatorIcon },
       { title: "Sales", url: `${WH}/sales`, icon: ShoppingCartIcon },
       {
-        title: "Estimate Management",
+        title: "Estimates",
         url: `${WH}/estimates`,
         icon: FileTextIcon,
       },

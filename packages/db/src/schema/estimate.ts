@@ -33,9 +33,14 @@ export const estimate = pgTable(
         customerId: text("customer_id")
             .notNull()
             .references(() => user.id, { onDelete: "cascade" }),
-        salesmanId: text("salesman_id")
-            .notNull()
-            .references(() => user.id, { onDelete: "cascade" }),
+        // Null when the seller made the estimate itself, with no salesman.
+        salesmanId: text("salesman_id").references(() => user.id, {
+            onDelete: "cascade",
+        }),
+        // Who made it: the salesman, or the seller's own account.
+        createdBy: text("created_by").references(() => user.id, {
+            onDelete: "set null",
+        }),
         warehouseId: text("warehouse_id").references(() => user.id, {
             onDelete: "set null",
         }),
