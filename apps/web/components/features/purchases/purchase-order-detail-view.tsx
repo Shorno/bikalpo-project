@@ -269,7 +269,7 @@ export function PurchaseOrderDetailView({
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              {isMobile ? null : <TableHead>Product Code</TableHead>}
+              {isMobile ? null : <TableHead>Product ID</TableHead>}
               <TableHead>Product</TableHead>
               <TableHead>Variant</TableHead>
               {isMobile ? null : (

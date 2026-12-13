@@ -34,6 +34,11 @@ import {
 } from "../services/manual-purchase";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 import { localDateStamp, localDateString } from "../utils/date";
+import {
+  orderLineProductCode,
+  orderLineSaleType,
+  orderLineSize,
+} from "./helpers/product-codes";
 
 /** Generate unique purchase number: PO-YYYYMMDD-NNN */
 async function generatePurchaseNumber(warehouseId: string): Promise<string> {
@@ -207,7 +212,30 @@ export const purchaseRouter = {
           eq(purchase.ownerType, scope.ownerType),
         ),
         with: {
-          items: { with: { variant: true } },
+          items: {
+            with: {
+              // What the 13-digit Product ID is built from: the product's
+              // Product ID, the size and the Type (client, 2026-12-14).
+              variant: {
+                with: {
+                  sourceVariantOption: true,
+                  product: {
+                    columns: { id: true },
+                    with: {
+                      coreProduct: { columns: { catalogCode: true } },
+                      variantPrices: {
+                        columns: {
+                          variantOptionId: true,
+                          brandId: true,
+                          saleTypePrices: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
           paymentAccount: true,
           supplier: true,
         },
@@ -217,6 +245,23 @@ export const purchaseRouter = {
           message: "Manual purchase was not found",
         });
       }
+      // A manual purchase is bought New or Exchange as a whole.
+      const purchaseItems = purchaseRecord.items.map(({ variant, ...item }) => {
+        const line = {
+          cylinderSaleMode: purchaseRecord.entryMode,
+          product: variant?.product ?? null,
+          variant,
+        };
+        return {
+          ...item,
+          productCode: orderLineProductCode(line),
+          saleType: orderLineSaleType(line),
+          variantSize: orderLineSize({
+            productSize: item.sizeLabel,
+            variant,
+          }),
+        };
+      });
 
       const [paymentHistory, purchaseHistory, inventoryHistory] =
         await Promise.all([
@@ -279,7 +324,7 @@ export const purchaseRouter = {
         accountingHistory,
         inventoryHistory,
         paymentHistory,
-        purchase: purchaseRecord,
+        purchase: { ...purchaseRecord, items: purchaseItems },
         purchaseHistory,
       };
     }),

@@ -34,8 +34,10 @@ function formatDateTime(value: string | Date) {
 /**
  * The client's invoice, as a picture or PDF (review 2026-12-12): title, seller
  * and seller code, invoice number with a QR code, the customer block (no
- * customer ID), product rows (SKU, Product Name Type/Brand Size, Qty, Price),
- * totals, the delivery note line and the footer. Laid out on an A4-width page;
+ * customer ID), product rows (13-digit Product ID, Product Name Type/Brand
+ * Size, Qty, Price),
+ * totals with Paid and Balance Due under the Grand Total, the delivery note
+ * line and the footer. Laid out on an A4-width page;
  * `data-invoice-block` marks rows the PDF must not split across pages.
  */
 export const InvoiceDocument = forwardRef<
@@ -127,7 +129,7 @@ export const InvoiceDocument = forwardRef<
             data-invoice-block
             className="border-y border-zinc-300 bg-zinc-50 text-left text-xs font-semibold uppercase tracking-wide text-zinc-600"
           >
-            <th className="w-[160px] px-2 py-2">SKU</th>
+            <th className="w-[160px] px-2 py-2">Product ID</th>
             <th className="px-2 py-2">Product Name Variant</th>
             <th className="w-[56px] px-2 py-2 text-right">Qty</th>
             <th className="w-[110px] px-2 py-2 text-right">Price</th>
@@ -165,6 +167,20 @@ export const InvoiceDocument = forwardRef<
         <div className="mt-2 flex justify-between border-t-2 border-zinc-900 pt-2 text-base font-bold">
           <span>GRAND TOTAL</span>
           <span className="tabular-nums">{money(totals.grandTotal)}</span>
+        </div>
+        {/* What is paid so far and what is left, as of when the invoice is
+            opened or printed: the usual invoice convention (2026-12-14). */}
+        <div className="mt-2 flex justify-between py-0.5">
+          <span className="text-zinc-600">Paid</span>
+          <span className="tabular-nums">
+            {totals.paid > 0 ? `− ${money(totals.paid)}` : money(0)}
+          </span>
+        </div>
+        <div className="mt-1 flex justify-between border-t border-zinc-300 pt-2 font-bold">
+          <span>BALANCE DUE</span>
+          <span className="tabular-nums">
+            {money(Math.max(customer.due, 0))}
+          </span>
         </div>
       </section>
 

@@ -365,7 +365,7 @@ function ProductDetails({ purchase }: { purchase: ManualDetail["purchase"] }) {
         ) : null}
         <TableHeader>
           <TableRow className="bg-muted/40 hover:bg-muted/40">
-            {isMobile ? null : <TableHead>Product Code</TableHead>}
+            {isMobile ? null : <TableHead>Product ID</TableHead>}
             <TableHead>Product</TableHead>
             <TableHead>Variant</TableHead>
             {isMobile ? null : (
@@ -388,9 +388,12 @@ function ProductDetails({ purchase }: { purchase: ManualDetail["purchase"] }) {
                 ? ` ${item.quantityUnit}`
                 : ""
             }`;
+            // The 13-digit Product ID (Product ID + size + Type), never the
+            // old SKU (client 2026-12-14).
+            const productId = item.productCode || "—";
+            const size = item.variantSize || item.sizeLabel;
             const variant =
-              [item.brandName, item.sizeLabel].filter(Boolean).join(" + ") ||
-              "—";
+              [size, item.saleType].filter(Boolean).join(" · ") || "—";
             if (isMobile) {
               return (
                 <TableRow key={item.id}>
@@ -399,11 +402,11 @@ function ProductDetails({ purchase }: { purchase: ManualDetail["purchase"] }) {
                       {item.productName}
                     </span>
                     <span className="block tabular-nums text-muted-foreground">
-                      {item.sku || "—"}
+                      {productId}
                     </span>
                   </TableCell>
                   <TableCell className="whitespace-normal align-top">
-                    {item.sizeLabel || "—"}
+                    {variant}
                   </TableCell>
                   <TableCell className="whitespace-normal text-right align-top tabular-nums">
                     <span className="block">{money(rate)}</span>
@@ -417,7 +420,7 @@ function ProductDetails({ purchase }: { purchase: ManualDetail["purchase"] }) {
             return (
               <TableRow key={item.id}>
                 <TableCell className="tabular-nums text-muted-foreground">
-                  {item.sku || "—"}
+                  {productId}
                 </TableCell>
                 <TableCell className="font-medium">
                   {item.productName}

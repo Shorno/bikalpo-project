@@ -158,10 +158,7 @@ export const invoiceDocumentRouter = {
         order.warehouseId,
         record.customerId,
       ].filter((id): id is string => Boolean(id));
-      if (
-        viewer.role !== "admin" &&
-        !parties.some((id) => viewerIds.has(id))
-      ) {
+      if (viewer.role !== "admin" && !parties.some((id) => viewerIds.has(id))) {
         throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
       }
 
@@ -187,7 +184,9 @@ export const invoiceDocumentRouter = {
         .filter(Boolean)
         // The address often already ends with the area or city.
         .filter((part, index, all) =>
-          index === 0 ? true : !all[0]?.toLowerCase().includes(part!.toLowerCase()),
+          index === 0
+            ? true
+            : !all[0]?.toLowerCase().includes(part!.toLowerCase()),
         )
         .join(", ");
 
@@ -231,7 +230,8 @@ export const invoiceDocumentRouter = {
           };
           return {
             id: item.id,
-            sku: orderLineProductCode(line) ?? item.productSku ?? null,
+            // The 13-digit Product ID only; never the old SKU (2026-12-14).
+            sku: orderLineProductCode(line),
             title: lineTitle({
               name: item.productName,
               saleType: orderLineSaleType(line),
@@ -277,7 +277,30 @@ export const invoiceDocumentRouter = {
       const sale = await db.query.warehousePosSale.findFirst({
         where: eq(warehousePosSale.id, input.saleId),
         with: {
-          items: { orderBy: (item) => [asc(item.id)] },
+          items: {
+            orderBy: (item) => [asc(item.id)],
+            with: {
+              // What the 13-digit Product ID is built from.
+              variant: {
+                with: {
+                  sourceVariantOption: true,
+                  product: {
+                    columns: { id: true },
+                    with: {
+                      coreProduct: { columns: { catalogCode: true } },
+                      variantPrices: {
+                        columns: {
+                          variantOptionId: true,
+                          brandId: true,
+                          saleTypePrices: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       });
       if (!sale) {
@@ -330,7 +353,13 @@ export const invoiceDocumentRouter = {
           const label = item.variantLabel.trim();
           return {
             id: item.id,
-            sku: item.sku,
+            // POS sells at the regular price with no New / Exchange choice,
+            // so a cylinder line takes its New Product ID.
+            sku: orderLineProductCode({
+              cylinderSaleMode: null,
+              product: item.variant?.product ?? null,
+              variant: item.variant,
+            }),
             // Skip a variant label the product name already contains.
             title:
               label && !name.toLowerCase().includes(label.toLowerCase())
