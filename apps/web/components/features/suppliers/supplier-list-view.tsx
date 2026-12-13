@@ -61,8 +61,8 @@ const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
 /**
  * The retailer's Suppliers and Connected Suppliers lists (client review
  * 2026-12-12): the purchase filter, no KPI cards, and exactly the client's
- * columns: ID, Supplier Name, Location, Purchase (last 12M unless a range is
- * picked), Action.
+ * columns: ID, Supplier Name, Location, Purchase, Action. Purchase covers the
+ * last 12 months unless a range is picked; only the footer note says so.
  */
 export function SupplierListView({
   kind,
@@ -118,8 +118,8 @@ export function SupplierListView({
     setPage(1);
   };
   const href = (key: string) => `${detailBase}/${encodeURIComponent(key)}`;
-  const purchaseLabel =
-    range === ALL ? "Purchase (last 12M)" : "Purchase (range)";
+  // The period is said once, in the note under the table (client 2026-12-14).
+  const purchaseLabel = "Purchase";
   const columns = isMobile ? 4 : 5;
 
   return (
@@ -304,7 +304,9 @@ export function SupplierListView({
           <p>
             {suppliers.length}{" "}
             {suppliers.length === 1 ? "supplier" : "suppliers"}
-            {range === ALL ? " · Purchase covers the last 12 months" : null}
+            {range === ALL
+              ? " · Purchase covers the last 12 months"
+              : " · Purchase in the chosen range"}
           </p>
           {totalPages > 1 ? (
             <nav aria-label="Pages" className="flex items-center gap-2">

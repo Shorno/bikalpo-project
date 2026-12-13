@@ -156,6 +156,13 @@ Done when a payment made from the PO and one made from the supplier page both sh
 - The detail header has no Pay button.
 - Fix: one server-side "pay supplier against PO/invoice" path that writes the ledger row with the invoice/order reference. Call it from the PO detail, the supplier detail and the PO list's quick "Pay". Payment History lists those rows with Invoice / Order / Method / Amount.
 
+**Changed (2026-12-14 meeting), retailer and wholesaler suppliers:**
+- Supplier list: the Purchase column header is just "Purchase". The period is said once, in the note under the table ("Purchase covers the last 12 months", or "Purchase in the chosen range").
+- Supplier detail Purchase History: the order number is plain text; only View opens the order. On a phone Pay and View stack in the Action column.
+- A manual purchase (View from a manual supplier) now opens in the Purchase Order Details layout (`components/features/purchases/manual-purchase-detail-view.tsx`): Purchase Information, Product Details with totals and the note, Proof beside the Payment Summary, actions (Invoice = the attached bill, Pay, Add Stock for a verified draft, Cancel, Call), then Payment History with the refund steps once cancelled. Back goes to that supplier. The old page's Purchase / Inventory / Accounting history lists were dropped (the Purchase Order page has none).
+- Pay (supplier detail and the purchase page) opens a form in the Day Book Bill layout: Supplier, Bill No (the purchase), Payment Date (today), Reference No, Payment Method, Payment Account, the Amount box, the bill row with its due and the amount to pay, then Bill Due / Paying Now / Due After. It still records a real payment against one purchase (`purchase.addManualPayment`). The Day Book Bill form itself records a new bill (a payable), so it is not reused. How payments split across orders is for a later review.
+- Seen while checking: wholesaler purchase PO-20261213-001 (supplier Akbar, a quick purchase) has a due of ৳0 in its record although nothing is paid and its note says ৳81,700 is due, so it shows no Pay. A data/quick-purchase issue, not fixed here.
+
 ## Feature 6: Wholesaler ↔ retailer link (supplier = customer)
 
 What Rony said: a retailer's supplier is a wholesaler, and that wholesaler's customer is the retailer. "These two are connected. Fix these two first, before fixing the pages."

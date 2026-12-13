@@ -361,9 +361,8 @@ function PurchaseHistory({
                   )}
                   title={row.number}
                 >
-                  <Link href={row.href} className="hover:underline">
-                    {row.number}
-                  </Link>
+                  {/* Plain text: only View opens the order (client 2026-12-14). */}
+                  {row.number}
                   {isMobile ? (
                     <p className="text-[11px] font-normal text-muted-foreground">
                       {row.items} {row.items === 1 ? "item" : "items"}
@@ -389,17 +388,20 @@ function PurchaseHistory({
                   {isMobile ? row.due.toLocaleString("en-IN") : money(row.due)}
                 </TableCell>
                 <TableCell className="text-right">
-                  {/* On a phone the order number already opens it. */}
-                  <div className="flex justify-end gap-1">
+                  {/* Stacked on a phone, where the column is narrow. */}
+                  <div
+                    className={cn(
+                      "flex justify-end gap-1",
+                      isMobile && "flex-col items-end",
+                    )}
+                  >
                     {payableIds.has(row.id) ? (
                       <PayButton
                         label={row.number}
                         onClick={() => onPay(row.id)}
                       />
                     ) : null}
-                    {isMobile && payableIds.has(row.id) ? null : (
-                      <ViewLink href={row.href} label={row.number} />
-                    )}
+                    <ViewLink href={row.href} label={row.number} />
                   </div>
                 </TableCell>
               </TableRow>
