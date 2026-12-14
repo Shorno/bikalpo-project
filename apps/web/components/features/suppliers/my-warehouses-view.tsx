@@ -31,12 +31,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  useCancelWarehouseRequest,
-  useConnectToWarehouse,
-  useLookupWarehouse,
-  useMyWarehouses,
-} from "@/hooks/use-shop-owner-api";
-import {
   useCancelWarehouseSupplierRequest,
   useLookupWarehouseSupplier,
   useMyWarehouseSuppliers,
@@ -70,9 +64,8 @@ type LookedUpWarehouse = {
 };
 
 /**
- * The same page for both buyers (user, 2026-12-12): a retailer connects to
- * wholesalers, and a wholesaler connects to other wholesalers. Each portal
- * supplies its own data hooks; the layout is shared.
+ * A wholesaler's connections to other wholesalers. Retailers had the same page
+ * until 2026-12-15, when the Follow page replaced it on the retailer side.
  */
 type ConnectionsApi = {
   useList: (status: StatusTab) => {
@@ -94,41 +87,6 @@ type ConnectionsApi = {
   };
   /** Where an active connection's Order button goes. */
   orderHref: (slug: string) => string;
-};
-
-const SHOP_CONNECTIONS: ConnectionsApi = {
-  useList: (status) => {
-    const query = useMyWarehouses(status);
-    return {
-      connections: (query.data?.warehouses ?? []) as Connection[],
-      isLoading: query.isLoading,
-    };
-  },
-  useLookup: (key) => {
-    const query = useLookupWarehouse(key);
-    return {
-      warehouse: query.data?.warehouse as LookedUpWarehouse | undefined,
-      isLoading: query.isLoading,
-      isError: query.isError,
-    };
-  },
-  useRequest: () => {
-    const mutation = useConnectToWarehouse();
-    return {
-      request: (key, onSuccess) =>
-        mutation.mutate({ warehouseSlug: key }, { onSuccess }),
-      isPending: mutation.isPending,
-    };
-  },
-  useCancel: () => {
-    const mutation = useCancelWarehouseRequest();
-    return {
-      cancel: (connectionId) => mutation.mutate({ connectionId }),
-      isPending: mutation.isPending,
-    };
-  },
-  orderHref: (slug) =>
-    `/dashboard/order-from-warehouse?warehouse=${encodeURIComponent(slug)}`,
 };
 
 const WAREHOUSE_CONNECTIONS: ConnectionsApi = {
@@ -166,8 +124,8 @@ const WAREHOUSE_CONNECTIONS: ConnectionsApi = {
   orderHref: (slug) => getWarehouseStorefrontUrl(slug),
 };
 
-export function MyWarehousesView({ portal }: { portal: "shop" | "warehouse" }) {
-  const api = portal === "warehouse" ? WAREHOUSE_CONNECTIONS : SHOP_CONNECTIONS;
+export function MyWarehousesView() {
+  const api = WAREHOUSE_CONNECTIONS;
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const { connections, isLoading } = api.useList(statusTab);
 

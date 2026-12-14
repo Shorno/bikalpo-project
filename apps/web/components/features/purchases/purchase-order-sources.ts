@@ -28,7 +28,7 @@ export const RETAILER_PURCHASE_ORDERS: PurchaseOrderSource = {
   detailBase: "/dashboard/orders",
   createPurchaseHref: "/dashboard/stock/add",
   paySupplierHref: "/dashboard/finance/payable",
-  addSupplierHref: "/dashboard/warehouses",
+  addSupplierHref: "/dashboard/suppliers",
 };
 
 const WH = "/warehouse/dashboard";

@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2 } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import Link from "next/link";
 import { SupplierListView } from "@/components/features/suppliers/supplier-list-view";
 import { Button } from "@/components/ui/button";
@@ -14,9 +14,9 @@ export default function ConnectedSuppliersPage() {
       detailBase="/dashboard/connected-suppliers"
       action={
         <Button asChild size="sm" variant="outline">
-          <Link href="/dashboard/warehouses">
-            <Link2 className="size-4" />
-            Manage Connections
+          <Link href="/dashboard/following">
+            <UserPlus className="size-4" />
+            Follow Wholesalers
           </Link>
         </Button>
       }

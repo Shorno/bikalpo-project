@@ -29,7 +29,6 @@ import {
   TruckIcon,
   UsersIcon,
   WalletIcon,
-  Warehouse as WarehouseIcon,
 } from "lucide-react";
 import { type NavGroup, NavGrouped } from "@/components/dashboard/nav-grouped";
 import { NavUser } from "@/components/dashboard/nav-user";
@@ -141,12 +140,6 @@ const shopOwnerNavGroups: NavGroup[] = [
           },
         ],
       },
-    ],
-  },
-  {
-    label: "Supply & Purchasing",
-    items: [
-      { title: "Warehouses", url: `${D}/warehouses`, icon: WarehouseIcon },
     ],
   },
   {

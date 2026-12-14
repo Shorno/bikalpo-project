@@ -215,9 +215,11 @@ export const SHOP_PERMISSION_PAGES: readonly ShopPermissionPage[] = [
   page(
     "shop_warehouses",
     "purchase",
-    "Warehouses",
-    "/dashboard/warehouses",
-    "Warehouse discovery and purchasing sources.",
+    "Wholesale Catalog",
+    // The retailer Warehouses page was removed 2026-12-15 (Follow replaces it); this permission still gates
+    // browsing wholesaler products when ordering.
+    "/dashboard/order-from-warehouse",
+    "Browse wholesaler products to order from.",
   ),
   page(
     "shop_purchase_orders",
