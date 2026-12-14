@@ -49,3 +49,6 @@ coverage
 .cache
 tmp
 temp
+
+# Local test account sign-in details (dev seed output)
+*.local.md
