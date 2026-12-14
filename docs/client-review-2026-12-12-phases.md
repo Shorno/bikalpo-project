@@ -287,6 +287,12 @@ Behaviour:
 - The store page's "Go to My Warehouses", the product page's "Open supplier connections" and the old "Ordering page has moved" redirect now open My Warehouses. The first two link to the wholesaler site directly, because the main site sends a wholesaler on a dashboard path to the dashboard home.
 - Checked: TechLand → Algoverse (the one active W2W connection) through the API, as Algoverse in the browser (My Warehouses with the pending TechLand request, the Connect lookup, Connected Suppliers, a detail, the store link), and the retailer's My Warehouses unchanged.
 
+**Search by phone number or User ID (2026-12-14 meeting, built 2026-12-14 after the user approved a clickable preview):**
+- The Following search box (both panels) still filters followed stores by name. A full phone number (01…, 8801…, +880…, matched on the last 10 digits of the account or application phone) or a User ID (the wholesaler application number, e.g. WAREHOUSE-2026-000002, any case, with or without hyphens) finds that one wholesaler, followed or not.
+- API `warehouseFollow.find`: exact matches only (a partial number is a name search), approved and not banned wholesalers with a store page, never the searcher's own store, never retailers; the all-zero placeholder phone matches nobody.
+- The result is the usual card plus a Following / Not following badge and the User ID; it opens the store, where Follow adds it to Following. No match: "No wholesaler with this phone number / User ID".
+- Left for later (user's choice): replacing the Connect request-and-approve flow (My Warehouses) so that ordering from a followed store makes it a supplier.
+
 **Before Phase 8:**
 - The only follow table is `shop_follower` (`packages/db/src/schema/shop-follower.ts`), linking consumer → retailer shop.
 - The consumer storefront has a working Follow and count (`customer.setShopFollow`, `components/storefront/retailer-storefront.tsx`). Rony now says **consumers can't follow**, so remove or hide that (confirm first, since it works today).

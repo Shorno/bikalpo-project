@@ -12,7 +12,7 @@ import {
   resolveShopPortalActor,
 } from "@bikalpo-project/auth/shop-staff-access";
 import { ORPCError } from "@orpc/server";
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   publicProcedure,
@@ -77,6 +77,116 @@ async function findWarehouse(warehouseId: string) {
 }
 
 const warehouseInput = z.object({ warehouseId: z.string().trim().min(1) });
+
+/** What a Following card is built from. */
+const STORE_COLUMNS = {
+  id: user.id,
+  name: user.name,
+  warehouseName: user.warehouseName,
+  slug: user.warehouseSlug,
+  address: user.warehouseAddress,
+  image: user.image,
+  area: warehouseApplication.area,
+  district: warehouseApplication.district,
+  category: warehouseApplication.businessCategory,
+  profilePhoto: warehouseApplication.profilePhotoUrl,
+  userId: warehouseApplication.applicationNumber,
+};
+
+type StoreRow = {
+  id: string;
+  name: string;
+  warehouseName: string | null;
+  slug: string | null;
+  address: string | null;
+  image: string | null;
+  area: string | null;
+  district: string | null;
+  category: string | null;
+  profilePhoto: string | null;
+  followedAt: Date | null;
+};
+
+/**
+ * Following cards (client design 2026-12-12): name, area + district,
+ * business category, follower count, and photos for the slider.
+ */
+async function storeCards<Row extends StoreRow>(rows: Row[]) {
+  // One card per wholesaler even if it has more than one approved
+  // application.
+  const seen = new Set<string>();
+  const stores = rows.filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
+
+  const ids = stores.map((row) => row.id);
+  const [followers, photos] = ids.length
+    ? await Promise.all([
+        db
+          .select({ id: warehouseFollower.warehouseId, value: count() })
+          .from(warehouseFollower)
+          .where(inArray(warehouseFollower.warehouseId, ids))
+          .groupBy(warehouseFollower.warehouseId),
+        // The slider shows photos of products the wholesaler stocks
+        // (user's choice 2026-12-12; there is no store photo gallery).
+        db
+          .selectDistinct({ id: inventory.ownerId, url: product.image })
+          .from(inventory)
+          .innerJoin(productVariant, eq(productVariant.id, inventory.variantId))
+          .innerJoin(product, eq(product.id, productVariant.productId))
+          .where(
+            and(
+              eq(inventory.ownerType, "warehouse"),
+              inArray(inventory.ownerId, ids),
+            ),
+          ),
+      ])
+    : [[], []];
+  const followersById = new Map(
+    followers.map((row) => [row.id, Number(row.value)]),
+  );
+  const photosById = new Map<string, string[]>();
+  for (const photo of photos) {
+    if (!photo.url?.trim()) continue;
+    const list = photosById.get(photo.id) ?? [];
+    if (list.length < SLIDER_PHOTOS) list.push(photo.url);
+    photosById.set(photo.id, list);
+  }
+
+  return stores.map((row) => {
+    const own = row.image || row.profilePhoto;
+    const products = photosById.get(row.id) ?? [];
+    return {
+      id: row.id,
+      name: row.warehouseName || row.name,
+      slug: row.slug,
+      location:
+        [row.area, row.district].filter(Boolean).join(", ") ||
+        row.address ||
+        null,
+      category: row.category?.trim() || null,
+      images: (own ? [own, ...products] : products).slice(0, SLIDER_PHOTOS),
+      followedAt: row.followedAt as Row["followedAt"],
+      followerCount: followersById.get(row.id) ?? 0,
+    };
+  });
+}
+
+/**
+ * A full phone number (01XXXXXXXXX, 8801…, +880…) or a User ID such as
+ * WAREHOUSE-2026-000002; anything else is a name search.
+ */
+function lookupKind(query: string): "phone" | "userId" | null {
+  const text = query.trim();
+  const digits = text.replace(/\D/g, "");
+  if (/^[+\d\s-]+$/.test(text) && digits.length >= 11 && digits.length <= 13) {
+    return "phone";
+  }
+  if (/^[a-z]+[\s-]?\d{4}[\s-]?\d{3,}$/i.test(text)) return "userId";
+  return null;
+}
 
 async function setFollow(
   follower: Follower,
@@ -207,19 +317,7 @@ export const warehouseFollowRouter = {
     .handler(async ({ context, input }) => {
       const { followerId } = followerFromScope(context.session.user);
       const rows = await db
-        .select({
-          id: user.id,
-          name: user.name,
-          warehouseName: user.warehouseName,
-          slug: user.warehouseSlug,
-          address: user.warehouseAddress,
-          image: user.image,
-          area: warehouseApplication.area,
-          district: warehouseApplication.district,
-          category: warehouseApplication.businessCategory,
-          profilePhoto: warehouseApplication.profilePhotoUrl,
-          followedAt: warehouseFollower.createdAt,
-        })
+        .select({ ...STORE_COLUMNS, followedAt: warehouseFollower.createdAt })
         .from(warehouseFollower)
         .innerJoin(user, eq(user.id, warehouseFollower.warehouseId))
         .leftJoin(
@@ -232,69 +330,7 @@ export const warehouseFollowRouter = {
         .where(eq(warehouseFollower.followerId, followerId))
         .orderBy(desc(warehouseFollower.createdAt));
 
-      // One card per wholesaler even if it has more than one approved
-      // application.
-      const seen = new Set<string>();
-      const stores = rows.filter((row) => {
-        if (seen.has(row.id)) return false;
-        seen.add(row.id);
-        return true;
-      });
-
-      const ids = stores.map((row) => row.id);
-      const [followers, photos] = ids.length
-        ? await Promise.all([
-            db
-              .select({ id: warehouseFollower.warehouseId, value: count() })
-              .from(warehouseFollower)
-              .where(inArray(warehouseFollower.warehouseId, ids))
-              .groupBy(warehouseFollower.warehouseId),
-            // The slider shows photos of products the wholesaler stocks
-            // (user's choice 2026-12-12; there is no store photo gallery).
-            db
-              .selectDistinct({ id: inventory.ownerId, url: product.image })
-              .from(inventory)
-              .innerJoin(
-                productVariant,
-                eq(productVariant.id, inventory.variantId),
-              )
-              .innerJoin(product, eq(product.id, productVariant.productId))
-              .where(
-                and(
-                  eq(inventory.ownerType, "warehouse"),
-                  inArray(inventory.ownerId, ids),
-                ),
-              ),
-          ])
-        : [[], []];
-      const followersById = new Map(
-        followers.map((row) => [row.id, Number(row.value)]),
-      );
-      const photosById = new Map<string, string[]>();
-      for (const photo of photos) {
-        if (!photo.url?.trim()) continue;
-        const list = photosById.get(photo.id) ?? [];
-        if (list.length < SLIDER_PHOTOS) list.push(photo.url);
-        photosById.set(photo.id, list);
-      }
-
-      const all = stores.map((row) => {
-        const own = row.image || row.profilePhoto;
-        const products = photosById.get(row.id) ?? [];
-        return {
-          id: row.id,
-          name: row.warehouseName || row.name,
-          slug: row.slug,
-          location:
-            [row.area, row.district].filter(Boolean).join(", ") ||
-            row.address ||
-            null,
-          category: row.category?.trim() || null,
-          images: (own ? [own, ...products] : products).slice(0, SLIDER_PHOTOS),
-          followedAt: row.followedAt,
-          followerCount: followersById.get(row.id) ?? 0,
-        };
-      });
+      const all = await storeCards(rows);
 
       const categories = [
         ...new Set(all.map((item) => item.category).filter(Boolean)),
@@ -318,6 +354,86 @@ export const warehouseFollowRouter = {
         );
 
       return { items, categories, total: all.length };
+    }),
+
+  /**
+   * Find one wholesaler by its full phone number or User ID (client
+   * 2026-12-14), followed or not, so it can be opened and followed. Exact
+   * matches only, so nobody can list every wholesaler by typing digits.
+   * Anything else returns `kind: null` and the page keeps filtering the
+   * followed stores by name.
+   */
+  find: shopOrWarehousePermissionProcedure(
+    "shop_connections",
+    "view",
+    "network",
+  )
+    .route({
+      method: "GET",
+      path: "/warehouse-follow/find",
+      tags: ["Warehouse Follow"],
+      summary: "Find a wholesaler by phone number or User ID",
+    })
+    .input(z.object({ query: z.string().trim().max(60) }))
+    .handler(async ({ context, input }) => {
+      const kind = lookupKind(input.query);
+      if (!kind) return { kind: null, store: null };
+      // A placeholder number like 00000000000 matches nobody real.
+      if (kind === "phone" && /^0+$/.test(input.query.replace(/\D/g, ""))) {
+        return { kind, store: null };
+      }
+      const { followerId } = followerFromScope(context.session.user);
+      const digits = input.query.replace(/\D/g, "").slice(-10);
+      const code = input.query.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const rows = await db
+        .select({
+          ...STORE_COLUMNS,
+          followedAt: warehouseFollower.createdAt,
+        })
+        .from(user)
+        // Only an approved wholesaler with a store page to open and follow.
+        .innerJoin(
+          warehouseApplication,
+          and(
+            eq(warehouseApplication.userId, user.id),
+            eq(warehouseApplication.status, "approved"),
+          ),
+        )
+        .leftJoin(
+          warehouseFollower,
+          and(
+            eq(warehouseFollower.warehouseId, user.id),
+            eq(warehouseFollower.followerId, followerId),
+          ),
+        )
+        .where(
+          and(
+            eq(user.role, "warehouse"),
+            sql`${user.banned} is not true`,
+            isNotNull(user.warehouseSlug),
+            kind === "phone"
+              ? or(
+                  sql`right(regexp_replace(coalesce(${user.phoneNumber}, ''), '\\D', '', 'g'), 10) = ${digits}`,
+                  sql`right(regexp_replace(coalesce(${warehouseApplication.phoneNumber}, ''), '\\D', '', 'g'), 10) = ${digits}`,
+                )
+              : sql`upper(regexp_replace(coalesce(${warehouseApplication.applicationNumber}, ''), '[^A-Za-z0-9]', '', 'g')) = ${code}`,
+          ),
+        )
+        .limit(2);
+      // Your own number finds nothing: you can't follow yourself.
+      const match = rows.find((row) => row.id !== followerId);
+      if (!match) return { kind, store: null };
+      const [card] = await storeCards([match]);
+      return {
+        kind,
+        store: card
+          ? {
+              ...card,
+              userId: match.userId ?? null,
+              following: match.followedAt !== null,
+            }
+          : null,
+      };
     }),
 
   /** For the wholesaler's own My Store page. */

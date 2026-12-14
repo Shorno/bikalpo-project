@@ -1,8 +1,9 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { MapPin, Search, Tag } from "lucide-react";
-import { useEffect, useState } from "react";
+import { IdCard, MapPin, Search, Tag } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import {
   Carousel,
   type CarouselApi,
@@ -39,6 +40,10 @@ const SORTS: { value: Sort; label: string }[] = [
  *
  * The design's admin-controlled banner slider at the top is left out until
  * the admin banner feature exists (user's call 2026-12-12).
+ *
+ * A full phone number or User ID in the search box finds that one
+ * wholesaler, followed or not, as a card that opens its store, where Follow
+ * adds it here (client 2026-12-14). A name still filters followed stores.
  */
 export function FollowingView() {
   const [search, setSearch] = useState("");
@@ -56,6 +61,13 @@ export function FollowingView() {
     }),
     placeholderData: keepPreviousData,
   });
+  const lookup = lookupKind(debouncedSearch);
+  const found = useQuery({
+    ...orpc.warehouseFollow.find.queryOptions({
+      input: { query: debouncedSearch.trim() },
+    }),
+    enabled: lookup !== null,
+  });
   const items = following.data?.items ?? [];
   const categories = following.data?.categories ?? [];
   const followsAnyone = (following.data?.total ?? 0) > 0;
@@ -70,56 +82,108 @@ export function FollowingView() {
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search followed stores..."
-          aria-label="Search followed stores"
+          placeholder="Search by name, phone number or User ID"
+          aria-label="Search by name, phone number or User ID"
           className="h-10 pl-9"
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-        <Select value={category} onValueChange={setCategory}>
-          <SelectTrigger className="w-full sm:w-40" aria-label="Type">
-            <SelectValue placeholder="Type" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All types</SelectItem>
-            {categories.map((name) => (
-              <SelectItem key={name} value={name}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
-          <SelectTrigger
-            className="w-full min-w-0 sm:w-auto sm:min-w-48 [&_[data-slot=select-value]]:truncate"
-            aria-label="Sort"
-          >
-            <span className="text-muted-foreground max-sm:hidden">Sort:</span>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {SORTS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      {lookup ? (
+        <LookupResult
+          label={lookup === "phone" ? "phone number" : "User ID"}
+          loading={found.isLoading}
+          failed={found.isError}
+          store={found.data?.store ?? null}
+        />
+      ) : (
+        <FollowedStores
+          loading={following.isLoading}
+          failed={following.isError}
+          followsAnyone={followsAnyone}
+          items={items}
+        >
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger className="w-full sm:w-40" aria-label="Type">
+                <SelectValue placeholder="Type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All types</SelectItem>
+                {categories.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={sort}
+              onValueChange={(value) => setSort(value as Sort)}
+            >
+              <SelectTrigger
+                className="w-full min-w-0 sm:w-auto sm:min-w-48 [&_[data-slot=select-value]]:truncate"
+                aria-label="Sort"
+              >
+                <span className="text-muted-foreground max-sm:hidden">
+                  Sort:
+                </span>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SORTS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </FollowedStores>
+      )}
+    </div>
+  );
+}
 
-      {following.isLoading ? (
+/** A full phone number or User ID; anything else is a name search. */
+function lookupKind(query: string): "phone" | "userId" | null {
+  const text = query.trim();
+  const digits = text.replace(/\D/g, "");
+  if (/^[+\d\s-]+$/.test(text) && digits.length >= 11 && digits.length <= 13) {
+    return "phone";
+  }
+  if (/^[a-z]+[\s-]?\d{4}[\s-]?\d{3,}$/i.test(text)) return "userId";
+  return null;
+}
+
+function FollowedStores({
+  loading,
+  failed,
+  followsAnyone,
+  items,
+  children,
+}: {
+  loading: boolean;
+  failed: boolean;
+  followsAnyone: boolean;
+  items: FollowingItem[];
+  /** The Type and Sort filters. */
+  children: ReactNode;
+}) {
+  return (
+    <>
+      {children}
+      {loading ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {[0, 1, 2, 3].map((key) => (
             <Skeleton key={key} className="aspect-[4/3] rounded-lg" />
           ))}
         </div>
-      ) : following.isError ? (
+      ) : failed ? (
         <Notice title="Couldn't load the stores you follow." />
       ) : !followsAnyone ? (
         <Notice
           title="You aren't following any store yet"
-          body="Open a wholesaler's store and press Follow to see it here."
+          body="Search a wholesaler's phone number or User ID, open its store and press Follow to see it here."
         />
       ) : items.length === 0 ? (
         <Notice title="No followed store matches this search." />
@@ -130,7 +194,46 @@ export function FollowingView() {
           ))}
         </ul>
       )}
-    </div>
+    </>
+  );
+}
+
+function LookupResult({
+  label,
+  loading,
+  failed,
+  store,
+}: {
+  label: string;
+  loading: boolean;
+  failed: boolean;
+  store: (FollowingItem & { userId: string | null; following: boolean }) | null;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-sm text-muted-foreground">
+        Search result for this {label}
+      </h2>
+      {loading ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Skeleton className="aspect-[4/3] rounded-lg" />
+        </div>
+      ) : failed ? (
+        <Notice title="Couldn't search right now. Try again." />
+      ) : !store ? (
+        <Notice
+          title={`No wholesaler with this ${label}`}
+          body="Check the number and try again."
+        />
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2">
+          <FollowingCard
+            item={store}
+            status={{ following: store.following, userId: store.userId }}
+          />
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -157,25 +260,46 @@ type FollowingItem = {
 /** Seconds between slides (client design: auto slide). */
 const SLIDE_EVERY_MS = 4000;
 
-function FollowingCard({ item }: { item: FollowingItem }) {
+function FollowingCard({
+  item,
+  status,
+}: {
+  item: FollowingItem;
+  /** On a search result: whether you follow it, and its User ID. */
+  status?: { following: boolean; userId: string | null };
+}) {
   const storeUrl = item.slug ? getWarehouseStorefrontUrl(item.slug) : null;
 
   return (
     <li className="overflow-hidden rounded-lg border bg-card transition-colors hover:border-foreground/25">
       <StoreSlider name={item.name} images={item.images} href={storeUrl} />
       <div className="relative space-y-1 p-4">
-        {storeUrl ? (
-          // Stretched over the text block; the photos link on their own so
-          // the slider stays swipeable.
-          <a
-            href={storeUrl}
-            className="block truncate font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-b-lg focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-          >
-            {item.name}
-          </a>
-        ) : (
-          <p className="truncate font-semibold">{item.name}</p>
-        )}
+        <div className="flex items-center justify-between gap-2">
+          {storeUrl ? (
+            // Stretched over the text block; the photos link on their own so
+            // the slider stays swipeable.
+            <a
+              href={storeUrl}
+              className="block min-w-0 truncate font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-b-lg focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            >
+              {item.name}
+            </a>
+          ) : (
+            <p className="min-w-0 truncate font-semibold">{item.name}</p>
+          )}
+          {status ? (
+            <Badge
+              variant="secondary"
+              className={cn(
+                "shrink-0",
+                status.following &&
+                  "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+              )}
+            >
+              {status.following ? "Following" : "Not following"}
+            </Badge>
+          ) : null}
+        </div>
         {item.location ? (
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <MapPin className="size-3.5 shrink-0" />
@@ -186,6 +310,12 @@ function FollowingCard({ item }: { item: FollowingItem }) {
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <Tag className="size-3.5 shrink-0" />
             <span className="truncate">{item.category}</span>
+          </p>
+        ) : null}
+        {status?.userId ? (
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <IdCard className="size-3.5 shrink-0" />
+            <span className="truncate tabular-nums">{status.userId}</span>
           </p>
         ) : null}
       </div>
