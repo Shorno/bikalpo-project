@@ -9,10 +9,18 @@ import {
     serial,
     text,
     timestamp,
+    varchar,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
+import { cylinderSaleModeEnum } from "./cart";
 import { product } from "./product";
 import { productVariant } from "./product-variant";
+
+/** How the seller entered the estimate discount: a % or a Taka amount (2026-12-14). */
+export const estimateDiscountTypeEnum = pgEnum("estimate_discount_type", [
+    "percent",
+    "amount",
+]);
 
 export const estimateStatusEnum = pgEnum("estimate_status", [
     "draft",
@@ -53,7 +61,16 @@ export const estimate = pgTable(
         discountPercent: decimal("discount_percent", { precision: 5, scale: 2 })
             .default("0")
             .notNull(),
+        discountType: estimateDiscountTypeEnum("discount_type")
+            .default("percent")
+            .notNull(),
+        /** VAT / Tax in Taka, added after the discount. */
+        vat: decimal("vat", { precision: 10, scale: 2 }).default("0").notNull(),
         total: decimal("total", { precision: 10, scale: 2 }).notNull(),
+
+        /** A PDF or photo attached to the estimate. */
+        attachmentUrl: text("attachment_url"),
+        attachmentName: varchar("attachment_name", { length: 255 }),
 
         // Status and validity
         status: estimateStatusEnum("status").default("draft").notNull(),
@@ -111,6 +128,20 @@ export const estimateItem = pgTable(
             .default("0")
             .notNull(),
         totalPrice: decimal("total_price", { precision: 10, scale: 2 }).notNull(),
+
+        // LPG New/Exchange, carried into the order line when the estimate converts.
+        cylinderSaleMode: cylinderSaleModeEnum("cylinder_sale_mode")
+            .default("new")
+            .notNull(),
+        /** New price per unit before any exchange credit. */
+        newUnitPrice: decimal("new_unit_price", { precision: 10, scale: 2 }),
+        /** Exchange credit per unit taken off the New price. */
+        exchangeCreditAmount: decimal("exchange_credit_amount", {
+            precision: 10,
+            scale: 2,
+        })
+            .default("0")
+            .notNull(),
 
         createdAt: timestamp("created_at").defaultNow().notNull(),
     },

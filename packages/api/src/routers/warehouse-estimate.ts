@@ -17,6 +17,7 @@ import { z } from "zod";
 import { warehouseProcedure } from "../index";
 import { convertEstimateToB2bOrder } from "./helpers/estimate-order-conversion";
 import { ESTIMATE_LINE_WITH, toEstimateLine } from "./helpers/estimate-lines";
+import { estimateTotals } from "./helpers/estimate-pricing";
 import {
 	createEstimates,
 	enrichAssignedShopSources,
@@ -74,6 +75,9 @@ const reviewEstimateSchema = z.object({
 	id: z.number().int().positive(),
 	action: z.enum(["approve", "reject"]),
 	discountPercent: z.number().min(0).max(100).optional(),
+	/** Discount Control (client 2026-12-14): a % or a Taka amount. */
+	discountType: z.enum(["percent", "amount"]).optional(),
+	discountAmount: z.number().min(0).optional(),
 	note: z.string().trim().optional(),
 });
 
@@ -731,19 +735,30 @@ export const warehouseEstimateRouter = {
 				return { success: true };
 			}
 
-			const discountPercent =
-				input.discountPercent ?? toNumber(estimateData.discountPercent);
-			const subtotal = toNumber(estimateData.subtotal);
-			const discountAmount = subtotal * (discountPercent / 100);
-			const total = Math.max(0, subtotal - discountAmount);
+			// Left out, the discount stays as entered; VAT always carries over.
+			const discountType =
+				input.discountType ??
+				(input.discountPercent !== undefined
+					? "percent"
+					: estimateData.discountType);
+			const totals = estimateTotals({
+				subtotal: toNumber(estimateData.subtotal),
+				discountType,
+				discountPercent:
+					input.discountPercent ?? toNumber(estimateData.discountPercent),
+				discountAmount:
+					input.discountAmount ?? toNumber(estimateData.discount),
+				vat: toNumber(estimateData.vat),
+			});
 
 			await db
 				.update(estimate)
 				.set({
 					status: "approved",
-					discountPercent: discountPercent.toFixed(2),
-					discount: toMoney(discountAmount),
-					total: toMoney(total),
+					discountPercent: totals.discountPercent.toFixed(2),
+					discount: toMoney(totals.discountAmount),
+					discountType: totals.discountType,
+					total: toMoney(totals.total),
 					approvedAt: now,
 					notes: appendWarehouseNote(estimateData.notes, input.note),
 				})

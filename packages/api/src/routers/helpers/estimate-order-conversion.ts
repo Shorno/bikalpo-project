@@ -300,6 +300,13 @@ export async function convertEstimateToB2bOrder(input: {
         warehouseId: estimateData.warehouseId,
         subtotal: estimateData.subtotal,
         discount: estimateData.discount,
+        // VAT / Tax from the estimate; a % discount keeps its rate.
+        taxAmount: estimateData.vat,
+        chargeRates:
+          estimateData.discountType === "percent" &&
+          Number(estimateData.discountPercent) > 0
+            ? { discount: Number(estimateData.discountPercent) }
+            : null,
         total: estimateData.total,
         shippingCost: "0",
         status: "pending",
@@ -346,6 +353,12 @@ export async function convertEstimateToB2bOrder(input: {
         quantity: item.quantity,
         unitPrice: item.unitPrice,
         totalPrice: item.totalPrice,
+        // New / Exchange as estimated: an Exchange line expects the empties.
+        cylinderSaleMode: item.cylinderSaleMode,
+        newUnitPrice: item.newUnitPrice ?? item.unitPrice,
+        exchangeCreditAmount: item.exchangeCreditAmount,
+        expectedEmptyPackQty:
+          item.cylinderSaleMode === "exchange" ? item.quantity : 0,
         conversionStatus: "pending",
       });
     }

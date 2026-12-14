@@ -91,8 +91,24 @@ export function productBrandLabel(
 }
 
 /**
+ * The name an estimate line shows (client 2026-12-14). An LPG product's own
+ * name already carries the brand ("Omera LPG Gas Cylinder"), so it is used as
+ * is and New / Exchange follows it; other products stay "Product - Brand".
+ */
+export function estimateProductLabel(
+  product: LineProduct | null | undefined,
+  variant: LineVariant | null | undefined,
+  fallback: string,
+) {
+  if (product && isLpgProduct(product)) {
+    return product.name.trim() || fallback;
+  }
+  return productBrandLabel(product, variant, fallback);
+}
+
+/**
  * An estimate line with what the estimate pages show, for wholesaler and
- * retailer alike. An estimate becomes a New order, so an LPG line is New.
+ * retailer alike. An LPG line shows the New / Exchange it was estimated as.
  */
 export function toEstimateLine<
   T extends {
@@ -105,7 +121,7 @@ export function toEstimateLine<
   const line = { ...item, product };
   return {
     ...item,
-    productLabel: productBrandLabel(product, item.variant, item.productName),
+    productLabel: estimateProductLabel(product, item.variant, item.productName),
     /** New / Exchange, for LPG products only. */
     saleType: isLpgProduct(product) ? orderLineSaleType(line) : null,
     variantSize: orderLineSize(item),

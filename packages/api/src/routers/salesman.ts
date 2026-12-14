@@ -6,7 +6,9 @@ import { z } from "zod";
 
 import { adminProcedure, salesmanProcedure } from "../index";
 import { localDateStamp } from "../utils/date";
-import { isLpgProduct, productBrandLabel } from "./helpers/estimate-lines";
+import { estimateProductLabel, isLpgProduct } from "./helpers/estimate-lines";
+import { estimateTotals } from "./helpers/estimate-pricing";
+import { warehouseVariantAllowsCylinderExchange } from "./helpers/warehouse-cylinder-exchange";
 import {
     orderLineProductCode,
     orderLineSaleType,
@@ -43,7 +45,25 @@ export const estimateCatalogSchema = z.object({
 const estimateLineInputSchema = z.object({
     variantId: z.number().int().positive(),
     quantity: z.number().int().min(1),
+    /** LPG New/Exchange (client 2026-12-14). Other products are always New. */
+    cylinderSaleMode: z.enum(["new", "exchange"]).default("new"),
 });
+
+/**
+ * Fields added for the 2026-12-14 estimate layout. All optional, so the sales
+ * panel's form keeps working unchanged.
+ */
+const estimateEntryFields = {
+    /** The discount as a % (discountPercent) or a Taka amount (discountAmount). */
+    discountType: z.enum(["percent", "amount"]).optional(),
+    discountAmount: z.number().min(0).optional(),
+    /** VAT / Tax in Taka, added after the discount. */
+    vat: z.number().min(0).optional(),
+    attachmentUrl: z.string().url().max(2048).nullable().optional(),
+    attachmentName: z.string().max(255).nullable().optional(),
+    /** Save Draft keeps the estimate unsent; Confirm sends it (or Pending above 5%). */
+    asDraft: z.boolean().optional(),
+};
 
 export const writeEstimateSchema = z.object({
     customerIds: z.array(z.string()).min(1, "At least one customer required"),
@@ -51,6 +71,7 @@ export const writeEstimateSchema = z.object({
     discountPercent: z.number().min(0).max(100).default(0),
     notes: z.string().nullable().optional(),
     validUntil: z.coerce.date().nullable().optional(),
+    ...estimateEntryFields,
 });
 
 export const updateSalesmanEstimateSchema = z.object({
@@ -61,6 +82,7 @@ export const updateSalesmanEstimateSchema = z.object({
     discountPercent: z.number().min(0).max(100).optional(),
     validUntil: z.coerce.date().nullable().optional(),
     notes: z.string().nullable().optional(),
+    ...estimateEntryFields,
 });
 
 type AssignedShopType = "retailer" | "warehouse";
@@ -95,6 +117,9 @@ type ResolvedEstimateLine = {
     quantity: number;
     unitPrice: number;
     totalPrice: number;
+    cylinderSaleMode: "new" | "exchange";
+    newUnitPrice: number;
+    exchangeCreditAmount: number;
 };
 
 function toNumber(value: string | number | null | undefined): number {
@@ -157,8 +182,21 @@ async function resolveEstimateLines({
     warehouseId: string;
     items: Array<z.infer<typeof estimateLineInputSchema>>;
 }) {
+    // One line per variant and New/Exchange; stock is checked across both.
+    const quantityByLine = new Map<
+        string,
+        { variantId: number; mode: "new" | "exchange"; quantity: number }
+    >();
     const quantityByVariant = new Map<number, number>();
     for (const item of items) {
+        const mode = item.cylinderSaleMode ?? "new";
+        const key = `${item.variantId}:${mode}`;
+        const existing = quantityByLine.get(key);
+        quantityByLine.set(key, {
+            variantId: item.variantId,
+            mode,
+            quantity: (existing?.quantity ?? 0) + item.quantity,
+        });
         quantityByVariant.set(
             item.variantId,
             (quantityByVariant.get(item.variantId) ?? 0) + item.quantity,
@@ -188,6 +226,10 @@ async function resolveEstimateLines({
                     packWeightKg: true,
                     packType: true,
                     packagingType: true,
+                    exchangeEnabled: true,
+                    exchangeCreditAmount: true,
+                    brandId: true,
+                    sourceVariantOptionId: true,
                 },
                 with: {
                     brand: {
@@ -207,7 +249,12 @@ async function resolveEstimateLines({
                                 columns: {
                                     name: true,
                                     image: true,
+                                    catalogCode: true,
                                 },
+                            },
+                            category: {
+                                columns: { id: true },
+                                with: { type: { columns: { family: true } } },
                             },
                         },
                     },
@@ -217,8 +264,6 @@ async function resolveEstimateLines({
     });
 
     const stockByVariant = new Map(stockRows.map((row) => [row.variantId, row]));
-    const lines: ResolvedEstimateLine[] = [];
-
     for (const [variantId, quantity] of quantityByVariant) {
         const stock = stockByVariant.get(variantId);
         if (!stock?.variant?.product) {
@@ -226,38 +271,50 @@ async function resolveEstimateLines({
                 message: `Variant ${variantId} is not available in this warehouse`,
             });
         }
-
         const availableQty = toNumber(stock.availableQty);
         if (availableQty < quantity) {
             throw new ORPCError("BAD_REQUEST", {
                 message: `Insufficient stock for ${stock.variant.product.name}. Available ${availableQty}, requested ${quantity}`,
             });
         }
+    }
 
-        const product = stock.variant.product;
-        const unitPrice =
+    const lines: ResolvedEstimateLine[] = [];
+    for (const { variantId, mode, quantity } of quantityByLine.values()) {
+        const stock = stockByVariant.get(variantId)!;
+        const variant = stock.variant!;
+        const product = variant.product!;
+
+        // Exchange only for an LPG product whose variant allows it, priced as
+        // the New price less the exchange credit (same rule as B2B orders).
+        const exchangeAllowed =
+            isLpgProduct(product) && warehouseVariantAllowsCylinderExchange(variant);
+        if (mode === "exchange" && !exchangeAllowed) {
+            throw new ORPCError("BAD_REQUEST", {
+                message: `${product.name} is not sold as Exchange`,
+            });
+        }
+        const newUnitPrice =
             toNumber(stock.retailPrice) > 0
                 ? toNumber(stock.retailPrice)
-                : toNumber(stock.variant.price);
-        const productSize = formatPackLabel(stock.variant);
-        const brandName = stock.variant.brand?.name;
-        const productName = [
-            product.coreProduct?.name || product.name,
-            brandName,
-            productSize,
-        ]
-            .filter(Boolean)
-            .join(" - ");
+                : toNumber(variant.price);
+        const exchangeCreditAmount =
+            mode === "exchange" ? toNumber(variant.exchangeCreditAmount) : 0;
+        const unitPrice = Math.max(0, newUnitPrice - exchangeCreditAmount);
+        const productSize = formatPackLabel(variant);
 
         lines.push({
             variantId,
             productId: product.id,
-            productName,
+            productName: estimateProductLabel(product, variant, product.name),
             productImage: product.coreProduct?.image || product.image || null,
             productSize,
             quantity,
             unitPrice,
             totalPrice: unitPrice * quantity,
+            cylinderSaleMode: mode,
+            newUnitPrice,
+            exchangeCreditAmount,
         });
     }
 
@@ -466,6 +523,25 @@ async function getConnectedCustomerSources({
     );
 }
 
+const OVERDUE_DAYS = 30;
+
+/**
+ * Warnings the estimate form shows beside the picked customer (client
+ * 2026-12-14): for now, money owed on an order billed over 30 days ago.
+ */
+function customerAlerts(oldestDueAt: string | null) {
+    const alerts: string[] = [];
+    if (oldestDueAt) {
+        const days = Math.floor(
+            (Date.now() - new Date(oldestDueAt).getTime()) / 86_400_000,
+        );
+        if (days > OVERDUE_DAYS) {
+            alerts.push(`Due unpaid for ${days} days`);
+        }
+    }
+    return alerts;
+}
+
 export async function enrichAssignedShopSources({
     sources,
     warehouseId,
@@ -502,6 +578,9 @@ export async function enrichAssignedShopSources({
                 totalOrders: sql<number>`COUNT(*)::int`,
                 totalSpent: sql<string>`COALESCE(SUM(${order.total}::numeric), 0)::text`,
                 pendingAmount: sql<string>`COALESCE(SUM(CASE WHEN ${order.paymentStatus} = 'pending' THEN ${order.total}::numeric ELSE 0 END), 0)::text`,
+                // Owed once invoiced or delivered, as on the Customers pages.
+                dueAmount: sql<string>`COALESCE(SUM(CASE WHEN ${order.status} IN ('partially_invoiced', 'invoiced', 'delivered') THEN ${order.dueAmount}::numeric ELSE 0 END), 0)::text`,
+                oldestDueAt: sql<string | null>`MIN(CASE WHEN ${order.status} IN ('partially_invoiced', 'invoiced', 'delivered') AND ${order.dueAmount}::numeric > 0 THEN ${order.createdAt} END)::text`,
                 lastOrderDate: sql<Date | null>`MAX(${order.createdAt})`,
             })
             .from(order)
@@ -540,6 +619,8 @@ export async function enrichAssignedShopSources({
             totalOrders: customerOrderStats?.totalOrders ?? 0,
             totalSpent: customerOrderStats?.totalSpent ?? "0",
             pendingAmount: customerOrderStats?.pendingAmount ?? "0",
+            dueAmount: customerOrderStats?.dueAmount ?? "0",
+            alerts: customerAlerts(customerOrderStats?.oldestDueAt ?? null),
             lastActivityAt,
         };
     });
@@ -578,6 +659,7 @@ export async function loadEstimateCatalog(
                     // For the 13-digit Product Code (client 2026-12-13).
                     brandId: true,
                     exchangeEnabled: true,
+                    exchangeCreditAmount: true,
                     sourceVariantOptionId: true,
                 },
                 with: {
@@ -674,12 +756,32 @@ export async function loadEstimateCatalog(
             // 13-digit Product ID (client 2026-12-13). An estimate becomes a
             // New order, so an LPG line is New.
             const line = { product, variant };
-            const productLabel = productBrandLabel(product, variant, displayName);
+            const productLabel = estimateProductLabel(
+                product,
+                variant,
+                displayName,
+            );
             const saleType = isLpgProduct(product)
                 ? orderLineSaleType(line)
                 : null;
             const sizeLabel = orderLineSize({ variant });
             const productCode = orderLineProductCode(line);
+            // New / Exchange (client 2026-12-14): Exchange only for an LPG
+            // product whose variant allows it, at the New price less the
+            // exchange credit, with its own Product ID.
+            const newPrice =
+                toNumber(row.retailPrice) > 0
+                    ? toNumber(row.retailPrice)
+                    : toNumber(variant.price);
+            const exchangeAllowed =
+                isLpgProduct(product) &&
+                warehouseVariantAllowsCylinderExchange(variant);
+            const exchangePrice = exchangeAllowed
+                ? Math.max(0, newPrice - toNumber(variant.exchangeCreditAmount))
+                : null;
+            const exchangeProductCode = exchangeAllowed
+                ? orderLineProductCode({ ...line, cylinderSaleMode: "exchange" })
+                : null;
             const haystack = [
                 productCode,
                 displayName,
@@ -710,10 +812,12 @@ export async function loadEstimateCatalog(
                 sizeLabel,
                 image: product.coreProduct?.image || product.image,
                 availableQty: toNumber(row.availableQty),
-                unitPrice:
-                    toNumber(row.retailPrice) > 0
-                        ? toNumber(row.retailPrice)
-                        : toNumber(variant.price),
+                unitPrice: newPrice,
+                isLpg: isLpgProduct(product),
+                exchangeAllowed,
+                newPrice,
+                exchangePrice,
+                exchangeProductCode,
                 typeId,
                 typeName,
                 categoryId,
@@ -845,6 +949,25 @@ export async function loadEstimateCatalog(
     };
 }
 
+/** Estimate line rows, with the New/Exchange snapshot the order copies. */
+function estimateItemRows(estimateId: number, lines: ResolvedEstimateLine[]) {
+    return lines.map((item) => ({
+        estimateId,
+        productId: item.productId,
+        variantId: item.variantId,
+        productName: item.productName,
+        productImage: item.productImage,
+        productSize: item.productSize,
+        quantity: item.quantity,
+        unitPrice: toMoney(item.unitPrice),
+        discount: "0",
+        totalPrice: toMoney(item.totalPrice),
+        cylinderSaleMode: item.cylinderSaleMode,
+        newUnitPrice: toMoney(item.newUnitPrice),
+        exchangeCreditAmount: toMoney(item.exchangeCreditAmount),
+    }));
+}
+
 /**
  * Make one estimate per customer. A salesman passes his own id; the seller
  * making its own estimate passes salesmanId null. Either way, a discount
@@ -862,15 +985,26 @@ export async function createEstimates({
     createdBy: string;
     input: z.infer<typeof writeEstimateSchema>;
 }) {
-    const { customerIds, items, discountPercent, notes, validUntil } = input;
+    const { customerIds, items, notes, validUntil } = input;
 
     await ensureAssignedCustomers({ warehouseId, salesmanId, customerIds });
 
     const resolvedLines = await resolveEstimateLines({ warehouseId, items });
     const subtotal = resolvedLines.reduce((sum, item) => sum + item.totalPrice, 0);
-    const discountAmount = subtotal * (discountPercent / 100);
-    const total = subtotal - discountAmount;
-    const status = discountPercent > 5 ? "pending" : "sent";
+    const totals = estimateTotals({
+        subtotal,
+        discountType: input.discountType ?? "percent",
+        discountPercent: input.discountPercent,
+        discountAmount: input.discountAmount,
+        vat: input.vat,
+    });
+    // Save Draft keeps it with the seller; Confirm sends it, or waits in
+    // Pending for approval when the discount is above 5%.
+    const status = input.asDraft
+        ? "draft"
+        : totals.needsApproval
+          ? "pending"
+          : "sent";
     const approvedAt = status === "sent" ? new Date() : null;
     const sentAt = status === "sent" ? new Date() : null;
 
@@ -898,9 +1032,15 @@ export async function createEstimates({
                     createdBy,
                     warehouseId,
                     subtotal: toMoney(subtotal),
-                    discount: toMoney(discountAmount),
-                    discountPercent: discountPercent.toFixed(2),
-                    total: toMoney(total),
+                    discount: toMoney(totals.discountAmount),
+                    discountPercent: totals.discountPercent.toFixed(2),
+                    discountType: totals.discountType,
+                    vat: toMoney(totals.vat),
+                    total: toMoney(totals.total),
+                    attachmentUrl: input.attachmentUrl ?? null,
+                    attachmentName: input.attachmentUrl
+                        ? (input.attachmentName ?? null)
+                        : null,
                     status,
                     validUntil: validUntil ? validUntil.toISOString().split("T")[0] : null,
                     notes: notes || null,
@@ -913,21 +1053,9 @@ export async function createEstimates({
                 continue;
             }
 
-            // Insert items
-            const itemsToInsert = resolvedLines.map((item) => ({
-                estimateId: newEstimate.id,
-                productId: item.productId,
-                variantId: item.variantId,
-                productName: item.productName,
-                productImage: item.productImage,
-                productSize: item.productSize,
-                quantity: item.quantity,
-                unitPrice: toMoney(item.unitPrice),
-                discount: "0",
-                totalPrice: toMoney(item.totalPrice),
-            }));
-
-            await tx.insert(estimateItem).values(itemsToInsert);
+            await tx
+                .insert(estimateItem)
+                .values(estimateItemRows(newEstimate.id, resolvedLines));
             createdEstimates.push(newEstimate.id);
             createdCount++;
         }
@@ -998,29 +1126,49 @@ export async function updateEstimateRecord({
         });
     }
 
-    const discountPercent =
-        input.discountPercent ?? Number(existingEstimate.discountPercent || 0);
     const resolvedLines = input.items
         ? await resolveEstimateLines({ warehouseId, items: input.items })
         : null;
     const subtotal = resolvedLines
         ? resolvedLines.reduce((sum, item) => sum + item.totalPrice, 0)
         : Number(existingEstimate.subtotal);
-    const discountAmount = subtotal * (discountPercent / 100);
-    const total = subtotal - discountAmount;
-    const status = discountPercent > 5 ? "pending" : "sent";
+    // Fields left out keep their current value.
+    const discountType = input.discountType ?? existingEstimate.discountType;
+    const totals = estimateTotals({
+        subtotal,
+        discountType,
+        discountPercent:
+            input.discountPercent ?? Number(existingEstimate.discountPercent || 0),
+        discountAmount:
+            input.discountAmount ??
+            (discountType === "amount" ? Number(existingEstimate.discount || 0) : 0),
+        vat: input.vat ?? Number(existingEstimate.vat || 0),
+    });
+    const status = input.asDraft
+        ? "draft"
+        : totals.needsApproval
+          ? "pending"
+          : "sent";
     const now = new Date();
 
     const updateData: Record<string, unknown> = {
         warehouseId: existingEstimate.warehouseId ?? warehouseId,
         subtotal: toMoney(subtotal),
-        discount: toMoney(discountAmount),
-        discountPercent: discountPercent.toFixed(2),
-        total: toMoney(total),
+        discount: toMoney(totals.discountAmount),
+        discountPercent: totals.discountPercent.toFixed(2),
+        discountType: totals.discountType,
+        vat: toMoney(totals.vat),
+        total: toMoney(totals.total),
         status,
         approvedAt: status === "sent" ? (existingEstimate.approvedAt ?? now) : null,
         sentAt: status === "sent" ? (existingEstimate.sentAt ?? now) : null,
     };
+    if (input.attachmentUrl !== undefined) {
+        updateData.attachmentUrl = input.attachmentUrl;
+        updateData.attachmentName = input.attachmentUrl
+            ? (input.attachmentName ?? null)
+            : null;
+    }
 
     if (nextCustomerId) updateData.customerId = nextCustomerId;
     if (input.validUntil !== undefined) {
@@ -1034,21 +1182,9 @@ export async function updateEstimateRecord({
         await db.transaction(async (tx) => {
             await tx.update(estimate).set(updateData).where(eq(estimate.id, input.id));
             await tx.delete(estimateItem).where(eq(estimateItem.estimateId, input.id));
-
-            const itemsToInsert = resolvedLines.map((item) => ({
-                estimateId: input.id,
-                productId: item.productId,
-                variantId: item.variantId,
-                productName: item.productName,
-                productImage: item.productImage,
-                productSize: item.productSize,
-                quantity: item.quantity,
-                unitPrice: toMoney(item.unitPrice),
-                discount: "0",
-                totalPrice: toMoney(item.totalPrice),
-            }));
-
-            await tx.insert(estimateItem).values(itemsToInsert);
+            await tx
+                .insert(estimateItem)
+                .values(estimateItemRows(input.id, resolvedLines));
         });
     } else {
         await db

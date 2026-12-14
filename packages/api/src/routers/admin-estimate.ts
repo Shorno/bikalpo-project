@@ -260,7 +260,11 @@ export const adminEstimateRouter = {
             );
             const discountAmount = Number(input.discount || 0);
             const discountPercent = subtotal > 0 ? (discountAmount / subtotal) * 100 : 0;
-            const total = Math.max(0, subtotal - discountAmount);
+            // VAT entered on the estimate stays part of the total.
+            const total = Math.max(
+                0,
+                subtotal - discountAmount + Number(existingEstimate.vat || 0),
+            );
 
             await db.transaction(async (tx) => {
                 await tx
@@ -270,6 +274,7 @@ export const adminEstimateRouter = {
                         subtotal: asMoney(subtotal),
                         discount: asMoney(discountAmount),
                         discountPercent: asMoney(discountPercent),
+                        discountType: "amount",
                         total: asMoney(total),
                         notes: input.notes ?? null,
                         validUntil: input.validUntil
