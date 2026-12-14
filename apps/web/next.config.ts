@@ -23,6 +23,10 @@ const nextConfig: NextConfig = {
   ],
   experimental: {
     authInterrupts: true,
+    // Dev only. With the debug channel on, a page reloaded by the browser's Back/Forward from its HTTP cache waits
+    // for a debug stream tied to a request the dev server has already dropped, so React never hydrates (blank
+    // dashboard, dead sliders). Production builds never use the debug channel.
+    reactDebugChannel: false,
   },
   images: {
     remotePatterns: [
