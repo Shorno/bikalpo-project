@@ -3742,7 +3742,7 @@ const orderQueries = {
       return {
         success: true,
         order: updatedOrder,
-        message: `Order ${existingOrder.orderNumber} is ready for dispatch`,
+        message: `Order ${existingOrder.orderNumber} is ready for invoicing`,
       };
     }),
 

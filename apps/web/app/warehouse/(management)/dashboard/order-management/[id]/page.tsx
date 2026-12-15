@@ -23,7 +23,6 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
-import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
 import {
   ACTION_BUTTON,
   Amount,
@@ -95,11 +94,11 @@ type Item = Detail["order"]["items"][number];
 
 /**
  * A retailer's order to the wholesaler, laid out like the Purchase Order
- * detail (client review 2026-12-12): Order Information, Product Details with
- * totals and the note, Invoice Progress beside the Payment Summary, Order
- * Tracking with the same five statuses, actions, then the invoice list.
- * Only the item table differs: Product ID, Product Name + New/Exchange,
- * Variant (size), Requested Qty, Approved Qty, Price, Subtotal.
+ * detail (client review 2026-12-12): Order Information, the items with the
+ * totals and the note, the Payment Summary, actions, then the invoice list.
+ * The item table: Product ID, Product Name + New/Exchange, Variant (size),
+ * Requested Qty, Approved Qty, Rate, Value. Invoice Progress and Order
+ * Tracking were removed (client 2026-12-14): invoicing has its own page.
  */
 export default function OrderManagementDetailPage() {
   const params = useParams();
@@ -154,7 +153,7 @@ export default function OrderManagementDetailPage() {
       refresh();
     },
     onError: (error) =>
-      toast.error(error.message || "Failed to prepare dispatch"),
+      toast.error(error.message || "Failed to prepare the order for invoicing"),
   });
 
   const statusUpdateMutation = useMutation({
@@ -222,18 +221,14 @@ export default function OrderManagementDetailPage() {
   const { purchase } = data;
   const payment = purchase.payment;
   const charges = pricing.charges;
-  const totalRequested = order.items.reduce(
-    (sum, item) => sum + item.quantity,
-    0,
-  );
-  const totalApproved = order.items.reduce(
-    (sum, item) => sum + approvedFor(item),
-    0,
-  );
   const changedItems = order.items.filter(
     (item) => approvedFor(item) !== item.quantity,
   );
   const busy = reviewMutation.isPending;
+  // The charge editor needs room for its one-line rows while pending.
+  const summaryGrid = isPending
+    ? "md:grid-cols-[minmax(0,1fr)_26rem]"
+    : SUMMARY_GRID;
 
   const acceptOrder = () =>
     reviewMutation.mutate({
@@ -388,10 +383,11 @@ export default function OrderManagementDetailPage() {
               <TableHead className="text-right">
                 {isMobile ? "Approved" : "Approved Qty"}
               </TableHead>
+              {/* Rate and Value, as on the Purchase Order detail (client 2026-12-14). */}
               {isMobile ? null : (
-                <TableHead className="text-right">Price</TableHead>
+                <TableHead className="text-right">Rate</TableHead>
               )}
-              <TableHead className="text-right">Subtotal</TableHead>
+              <TableHead className="text-right">Value</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -477,7 +473,7 @@ export default function OrderManagementDetailPage() {
         ) : null}
 
         {/* The note beside Subtotal → Grand Total, as on the PO detail. */}
-        <div className={cn("grid border-t", SUMMARY_GRID)}>
+        <div className={cn("grid border-t", summaryGrid)}>
           <dl className="space-y-1 px-4 py-3 text-sm">
             <Amount label="Subtotal" value={pricing.subtotal} />
             {isPending ? (
@@ -539,27 +535,9 @@ export default function OrderManagementDetailPage() {
         </div>
       </Panel>
 
-      <div className={cn("grid gap-4", SUMMARY_GRID)}>
-        <Panel title="Invoice Progress">
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-            <Stat label="Requested" value={totalRequested} />
-            <Stat
-              label="Approved"
-              value={totalApproved}
-              tone={
-                totalApproved < totalRequested ? "text-orange-600" : undefined
-              }
-            />
-            <Stat
-              label="Invoiced"
-              value={order.invoiceProgress?.invoicedQty ?? 0}
-            />
-            <Stat
-              label="Remaining"
-              value={order.invoiceProgress?.remainingQty ?? totalApproved}
-            />
-          </dl>
-        </Panel>
+      {/* Payment Summary under the totals column. */}
+      <div className={cn("grid gap-4", summaryGrid)}>
+        <div aria-hidden="true" className="max-md:hidden" />
         <Panel title="Payment Summary">
           <dl className="space-y-1 text-sm">
             <Amount label="Total Value" value={payment.total} />
@@ -573,15 +551,6 @@ export default function OrderManagementDetailPage() {
           </dl>
         </Panel>
       </div>
-
-      <Panel title="Order Tracking">
-        <OrderFlowStepper
-          variant="inline"
-          steps={purchase.tracking}
-          showTime
-          splitOnMobile
-        />
-      </Panel>
 
       <section
         aria-label="Actions"
@@ -627,14 +596,14 @@ export default function OrderManagementDetailPage() {
             ) : (
               <FileText className="size-4" />
             )}
-            Prepare Dispatch
+            Prepare Invoice
           </Button>
         ) : null}
         {order.canOpenDispatch ? (
           <Button asChild variant="outline" className={ACTION_BUTTON}>
             <Link href="/warehouse/dashboard/dispatch-orders">
               <Truck className="size-4" />
-              Dispatch
+              Invoicing
             </Link>
           </Button>
         ) : null}
@@ -693,8 +662,7 @@ export default function OrderManagementDetailPage() {
       <Panel title="Order Invoice List" flush id="order-invoices">
         {purchase.invoices.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">
-            No invoices yet. Accept the order, then prepare it for dispatch to
-            invoice it.
+            No invoices yet. Accept the order, then prepare it for invoicing.
           </p>
         ) : (
           <Table className={isMobile ? "text-xs" : undefined}>
@@ -754,27 +722,6 @@ export default function OrderManagementDetailPage() {
         invoiceId={viewInvoiceId}
         onClose={() => setViewInvoiceId(null)}
       />
-    </div>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: number;
-  tone?: string;
-}) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </dt>
-      <dd className={cn("mt-0.5 text-lg font-semibold tabular-nums", tone)}>
-        {value.toLocaleString("en-IN")}
-      </dd>
     </div>
   );
 }
