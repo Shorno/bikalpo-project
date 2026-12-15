@@ -99,7 +99,7 @@ Rony and the meeting agreed that orders come before invoices, so Order Managemen
   - Status: Ready / Partial / Invoiced. This replaces the separate Invoice and Delivery columns.
   - The row's action icons stay on desktop.
 - **Mobile:** ID No, Customer, Location, Item, Status (no Amount).
-- **Row click** opens the invoicing detail page. Until Phase 3 lands, it keeps opening the current pop-up.
+- **Row click** opens the invoicing detail page (done in Phase 3).
 
 **Done (2026-12-15)**:
 - The page lives at `/warehouse/dashboard/invoicing`, and `/dispatch-orders` redirects there. The files were moved file by file, because Windows wouldn't rename the folder while the dev server watched it.
@@ -129,6 +129,22 @@ Rony and the meeting agreed that orders come before invoices, so Order Managemen
   - After submitting: the delivery handoff or the pickup code step, as the pop-up does today.
 - Retire `DispatchOrderModal` and the Full/Partial strategy cards, since typing the quantities replaces them. An **"Invoice all remaining"** shortcut fills every box with its remaining quantity.
 - Mobile: each line becomes a card (name, variant, Accepted / Remaining, and the input).
+
+**Done (2026-12-15)**:
+- **Backend:** instead of a new endpoint, `warehouse.getOrderDetail` gained an `invoicing` block, because it already returns stock, Product ID, size, customer phone, source and estimate. The block holds:
+  - `eligible`: the order is accepted, and any change the seller made has been accepted by the buyer;
+  - the queue `status`;
+  - per line, `approvedQty` / `invoicedQty` / `remainingQty`, using `buildInvoiceProgress`, the same rules as the list;
+  - the invoices, oldest first, with delivery mode, `needsFulfillmentConfig` and `awaitingPickup`.
+- **Page:** `invoicing/[orderId]` (`_components/invoicing-detail.tsx`), as planned.
+  - The Invoice box shows the stock as faded text, which turns red when stock is below what's left to invoice. You can still invoice above stock.
+  - Remaining drops as you type. "Invoice all remaining" fills every box.
+  - Create Invoice calls `confirmDispatch` (create, partial with the typed lines).
+  - A delivery invoice shows a note linking to Delivery Management.
+  - An invoice waiting for its pickup code shows **Complete Self Pickup**, and new invoicing waits until the pickup is completed. An invoice with no delivery mode shows **Delivery Mode** (`confirmDispatch` configure).
+  - On phones, each Invoicing line is a card.
+- The list row and its action button open this page. The order detail's Invoicing button opens this order's page.
+- `DispatchOrderModal`, `DispatchItemTable` and the Full/Partial cards are removed.
 
 ### Phase 4: Partial status
 - `purchaseOrderTracking`:

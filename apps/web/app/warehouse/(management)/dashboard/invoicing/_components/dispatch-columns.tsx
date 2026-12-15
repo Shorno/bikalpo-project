@@ -1,9 +1,8 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { ArrowRight, FileText, Loader2 } from "lucide-react";
+import { ArrowRight, FileText } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   canShowDispatchAction,
@@ -69,11 +68,6 @@ export type DispatchOrderRow = {
   }>;
 };
 
-export type DispatchColumnActions = {
-  actionLoading: string | null;
-  onOpenDispatch: (order: DispatchOrderRow) => void;
-};
-
 /** Ready / Partial / Invoiced, the Invoicing tabs' names. */
 export const INVOICING_STATUS: Record<
   DispatchStatus,
@@ -102,7 +96,6 @@ const money = (value: string | number) =>
  * and the actions; the row itself opens the order's invoicing.
  */
 export function getDispatchColumns(
-  actions: DispatchColumnActions,
   isMobile: boolean,
 ): ColumnDef<DispatchOrderRow>[] {
   const columns: ColumnDef<DispatchOrderRow>[] = [
@@ -213,7 +206,6 @@ export function getDispatchColumns(
       cell: ({ row }) => {
         const order = row.original;
         const showDispatch = canShowDispatchAction(order);
-        const busy = actions.actionLoading?.startsWith(`confirm-${order.id}`);
         return (
           // The row opens the invoicing; these buttons stop that click.
           <div
@@ -223,20 +215,13 @@ export function getDispatchColumns(
             role="presentation"
           >
             {showDispatch ? (
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 gap-1 bg-violet-600 px-2.5 text-xs hover:bg-violet-700"
-                disabled={!!actions.actionLoading}
-                onClick={() => actions.onOpenDispatch(order)}
+              <Link
+                href={`/warehouse/dashboard/invoicing/${order.id}`}
+                className="inline-flex h-8 items-center gap-1 rounded-md bg-violet-600 px-2.5 text-xs font-medium text-white transition-colors hover:bg-violet-700"
               >
-                {busy ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <FileText className="size-3" />
-                )}
+                <FileText className="size-3" />
                 {getDispatchActionLabel(order)}
-              </Button>
+              </Link>
             ) : null}
             <Link
               href={`/warehouse/dashboard/order-management/${order.id}`}

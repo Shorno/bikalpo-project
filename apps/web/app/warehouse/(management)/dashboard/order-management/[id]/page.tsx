@@ -601,7 +601,7 @@ export default function OrderManagementDetailPage() {
         ) : null}
         {order.canOpenDispatch ? (
           <Button asChild variant="outline" className={ACTION_BUTTON}>
-            <Link href="/warehouse/dashboard/invoicing">
+            <Link href={`/warehouse/dashboard/invoicing/${order.id}`}>
               <Truck className="size-4" />
               Invoicing
             </Link>

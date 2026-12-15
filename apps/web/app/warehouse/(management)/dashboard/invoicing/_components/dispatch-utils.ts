@@ -63,54 +63,6 @@ export function getInvoiceStatusLabel(order: DispatchOrderRow): string {
   return "—";
 }
 
-export function getDeliveryStatusLabel(order: DispatchOrderRow): {
-  label: string;
-  variant: "default" | "secondary" | "outline" | "destructive";
-} {
-  const delivered = order.invoices.every(
-    (inv) => inv.deliveryStatus === "delivered",
-  );
-  if (order.invoices.length > 0 && delivered) {
-    return { label: "Done", variant: "default" };
-  }
-
-  const pendingPickup = getPendingPickupInvoice(order);
-  if (pendingPickup) {
-    return { label: "Pickup", variant: "secondary" };
-  }
-
-  const hasDelivery = order.invoices.some(
-    (inv) =>
-      inv.fulfillmentMode === "delivery" ||
-      inv.fulfillmentMode === "internal_delivery",
-  );
-  if (hasDelivery) {
-    return { label: "Delivery", variant: "secondary" };
-  }
-
-  const hasPickup = order.invoices.some(
-    (inv) => inv.fulfillmentMode === "self_pickup",
-  );
-  if (hasPickup) {
-    return { label: "Pickup", variant: "secondary" };
-  }
-
-  if (getLatestPendingInvoice(order) || order.invoices.length > 0) {
-    return { label: "Pending", variant: "outline" };
-  }
-
-  return { label: "—", variant: "outline" };
-}
-
-export function buildDefaultQuantities(order: DispatchOrderRow) {
-  return order.items.reduce<Record<number, number>>((quantities, item) => {
-    if (item.remainingQty > 0) {
-      quantities[item.orderItemId] = item.remainingQty;
-    }
-    return quantities;
-  }, {});
-}
-
 export function canShowDispatchAction(order: DispatchOrderRow): boolean {
   const mode = getDispatchModalMode(order);
   if (mode === "pickup" || mode === "configure") return true;

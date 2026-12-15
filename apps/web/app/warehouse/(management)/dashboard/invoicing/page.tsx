@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   type ColumnFiltersState,
   flexRender,
@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,11 +48,7 @@ import {
   type DispatchStatus,
   getDispatchColumns,
 } from "./_components/dispatch-columns";
-import { DispatchOrderModal } from "./_components/dispatch-order-modal";
-import {
-  canShowDispatchAction,
-  getInvoiceStatusLabel,
-} from "./_components/dispatch-utils";
+import { getInvoiceStatusLabel } from "./_components/dispatch-utils";
 
 type StatusFilter = "all" | DispatchStatus;
 type DateFilter = "today" | "this_month" | "all";
@@ -148,7 +144,6 @@ function generatePageNumbers(
  * Item (still to invoice of accepted), Amount, Status; phones drop Amount.
  */
 export default function InvoicingPage() {
-  const queryClient = useQueryClient();
   const router = useRouter();
   const isMobile = useIsMobile();
   const [status, setStatus] = useState<StatusFilter>("ready_for_dispatch");
@@ -159,10 +154,6 @@ export default function InvoicingPage() {
   const [invoiceFilter, setInvoiceFilter] = useState<InvoiceFilter>("all");
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [dispatchOrder, setDispatchOrder] = useState<DispatchOrderRow | null>(
-    null,
-  );
 
   const timerRef = useRef<ReturnType<typeof setTimeout>>(null);
   useEffect(() => {
@@ -230,39 +221,7 @@ export default function InvoicingPage() {
     return filteredOrders.slice(start, start + PER_PAGE);
   }, [filteredOrders, page]);
 
-  const invalidateDispatch = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: ["warehouse", "dispatch-dashboard"],
-    });
-    queryClient.invalidateQueries({
-      queryKey: ["warehouse", "order-management"],
-    });
-    if (dispatchOrder) {
-      queryClient.invalidateQueries({
-        queryKey: ["warehouse", "order-management-detail", dispatchOrder.id],
-      });
-    }
-  }, [queryClient, dispatchOrder]);
-
-  const handleDispatchSuccess = useCallback(() => {
-    invalidateDispatch();
-  }, [invalidateDispatch]);
-
-  const openDispatch = useCallback((order: DispatchOrderRow) => {
-    setDispatchOrder(order);
-  }, []);
-
-  const columns = useMemo(
-    () =>
-      getDispatchColumns(
-        {
-          actionLoading,
-          onOpenDispatch: openDispatch,
-        },
-        isMobile,
-      ),
-    [actionLoading, openDispatch, isMobile],
-  );
+  const columns = useMemo(() => getDispatchColumns(isMobile), [isMobile]);
 
   const table = useReactTable({
     data: paginatedOrders,
@@ -453,17 +412,12 @@ export default function InvoicingPage() {
                 <TableRow
                   key={row.id}
                   className="cursor-pointer"
-                  // The row opens the order's invoicing; with nothing left
-                  // to invoice, its order detail.
-                  onClick={() => {
-                    if (canShowDispatchAction(row.original)) {
-                      openDispatch(row.original);
-                    } else {
-                      router.push(
-                        `/warehouse/dashboard/order-management/${row.original.id}`,
-                      );
-                    }
-                  }}
+                  // The row opens the order's invoicing page (client 2026-12-14).
+                  onClick={() =>
+                    router.push(
+                      `/warehouse/dashboard/invoicing/${row.original.id}`,
+                    )
+                  }
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell
@@ -548,16 +502,6 @@ export default function InvoicingPage() {
           </div>
         )}
       </div>
-
-      <DispatchOrderModal
-        open={!!dispatchOrder}
-        order={dispatchOrder}
-        actionLoading={actionLoading}
-        onClose={() => setDispatchOrder(null)}
-        onActionStart={setActionLoading}
-        onActionEnd={() => setActionLoading(null)}
-        onSuccess={handleDispatchSuccess}
-      />
     </div>
   );
 }

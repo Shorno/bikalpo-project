@@ -3389,12 +3389,87 @@ const orderQueries = {
         ? "salesman"
         : orderData.orderSource;
 
+      // The Invoicing page (client 2026-12-14): per line, how much of the
+      // accepted quantity is invoiced and what remains, plus each invoice's
+      // pickup / delivery state. Same rules as the Invoicing list.
+      let invoicing: {
+        eligible: boolean;
+        status: ReturnType<typeof deriveDispatchQueueStatus>;
+        lines: Array<{
+          orderItemId: number;
+          approvedQty: number;
+          invoicedQty: number;
+          remainingQty: number;
+        }>;
+        invoices: Array<{
+          id: number;
+          invoiceNumber: string;
+          grandTotal: string;
+          createdAt: Date;
+          itemCount: number;
+          deliveryStatus: string | null;
+          fulfillmentMode: string | null;
+          completionOtpVerifiedAt: Date | null;
+          needsFulfillmentConfig: boolean;
+          awaitingPickup: boolean;
+        }>;
+      } | null = null;
+      try {
+        const progressItems = buildInvoiceProgress(orderData.items, invoices);
+        const progress = summarizeInvoiceProgress(progressItems);
+        invoicing = {
+          eligible:
+            [
+              "approved",
+              "confirmed",
+              "ready_for_dispatch",
+              "partially_invoiced",
+              "invoiced",
+            ].includes(orderData.status) &&
+            (!orderData.modifiedByWarehouseAt ||
+              !!orderData.modificationAcceptedAt),
+          status: deriveDispatchQueueStatus(progress, invoices.length),
+          lines: progressItems.map((line) => ({
+            orderItemId: line.orderItemId,
+            approvedQty: line.approvedQty,
+            invoicedQty: line.invoicedQty,
+            remainingQty: line.remainingQty,
+          })),
+          invoices: [...invoices]
+            .sort(
+              (a, b) =>
+                new Date(a.createdAt).getTime() -
+                new Date(b.createdAt).getTime(),
+            )
+            .map((row) => ({
+              id: row.id,
+              invoiceNumber: row.invoiceNumber,
+              grandTotal: row.grandTotal,
+              createdAt: row.createdAt,
+              itemCount: row.items.length,
+              deliveryStatus: row.deliveryStatus,
+              fulfillmentMode: row.fulfillmentMode,
+              completionOtpVerifiedAt: row.completionOtpVerifiedAt,
+              needsFulfillmentConfig:
+                !row.fulfillmentMode && row.deliveryStatus !== "delivered",
+              awaitingPickup:
+                row.fulfillmentMode === "self_pickup" &&
+                !row.completionOtpVerifiedAt &&
+                row.deliveryStatus !== "delivered",
+            })),
+        };
+      } catch {
+        // An old invoice line that can't be matched to one order line.
+        invoicing = null;
+      }
+
       return {
         warehouse: {
           label:
             warehouseUser?.warehouseName || warehouseUser?.name || "Warehouse",
         },
         purchase,
+        invoicing,
         order: {
           ...orderData,
           customerName:
