@@ -17,8 +17,7 @@ export function getLatestPendingInvoice(order: DispatchOrderRow) {
   const pending = order.invoices.filter((inv) => inv.needsFulfillmentConfig);
   if (pending.length === 0) return null;
   return [...pending].sort(
-    (a, b) =>
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   )[0];
 }
 
@@ -31,12 +30,13 @@ export function getPendingPickupInvoice(order: DispatchOrderRow) {
   );
   if (pickups.length === 0) return null;
   return [...pickups].sort(
-    (a, b) =>
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   )[0];
 }
 
-export function getDispatchModalMode(order: DispatchOrderRow): DispatchModalMode {
+export function getDispatchModalMode(
+  order: DispatchOrderRow,
+): DispatchModalMode {
   const pendingPickup = getPendingPickupInvoice(order);
   if (pendingPickup) return "pickup";
 
@@ -53,7 +53,7 @@ export function getDispatchActionLabel(order: DispatchOrderRow): string {
   const mode = getDispatchModalMode(order);
   if (mode === "pickup") return "Complete Pickup";
   if (mode === "configure") return "Set Delivery Mode";
-  return "Dispatch";
+  return "Invoice";
 }
 
 export function getInvoiceStatusLabel(order: DispatchOrderRow): string {

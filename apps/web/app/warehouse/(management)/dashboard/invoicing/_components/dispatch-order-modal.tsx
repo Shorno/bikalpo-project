@@ -93,7 +93,9 @@ function StrategyOption({
       <span
         className={cn(
           "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2",
-          selected ? "border-violet-600 bg-violet-600" : "border-muted-foreground/40",
+          selected
+            ? "border-violet-600 bg-violet-600"
+            : "border-muted-foreground/40",
         )}
       >
         {selected ? (
@@ -135,7 +137,9 @@ function DeliveryModeOption({
       <span
         className={cn(
           "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2",
-          selected ? "border-blue-600 bg-blue-600" : "border-muted-foreground/40",
+          selected
+            ? "border-blue-600 bg-blue-600"
+            : "border-muted-foreground/40",
         )}
       >
         {selected ? (
@@ -163,7 +167,9 @@ export function DispatchOrderModal({
   const [fulfillmentMode, setFulfillmentMode] =
     useState<FulfillmentMode>("delivery");
   const [quantities, setQuantities] = useState<Record<number, number>>({});
-  const [postSubmit, setPostSubmit] = useState<PostSubmitState>({ kind: "idle" });
+  const [postSubmit, setPostSubmit] = useState<PostSubmitState>({
+    kind: "idle",
+  });
   const [otpInput, setOtpInput] = useState("");
 
   const modalMode: DispatchModalMode | null = order
@@ -203,8 +209,9 @@ export function DispatchOrderModal({
   }, [order, quantities]);
 
   const confirmMutation = useMutation({
-    mutationFn: (input: Parameters<typeof orpc.warehouse.confirmDispatch.call>[0]) =>
-      orpc.warehouse.confirmDispatch.call(input),
+    mutationFn: (
+      input: Parameters<typeof orpc.warehouse.confirmDispatch.call>[0],
+    ) => orpc.warehouse.confirmDispatch.call(input),
     onSuccess: (result) => {
       toast.success(result.message || "Dispatch confirmed");
       onSuccess();
@@ -235,8 +242,7 @@ export function DispatchOrderModal({
       setPostSubmit({ kind: "pickup_complete" });
       onSuccess();
     },
-    onError: (error) =>
-      toast.error(error.message || "Invalid pickup OTP"),
+    onError: (error) => toast.error(error.message || "Invalid pickup OTP"),
     onSettled: () => onActionEnd(),
   });
 
@@ -249,7 +255,10 @@ export function DispatchOrderModal({
       ...current,
       [orderItemId]: Math.max(
         0,
-        Math.min(remainingQty, Number.isFinite(nextQuantity) ? nextQuantity : 0),
+        Math.min(
+          remainingQty,
+          Number.isFinite(nextQuantity) ? nextQuantity : 0,
+        ),
       ),
     }));
   };
@@ -521,7 +530,7 @@ export function DispatchOrderModal({
               <p className="mt-0.5 text-lg font-semibold tabular-nums">
                 {formatMoney(
                   modalMode === "configure"
-                    ? getLatestPendingInvoice(order)?.grandTotal ?? 0
+                    ? (getLatestPendingInvoice(order)?.grandTotal ?? 0)
                     : selectedTotal,
                 )}
               </p>
@@ -531,13 +540,19 @@ export function DispatchOrderModal({
           )}
 
           <div className="flex shrink-0 flex-wrap justify-end gap-2">
-            {postSubmit.kind === "pickup_complete" || postSubmit.kind === "delivery" ? (
+            {postSubmit.kind === "pickup_complete" ||
+            postSubmit.kind === "delivery" ? (
               <Button type="button" size="sm" onClick={onClose}>
                 Close
               </Button>
             ) : postSubmit.kind === "self_pickup" ? (
               <>
-                <Button type="button" variant="outline" size="sm" onClick={onClose}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onClose}
+                >
                   Close
                 </Button>
                 <Button
@@ -555,7 +570,12 @@ export function DispatchOrderModal({
               </>
             ) : (
               <>
-                <Button type="button" variant="outline" size="sm" onClick={onClose}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onClose}
+                >
                   Cancel
                 </Button>
                 <Button

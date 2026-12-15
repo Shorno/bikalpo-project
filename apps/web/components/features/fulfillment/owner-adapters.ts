@@ -39,11 +39,14 @@ function buildSharedStages(
       href: `${base}/${orderManagementPath}`,
       icon: ClipboardCheck,
     },
-    {
-      label: "Dispatch Orders",
-      href: `${base}/dispatch-orders`,
-      icon: FileText,
-    },
+    // The wholesaler's Dispatch Orders became Invoicing (client 2026-12-14).
+    orderManagementPath === "order-management"
+      ? { label: "Invoicing", href: `${base}/invoicing`, icon: FileText }
+      : {
+          label: "Dispatch Orders",
+          href: `${base}/dispatch-orders`,
+          icon: FileText,
+        },
     {
       label: "Delivery Management",
       href: `${base}/delivery-management`,

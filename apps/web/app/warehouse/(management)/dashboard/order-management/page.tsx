@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChevronLeft, ChevronRight, Truck } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -167,9 +167,9 @@ export default function WarehouseOrderManagementPage() {
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-bold tracking-tight">Orders</h1>
         <Button asChild variant="outline" size="sm">
-          <Link href="/warehouse/dashboard/dispatch-orders">
-            <Truck className="size-4" />
-            Dispatch Board
+          <Link href="/warehouse/dashboard/invoicing">
+            <FileText className="size-4" />
+            Invoicing
           </Link>
         </Button>
       </header>

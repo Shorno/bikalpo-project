@@ -78,7 +78,9 @@ export function DispatchItemTable({
                 </td>
                 <td className={cn(tdClass, "text-center")}>
                   {readOnly ? (
-                    <span className="font-medium">{formatQty(dispatchNow, unit)}</span>
+                    <span className="font-medium">
+                      {formatQty(dispatchNow, unit)}
+                    </span>
                   ) : (
                     <input
                       type="number"

@@ -101,6 +101,14 @@ Rony and the meeting agreed that orders come before invoices, so Order Managemen
 - **Mobile:** ID No, Customer, Location, Item, Status (no Amount).
 - **Row click** opens the invoicing detail page. Until Phase 3 lands, it keeps opening the current pop-up.
 
+**Done (2026-12-15)**:
+- The page lives at `/warehouse/dashboard/invoicing`, and `/dispatch-orders` redirects there. The files were moved file by file, because Windows wouldn't rename the folder while the dev server watched it.
+- Sidebar (Supply Management → **Invoicing**), the Orders page button, the order detail's Invoicing button and the wholesaler fulfillment stages all point there. The retailer's own Dispatch Orders is unchanged.
+- Title "Invoicing" with no subtitle. The KPI cards and their chart/trend code are gone. Search, Invoice and Date filters and the All/Ready/Partial/Invoiced tabs stay; the tabs scroll sideways on phones.
+- Columns: ID No · Customer (name, phone) · Location (area, city) · Item ("remaining / accepted", e.g. 4 / 4) · Amount (accepted value) · Status (Ready / Partial / Invoiced) · Action (Invoice / Complete Pickup / Set Delivery Mode, and View). Phones show ID No, Customer, Location, Item and Status.
+- Clicking a row opens the invoicing pop-up when there's something to do; otherwise it opens the order detail. Phase 3 replaces the pop-up with the detail page.
+- Checked in Edge as Algoverse: the old link redirects, the Ready and Invoiced tabs, a row click (pop-up closed without invoicing), a 390px-wide frame, and the Orders page button.
+
 ### Phase 3: Invoicing detail page `/warehouse/dashboard/invoicing/[orderId]`
 - **Backend:** add `warehouse.getInvoicingDetail({ orderId })`. It returns the same card as `getDispatchDashboard` for one order, plus:
   - each line's current **stock** (available qty for the variant);

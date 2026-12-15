@@ -149,8 +149,9 @@ const warehouseNavGroups: NavGroup[] = [
         icon: InboxIcon,
       },
       {
-        title: "Dispatch Orders",
-        url: `${WH}/dispatch-orders`,
+        // Dispatch Orders became Invoicing (client 2026-12-14).
+        title: "Invoicing",
+        url: `${WH}/invoicing`,
         icon: TruckIcon,
       },
       {
