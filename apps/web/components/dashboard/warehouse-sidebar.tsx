@@ -99,15 +99,12 @@ const warehouseNavGroups: NavGroup[] = [
         ],
       },
       // Right after Purchase Management (user, 2026-12-15): the estimates
-      // this wholesaler sends, and making a new one.
+      // this wholesaler sends; Create Estimate is a button on that list.
       {
         title: "Sales Management",
         url: `${WH}/estimates`,
         icon: FileTextIcon,
-        items: [
-          { title: "Estimates", url: `${WH}/estimates` },
-          { title: "Create Estimate", url: `${WH}/estimates/create` },
-        ],
+        items: [{ title: "Estimates", url: `${WH}/estimates` }],
       },
       {
         // The people the wholesaler deals with (client layout, 2026-12-13).
