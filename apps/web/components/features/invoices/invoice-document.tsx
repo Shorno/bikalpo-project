@@ -95,13 +95,14 @@ export const InvoiceDocument = forwardRef<
       }}
     >
       <div className="relative flex flex-1 flex-col border-2 border-zinc-900 px-9 pt-7 pb-10 text-[17px] leading-snug">
-        {/* The faint Bikalpo mark behind the page, as on the client's. */}
+        {/* The website logo in one colour, faint behind the page (client
+            2026-12-15); site-logo-mono.svg is the logo with every fill black. */}
         {/* biome-ignore lint/performance/noImgElement: captured by html2canvas */}
         <img
-          src="/logos/site-logo-dark.svg"
+          src="/logos/site-logo-mono.svg"
           alt=""
           aria-hidden
-          className="pointer-events-none absolute top-1/2 left-1/2 w-[560px] -translate-x-1/2 -translate-y-1/2 opacity-[0.07] grayscale"
+          className="pointer-events-none absolute top-1/2 left-1/2 w-[600px] -translate-x-1/2 -translate-y-1/2 opacity-[0.06]"
         />
 
         <header data-invoice-block className="relative flex gap-6">
