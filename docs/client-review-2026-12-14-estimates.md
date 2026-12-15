@@ -68,6 +68,13 @@ This is the retailer's Stock Control → Add Stock layout, which Rony pointed at
 - Attachment upload (as on manual purchases), Note, Subtotal, Discount (% / ৳), VAT/Tax, Amount; the top discount line mirrors the bottom one, read-only; the Select Offer dropdown is a disabled placeholder.
 - Save Draft / Confirm; mobile item cards as in the document.
 
+**Done (2026-12-15)**: `components/features/estimates/warehouse-estimate-entry.tsx`, used by the wholesaler's Create and Edit routes (the sales panel keeps `SalesmanEstimateForm`).
+- Payee search over connected customers; the card shows type, location, phone, Due and the alert icon. ID No and Date are read-only (made on save / the estimate's date).
+- Item rows pick from the wholesaler's stock (search by Product ID, name, brand; the picker shows New and Exchange prices). LPG with Exchange on gets a New | Exchange toggle; LPG without it shows "— New". The ID column shows the Product ID for the chosen Type. Rate is read-only (open question 2 default). Mobile: one card per item.
+- Discount at the bottom as % or ৳ (switching keeps the same discount); the top shows it read-only with the %; Select Offer is a disabled placeholder. VAT / Tax in ৳. Over 5% the button reads "Confirm for Approval".
+- Save Draft shows only on Create and on draft estimates; Confirm sends (or Pending). After saving, the estimate's detail opens.
+- Attachment upload goes to the `estimates` folder (added to the upload endpoint's folder list).
+
 ### Phase 3: Estimate detail page
 - Header: Estimate ID, Customer, Phone, Estimate Date, Order Reference (the order it became), Reference (salesman or Direct), Status; Offer % row hidden until offers exist.
 - Lines with the new naming; totals Subtotal, Discount, (VAT), Amount; Coupon, Reward, Delivery and Shipping rows removed.

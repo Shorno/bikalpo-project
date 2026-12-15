@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { SalesmanEstimateForm } from "@/components/features/estimates/salesman-estimate-form";
+import { WarehouseEstimateEntry } from "@/components/features/estimates/warehouse-estimate-entry";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,7 +12,10 @@ import { orpc } from "@/utils/orpc";
 
 const BACK = "/warehouse/dashboard/estimates";
 
-/** Edit an estimate the wholesaler made itself (no salesman). */
+/**
+ * Edit an estimate the wholesaler made itself (no salesman), on the same
+ * screen as Create (client 2026-12-14).
+ */
 export default function EditWarehouseEstimatePage() {
   const params = useParams();
   const estimateId = Number(params.id);
@@ -62,26 +65,15 @@ export default function EditWarehouseEstimatePage() {
     estimate.status === "converted" || estimate.status === "rejected";
   const hasLegacyItems = estimate.items.some((item) => item.variantId == null);
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-start gap-3">
-        <Button asChild variant="ghost" size="icon" className="shrink-0">
-          <Link href={BACK}>
-            <ArrowLeft className="h-5 w-5" />
-            <span className="sr-only">Back</span>
+  if (isClosed || hasLegacyItems) {
+    return (
+      <div className="space-y-4">
+        <Button asChild variant="ghost" className="gap-2">
+          <Link href={`${BACK}/${estimate.id}`}>
+            <ArrowLeft className="h-4 w-4" />
+            Back to {estimate.estimateNumber}
           </Link>
         </Button>
-        <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-            Edit {estimate.estimateNumber}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Update products, customer, validity, and discount percentage.
-          </p>
-        </div>
-      </div>
-
-      {isClosed || hasLegacyItems ? (
         <Alert className="border-amber-200 bg-amber-50 text-amber-900">
           <AlertTriangle className="h-4 w-4" />
           <AlertTitle>
@@ -93,14 +85,9 @@ export default function EditWarehouseEstimatePage() {
               : "Estimates that became orders or were rejected can't be edited."}
           </AlertDescription>
         </Alert>
-      ) : (
-        <SalesmanEstimateForm
-          mode="edit"
-          portal="warehouse"
-          basePath="/warehouse/dashboard"
-          estimate={estimate}
-        />
-      )}
-    </div>
-  );
+      </div>
+    );
+  }
+
+  return <WarehouseEstimateEntry estimate={estimate} />;
 }
