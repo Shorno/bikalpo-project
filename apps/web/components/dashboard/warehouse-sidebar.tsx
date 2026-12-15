@@ -98,6 +98,17 @@ const warehouseNavGroups: NavGroup[] = [
           { title: "Warehouses", url: `${WH}/warehouses` },
         ],
       },
+      // Right after Purchase Management (user, 2026-12-15): the estimates
+      // this wholesaler sends, and making a new one.
+      {
+        title: "Sales Management",
+        url: `${WH}/estimates`,
+        icon: FileTextIcon,
+        items: [
+          { title: "Estimates", url: `${WH}/estimates` },
+          { title: "Create Estimate", url: `${WH}/estimates/create` },
+        ],
+      },
       {
         // The people the wholesaler deals with (client layout, 2026-12-13).
         title: "Contacts",
@@ -177,11 +188,6 @@ const warehouseNavGroups: NavGroup[] = [
     items: [
       { title: "POS", url: `${WH}/pos`, icon: CalculatorIcon },
       { title: "Sales", url: `${WH}/sales`, icon: ShoppingCartIcon },
-      {
-        title: "Estimates",
-        url: `${WH}/estimates`,
-        icon: FileTextIcon,
-      },
       {
         title: "Sales History",
         url: `${WH}/sales-history`,
