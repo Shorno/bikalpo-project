@@ -8,8 +8,9 @@ import { SupplierListView } from "./supplier-list-view";
 import type { SupplierPortal } from "./supplier-portal";
 
 /**
- * Manual Suppliers list with Add Supplier, for the retailer and the
- * wholesaler alike (client review 2026-12-12).
+ * The Suppliers list with Add Supplier, for the retailer and the wholesaler
+ * alike: manual suppliers and the platform wholesalers bought from, in one
+ * list (client review 2026-12-14). `SupplierDetailRoute` opens either kind.
  */
 export function ManualSupplierList({
   portal,
@@ -24,7 +25,7 @@ export function ManualSupplierList({
     <>
       <SupplierListView
         portal={portal}
-        kind="manual"
+        kind="all"
         title="Suppliers"
         detailBase={detailBase}
         action={

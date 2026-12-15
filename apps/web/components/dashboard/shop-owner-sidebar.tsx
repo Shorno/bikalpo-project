@@ -216,16 +216,6 @@ const shopOwnerNavGroups: NavGroup[] = [
     items: [{ title: "Payees", url: `${D}/payees`, icon: UsersIcon }],
   },
   {
-    label: "Network",
-    items: [
-      {
-        title: "Connected Suppliers",
-        url: `${D}/connected-suppliers`,
-        icon: UsersIcon,
-      },
-    ],
-  },
-  {
     label: "E-Commerce & Fulfillment",
     items: [
       { title: "Product Sync", url: `${D}/product-sync`, icon: PackageIcon },

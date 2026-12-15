@@ -72,7 +72,7 @@ export function SupplierListView({
   portal = "shop",
 }: {
   portal?: SupplierPortal;
-  kind: "manual" | "connected";
+  kind: "manual" | "connected" | "all";
   title: string;
   detailBase: string;
   /** Header button, e.g. Add Supplier. */
@@ -225,15 +225,17 @@ export function SupplierListView({
                 >
                   {hasFilters
                     ? "No suppliers match these filters."
-                    : kind === "manual"
-                      ? "No suppliers yet. Use Add Supplier to add one."
-                      : "No connected suppliers yet."}
+                    : kind === "connected"
+                      ? "No connected suppliers yet."
+                      : kind === "all"
+                        ? "No suppliers yet. Add one, or order from a wholesaler's store."
+                        : "No suppliers yet. Use Add Supplier to add one."}
                 </TableCell>
               </TableRow>
             ) : (
               rows.map((row) => (
                 <TableRow
-                  key={row.key}
+                  key={`${row.kind}:${row.key}`}
                   className="cursor-pointer"
                   onClick={() => router.push(href(row.key))}
                 >

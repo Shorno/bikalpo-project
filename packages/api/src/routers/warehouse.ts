@@ -6560,9 +6560,9 @@ const supplierQueries = {
     })
     .input(
       z.object({
-        // Connected = other wholesalers this wholesaler buys from, as on
-        // the retailer's Connected Suppliers.
-        kind: z.enum(["manual", "connected"]).default("manual"),
+        // Connected = other wholesalers this wholesaler buys from; "all" is
+        // the one Suppliers list holding both (client 2026-12-14).
+        kind: z.enum(["manual", "connected", "all"]).default("manual"),
         search: z.string().optional(),
         status: z.enum(["active", "inactive"]).optional(),
         name: z.string().optional(),

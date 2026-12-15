@@ -94,6 +94,7 @@ Retailer panel → Suppliers.
 **Decisions (user, 2026-12-12):**
 - **Category** = the product category the supplier supplies, picked from the existing categories on the supplier form. Fix the select so it can be picked, and show it in the Category column (Location gets its own column).
 - **Two pages, same layout**: manual `suppliers` and platform `connected-suppliers` both get the new filter, columns, 30 rows and the trimmed detail page.
+- **One list since 2026-12-15** (12-14 meeting, transcript lines 39–55 and 101, missed at first): Suppliers holds manual suppliers and platform wholesalers together, on both panels. A wholesaler is a supplier once the buyer has ordered from it (any order not cancelled), or through an active connection from the old connect flow; Joined = connection date, else first order. `suppliers/[id]` opens either kind (a number = manual, else the wholesaler's user id, `SupplierDetailRoute`). The `connected-suppliers` pages redirect there and their sidebar links are gone. Still open: the Follow page's Connect button to search for unknown wholesalers.
 - **Detail keeps only** header, Basic Information, Purchase History and Payment History. Everything else goes: summary cards, Due Alert, Bill, Expense, Advance, Product Supply Breakdown and reminders.
 
 **Built 2026-12-12 (Phase 2, F3 + F4):**

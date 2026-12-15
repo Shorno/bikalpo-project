@@ -19,6 +19,7 @@ import {
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
   type PaymentPiece,
@@ -55,7 +56,11 @@ export const supplierKindSchema = z.enum(["manual", "connected"]);
 export type SupplierKind = z.infer<typeof supplierKindSchema>;
 
 export const supplierPageListInput = z.object({
-  kind: supplierKindSchema,
+  /**
+   * "all" is the one Suppliers list (client 2026-12-14): manual suppliers and
+   * the platform wholesalers bought from, side by side.
+   */
+  kind: z.enum(["manual", "connected", "all"]),
   search: z.string().optional(),
   status: z.enum(["active", "inactive"]).optional(),
   /** A supplier key from `names` (manual id or warehouse user id). */
@@ -103,6 +108,7 @@ function paymentMethodLabel(method: string | null | undefined) {
 }
 
 type ListRow = {
+  kind: SupplierKind;
   key: string;
   code: string | null;
   name: string;
@@ -230,6 +236,7 @@ async function manualRows(shopId: string, from: Date): Promise<ListRow[]> {
   );
 
   return suppliers.map((item) => ({
+    kind: "manual" as const,
     key: String(item.id),
     code: manualSupplierCode(item.id),
     name: item.name,
@@ -285,16 +292,67 @@ async function supplierConnections(
     );
 }
 
+/**
+ * The wholesalers this buyer bought from on the platform (client 2026-12-14:
+ * ordering from a wholesaler's store makes it a supplier, no connect request
+ * needed), keyed to when it became one: the first order that wasn't
+ * cancelled. Optionally just one wholesaler.
+ */
+async function orderedFrom(buyerId: string, warehouseId?: string) {
+  const supplierUser = alias(user, "supplier_user");
+  const rows = await db
+    .select({
+      warehouseId: order.warehouseId,
+      firstOrderAt: sql<Date>`MIN(${order.createdAt})`.mapWith(
+        (value) => new Date(value),
+      ),
+    })
+    .from(order)
+    .innerJoin(supplierUser, eq(order.warehouseId, supplierUser.id))
+    .where(
+      and(
+        eq(order.userId, buyerId),
+        eq(supplierUser.role, "warehouse"),
+        ne(order.status, "cancelled"),
+        warehouseId ? eq(order.warehouseId, warehouseId) : undefined,
+      ),
+    )
+    .groupBy(order.warehouseId);
+  return rows.filter(
+    (row): row is { warehouseId: string; firstOrderAt: Date } =>
+      Boolean(row.warehouseId) && row.warehouseId !== buyerId,
+  );
+}
+
+/**
+ * Platform suppliers: wholesalers bought from, plus any still linked by an
+ * active connection from the old connect flow. Joined = the connection date,
+ * else the first order.
+ */
+async function platformSuppliers(
+  buyerId: string,
+  portal: SupplierPortal,
+  warehouseId?: string,
+) {
+  const [links, ordered] = await Promise.all([
+    supplierConnections(buyerId, portal, { activeOnly: true, warehouseId }),
+    orderedFrom(buyerId, warehouseId),
+  ]);
+  const joinedAt = new Map<string, Date | null>();
+  for (const row of ordered) joinedAt.set(row.warehouseId, row.firstOrderAt);
+  for (const link of links) {
+    joinedAt.set(link.warehouseId, link.connectedAt ?? joinedAt.get(link.warehouseId) ?? null);
+  }
+  return joinedAt;
+}
+
 async function connectedRows(
   shopId: string,
   from: Date,
   portal: SupplierPortal,
 ): Promise<ListRow[]> {
-  const links = await supplierConnections(shopId, portal, { activeOnly: true });
-  if (links.length === 0) return [];
-  const connectedAtById = new Map(
-    links.map((link) => [link.warehouseId, link.connectedAt]),
-  );
+  const connectedAtById = await platformSuppliers(shopId, portal);
+  if (connectedAtById.size === 0) return [];
   const connections = (
     await db
       .select({
@@ -356,6 +414,7 @@ async function connectedRows(
       openBy.has(row.warehouseId) ||
       (reference ? Date.now() - reference.getTime() <= windowMs : false);
     return {
+      kind: "connected" as const,
       key: row.warehouseId,
       code: codes.get(row.warehouseId) ?? null,
       name: row.warehouseName || row.name || "Connected supplier",
@@ -375,10 +434,11 @@ export async function listSupplierPage(
   portal: SupplierPortal = "shop",
 ) {
   const from = input.dateFrom ? new Date(input.dateFrom) : twelveMonthsAgo();
-  const all =
-    input.kind === "manual"
-      ? await manualRows(ownerId, from)
-      : await connectedRows(ownerId, from, portal);
+  const [manual, connected] = await Promise.all([
+    input.kind === "connected" ? [] : manualRows(ownerId, from),
+    input.kind === "manual" ? [] : connectedRows(ownerId, from, portal),
+  ]);
+  const all = [...manual, ...connected];
 
   // The Name filter lists every supplier, whatever the other filters say.
   const names = all
@@ -611,7 +671,10 @@ async function connectedDetail(
   warehouseId: string,
   portal: SupplierPortal,
 ) {
-  const [link] = await supplierConnections(shopId, portal, { warehouseId });
+  const joinedAt = await platformSuppliers(shopId, portal, warehouseId);
+  const link = joinedAt.has(warehouseId)
+    ? { connectedAt: joinedAt.get(warehouseId) ?? null }
+    : null;
   const [found] = link
     ? await db
         .select({

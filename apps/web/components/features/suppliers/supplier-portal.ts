@@ -11,7 +11,8 @@ export type SupplierPortal = "shop" | "warehouse";
 export type SupplierKind = "manual" | "connected";
 
 export type SupplierListInput = {
-  kind: SupplierKind;
+  /** "all": the one Suppliers list, manual and platform together. */
+  kind: SupplierKind | "all";
   search?: string;
   status?: "active" | "inactive";
   name?: string;

@@ -1,13 +1,13 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { ManualSupplierDetail } from "@/components/features/suppliers/manual-supplier-detail";
+import { SupplierDetailRoute } from "@/components/features/suppliers/supplier-detail-route";
 
-/** A retailer's manual supplier. Layout per client review 2026-12-12. */
+/** A retailer's supplier, manual or a platform wholesaler (client 2026-12-14). */
 export default function SupplierDetailPage() {
   const params = useParams();
   return (
-    <ManualSupplierDetail
+    <SupplierDetailRoute
       portal="shop"
       id={String(params.id)}
       listHref="/dashboard/suppliers"

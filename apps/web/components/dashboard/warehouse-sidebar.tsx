@@ -233,11 +233,6 @@ const warehouseNavGroups: NavGroup[] = [
         url: `${WH}/supplier-requests`,
         icon: WarehouseIcon,
       },
-      {
-        title: "Connected Suppliers",
-        url: `${WH}/connected-suppliers`,
-        icon: UsersIcon,
-      },
     ],
   },
   {
