@@ -85,7 +85,7 @@ function statusBadge(order: OrderRow) {
     };
   if (order.status === "ready_for_dispatch")
     return {
-      label: "Ready for Dispatch",
+      label: "Ready for Invoice",
       className: "border-violet-200 bg-violet-50 text-violet-700",
       icon: PackageCheck,
     };
@@ -142,7 +142,7 @@ function statusBadge(order: OrderRow) {
     };
   if (order.invoicePrepared || order.readyAt || order.packingStartedAt)
     return {
-      label: "Ready for dispatch",
+      label: "Ready for Invoice",
       className: "border-violet-200 bg-violet-50 text-violet-700",
       icon: PackageCheck,
     };

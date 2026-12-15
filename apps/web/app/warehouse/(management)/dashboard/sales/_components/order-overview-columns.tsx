@@ -76,7 +76,7 @@ function statusBadge(order: OrderOverviewRow) {
   if (order.deliveryGroupStatus === "assigned" || order.deliverymanId)
     return { label: "Delivery assigned", className: "border-sky-200 bg-sky-50 text-sky-700", icon: Truck };
   if (order.invoicePrepared || order.readyAt || order.packingStartedAt)
-    return { label: "Ready for dispatch", className: "border-violet-200 bg-violet-50 text-violet-700", icon: PackageCheck };
+    return { label: "Ready for Invoice", className: "border-violet-200 bg-violet-50 text-violet-700", icon: PackageCheck };
   if (order.status === "processing")
     return { label: "Processing", className: "border-blue-200 bg-blue-50 text-blue-700", icon: Truck };
   if (order.status === "confirmed")
