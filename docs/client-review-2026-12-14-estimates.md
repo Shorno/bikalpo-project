@@ -81,6 +81,12 @@ This is the retailer's Stock Control → Add Stock layout, which Rony pointed at
 - **Discount Control** at the bottom: offer placeholder plus % / ৳ input, updating the discount line; the approval actions (Approve, Modify & Approve, Reject) stay.
 - Attachment link; Edit opens the Phase 2 page.
 
+**Done (2026-12-15)** in `warehouse-estimate-detail.tsx`:
+- Header: Estimate ID, Customer/Supplier, Phone, Estimate Date, Order Reference (the converted order's number, linking to it; `getEstimateDetail` now returns `orderReference`), Reference, Status. No Offer % row (no offers yet).
+- Totals: Subtotal, Discount (with %), VAT / Tax only when above ৳0, Amount. Coupon, Reward, Delivery, Shipping and Total Discount rows removed.
+- Attachment link above the note.
+- Discount Control (Pending estimates only): Select Offer placeholder plus a % / ৳ input; the Discount and Amount lines above show the new figure, highlighted. Approve becomes "Modify & Approve" when it changed and sends the % or Taka discount (VAT kept). The old Modify & Approve dialog is gone. Reject unchanged.
+
 ### Phase 4: Estimate list and sidebars (wholesaler)
 - The Suppliers/Customers search bar; filters Status and Discount only (Salesman, Counterparty, Date and Sort go).
 - Sidebar: **Purchase Management → Estimates** (received) and **Sales Management → Estimates** (sent), each opening the list on its side.

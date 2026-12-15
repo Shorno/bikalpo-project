@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
+  Paperclip,
   Pencil,
   Send,
   Trash2,
@@ -30,16 +31,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -102,10 +102,27 @@ function stamp(value: string | Date | null | undefined) {
   return `${time}, ${day}`;
 }
 
+function dateOnly(value: string | Date | null | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+}
+
+type DiscountType = "percent" | "amount";
+const APPROVAL_DISCOUNT_PERCENT = 5;
+
 /**
- * One estimate, laid out as the client's "Estimate Info" view (2026-12-13):
- * info, product breakdown, totals, note, the Pending → Accept → Convert
- * line, and the actions for where it stands.
+ * One estimate, laid out as the client's "Estimate Info" view (2026-12-13),
+ * updated per the 2026-12-14 meeting: header with Estimate Date and Order
+ * Reference; Subtotal, Discount, VAT (when entered) and Amount only; the
+ * attachment; and a Discount Control section at the bottom for a Pending
+ * estimate, which changes the discount line before it is approved.
  */
 export function WarehouseEstimateDetail({ id }: { id: number }) {
   const router = useRouter();
@@ -117,8 +134,9 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
   });
 
   const [note, setNote] = useState("");
-  const [modifyOpen, setModifyOpen] = useState(false);
-  const [discountInput, setDiscountInput] = useState("");
+  // Discount Control: null until changed, so it starts at the saved discount.
+  const [controlType, setControlType] = useState<DiscountType | null>(null);
+  const [controlValue, setControlValue] = useState<string | null>(null);
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["warehouseEstimate"] });
@@ -126,12 +144,16 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
   const reviewMutation = useMutation({
     mutationFn: (input: {
       action: "approve" | "reject";
+      discountType?: DiscountType;
       discountPercent?: number;
+      discountAmount?: number;
     }) =>
       orpc.warehouseEstimate.reviewEstimate.call({
         id,
         action: input.action,
+        discountType: input.discountType,
         discountPercent: input.discountPercent,
+        discountAmount: input.discountAmount,
         note: note.trim() || undefined,
       }),
     onSuccess: (_, input) => {
@@ -139,7 +161,8 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
         input.action === "approve" ? "Estimate approved" : "Estimate rejected",
       );
       setNote("");
-      setModifyOpen(false);
+      setControlType(null);
+      setControlValue(null);
       refresh();
     },
     onError: (error) =>
@@ -227,13 +250,41 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
 
   const party = estimate.counterparty;
   const subtotal = Number(estimate.subtotal ?? 0);
-  const discountPercent = Number(estimate.discountPercent ?? 0);
-  const modifiedPercent = Number(discountInput);
-  const modifiedValid =
-    discountInput.trim() !== "" &&
-    Number.isFinite(modifiedPercent) &&
-    modifiedPercent >= 0 &&
-    modifiedPercent <= 100;
+  const vat = Number(estimate.vat ?? 0);
+  const savedType: DiscountType = estimate.discountType ?? "percent";
+  const savedValue =
+    savedType === "amount"
+      ? Number(estimate.discount ?? 0)
+      : Number(estimate.discountPercent ?? 0);
+
+  // Discount Control (Pending only); the totals show what it would give.
+  const discountType = controlType ?? savedType;
+  const rawValue = controlValue ?? String(savedValue);
+  const parsedValue = Number.parseFloat(rawValue);
+  const controlValid =
+    rawValue.trim() !== "" &&
+    Number.isFinite(parsedValue) &&
+    parsedValue >= 0 &&
+    (discountType === "amount" ? parsedValue <= subtotal : parsedValue <= 100);
+  const controlChanged =
+    isPending &&
+    controlValid &&
+    (discountType !== savedType || parsedValue !== savedValue);
+  const discountAmount = controlChanged
+    ? discountType === "amount"
+      ? parsedValue
+      : (subtotal * parsedValue) / 100
+    : Number(estimate.discount ?? 0);
+  const discountPercent = controlChanged
+    ? discountType === "amount"
+      ? subtotal > 0
+        ? (parsedValue / subtotal) * 100
+        : 0
+      : parsedValue
+    : Number(estimate.discountPercent ?? 0);
+  const amount = controlChanged
+    ? Math.max(0, subtotal - discountAmount + vat)
+    : Number(estimate.total ?? 0);
   const busy =
     reviewMutation.isPending ||
     sendMutation.isPending ||
@@ -326,12 +377,30 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
             value={party?.name ?? "—"}
           />
           <InfoRow label="Phone" value={party?.phoneNumber ?? "—"} />
+          <InfoRow label="Estimate Date" value={dateOnly(estimate.createdAt)} />
+          <div className="flex items-center justify-between gap-4 sm:justify-start">
+            <dt className="w-32 shrink-0 text-muted-foreground">
+              Order Reference
+            </dt>
+            <dd className="min-w-0 truncate text-right font-medium sm:text-left">
+              {estimate.orderReference && orderHref ? (
+                <Link
+                  href={orderHref}
+                  className="text-primary underline-offset-4 hover:underline"
+                >
+                  {estimate.orderReference.orderNumber}
+                </Link>
+              ) : (
+                "—"
+              )}
+            </dd>
+          </div>
           <InfoRow
             label="Reference"
             value={estimate.salesman?.name ?? "Direct (no salesman)"}
           />
           <div className="flex items-center justify-between gap-4 sm:justify-start">
-            <dt className="w-28 shrink-0 text-muted-foreground">Status</dt>
+            <dt className="w-32 shrink-0 text-muted-foreground">Status</dt>
             <dd>
               <Badge
                 variant="outline"
@@ -389,29 +458,44 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
           </Table>
         </div>
 
-        {/* Totals, in the client's order. An estimate only records a
-            discount; the other charges are zero on estimates today. */}
+        {/* Totals (client 2026-12-14): Subtotal, Discount, VAT only when
+            entered, Amount. A Pending estimate shows the Discount Control's
+            figure here before it is approved. */}
         <dl className="ml-auto max-w-sm space-y-1.5 border-t px-4 py-4 text-sm sm:px-5">
           <TotalRow label="Subtotal" value={money(subtotal)} />
           <TotalRow
-            label={`Product Discount${discountPercent > 0 ? ` (${discountPercent}%)` : ""}`}
-            value={money(estimate.discount)}
+            label={`Discount${discountPercent > 0 ? ` (${Number(discountPercent.toFixed(2))}%)` : ""}`}
+            value={discountAmount > 0 ? `− ${money(discountAmount)}` : money(0)}
+            highlight={controlChanged}
           />
-          <TotalRow label="Coupon Discount" value={money(0)} />
-          <TotalRow label="Reward Discount" value={money(0)} />
-          <TotalRow label="VAT / Tax" value={money(0)} />
-          <TotalRow label="Delivery Charge" value={money(0)} />
-          <TotalRow label="Shipping Charge" value={money(0)} />
+          {vat > 0 && <TotalRow label="VAT / Tax" value={money(vat)} />}
           <div className="flex justify-between border-t pt-2 text-base font-semibold">
-            <dt>Grand Total</dt>
-            <dd className="tabular-nums">{money(estimate.total)}</dd>
+            <dt>Amount</dt>
+            <dd
+              className={cn("tabular-nums", controlChanged && "text-primary")}
+            >
+              {money(amount)}
+            </dd>
           </div>
         </dl>
       </section>
 
-      {/* Note */}
-      {(estimate.notes || isPending) && (
+      {/* Note and attachment */}
+      {(estimate.notes || estimate.attachmentUrl || isPending) && (
         <section className="space-y-2 rounded-xl border bg-background p-4 shadow-sm sm:p-5">
+          {estimate.attachmentUrl && (
+            <a
+              href={estimate.attachmentUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex max-w-full items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
+            >
+              <Paperclip className="size-4 shrink-0" />
+              <span className="truncate">
+                {estimate.attachmentName || "Attachment"}
+              </span>
+            </a>
+          )}
           {estimate.notes && (
             <p className="whitespace-pre-wrap text-sm text-muted-foreground">
               {estimate.notes}
@@ -473,34 +557,105 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
         </ol>
       </section>
 
+      {/* Discount Control (client 2026-12-14), for a Pending estimate */}
+      {isPending && (
+        <section className="space-y-3 rounded-xl border bg-background p-4 shadow-sm sm:p-5">
+          <div>
+            <h2 className="text-sm font-semibold">Discount Control</h2>
+            <p className="text-xs text-muted-foreground">
+              Change the discount before approving. The totals above update as
+              you type.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <Select disabled>
+              <SelectTrigger className="w-full" aria-label="Select offer">
+                <SelectValue placeholder="Select Offer" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No offers</SelectItem>
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-2">
+              <div className="grid grid-cols-2 overflow-hidden rounded-md border">
+                {(["percent", "amount"] as const).map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    aria-label={type === "percent" ? "Percent" : "Taka"}
+                    aria-pressed={discountType === type}
+                    className={cn(
+                      "h-9 w-9 text-sm font-medium",
+                      discountType === type
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-background",
+                    )}
+                    onClick={() => {
+                      if (type === discountType) return;
+                      // Keep the same discount when switching how it is shown.
+                      const keep =
+                        type === "amount" ? discountAmount : discountPercent;
+                      setControlValue(String(Math.round(keep * 100) / 100));
+                      setControlType(type);
+                    }}
+                  >
+                    {type === "percent" ? "%" : "৳"}
+                  </button>
+                ))}
+              </div>
+              <Input
+                aria-label="Discount"
+                className="w-32 text-right"
+                inputMode="decimal"
+                value={rawValue}
+                onChange={(event) => setControlValue(event.target.value)}
+              />
+            </div>
+          </div>
+          {!controlValid ? (
+            <p className="text-xs text-destructive">
+              {discountType === "amount"
+                ? "Enter an amount up to the subtotal."
+                : "Enter a percentage from 0 to 100."}
+            </p>
+          ) : discountPercent > APPROVAL_DISCOUNT_PERCENT ? (
+            <p className="text-xs text-amber-700">
+              {Number(discountPercent.toFixed(2))}% is above 5%. Approving
+              accepts it.
+            </p>
+          ) : null}
+        </section>
+      )}
+
       {/* Actions for where the estimate stands */}
       {(isPending || isApproved || canAcceptReceived || orderHref) && (
         <section className="flex flex-wrap gap-2 rounded-xl border bg-muted/30 p-4 sm:p-5">
           {isPending && (
             <>
               <Button
-                onClick={() => reviewMutation.mutate({ action: "approve" })}
-                disabled={busy}
+                onClick={() =>
+                  reviewMutation.mutate(
+                    controlChanged
+                      ? {
+                          action: "approve",
+                          discountType,
+                          discountPercent:
+                            discountType === "percent" ? parsedValue : undefined,
+                          discountAmount:
+                            discountType === "amount" ? parsedValue : undefined,
+                        }
+                      : { action: "approve" },
+                  )
+                }
+                disabled={busy || !controlValid}
                 className="gap-2 bg-emerald-600 hover:bg-emerald-700"
               >
-                {reviewMutation.isPending && !modifyOpen ? (
+                {reviewMutation.isPending ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <CheckCircle2 className="size-4" />
                 )}
-                Approve Estimate
-              </Button>
-              <Button
-                variant="outline"
-                disabled={busy}
-                className="gap-2"
-                onClick={() => {
-                  setDiscountInput(discountPercent.toString());
-                  setModifyOpen(true);
-                }}
-              >
-                <Pencil className="size-4" />
-                Modify &amp; Approve
+                {controlChanged ? "Modify & Approve" : "Approve Estimate"}
               </Button>
               <Button
                 variant="destructive"
@@ -552,56 +707,6 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
         </section>
       )}
 
-      <Dialog open={modifyOpen} onOpenChange={setModifyOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Modify &amp; Approve</DialogTitle>
-            <DialogDescription>
-              Change the discount, then approve {estimate.estimateNumber}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-1.5">
-            <Label htmlFor="modify-discount">Discount (%)</Label>
-            <Input
-              id="modify-discount"
-              type="number"
-              min={0}
-              max={100}
-              step="0.01"
-              value={discountInput}
-              onChange={(event) => setDiscountInput(event.target.value)}
-            />
-            {modifiedValid && (
-              <p className="text-sm text-muted-foreground">
-                New total{" "}
-                <span className="font-semibold text-foreground tabular-nums">
-                  {money(Math.max(0, subtotal * (1 - modifiedPercent / 100)))}
-                </span>
-              </p>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setModifyOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={!modifiedValid || busy}
-              className="gap-2 bg-emerald-600 hover:bg-emerald-700"
-              onClick={() =>
-                reviewMutation.mutate({
-                  action: "approve",
-                  discountPercent: modifiedPercent,
-                })
-              }
-            >
-              {reviewMutation.isPending && (
-                <Loader2 className="size-4 animate-spin" />
-              )}
-              Approve
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
@@ -620,7 +725,7 @@ function BackButton() {
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-4 sm:justify-start">
-      <dt className="w-28 shrink-0 text-muted-foreground">{label}</dt>
+      <dt className="w-32 shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 truncate text-right font-medium sm:text-left">
         {value}
       </dd>
@@ -628,11 +733,21 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TotalRow({ label, value }: { label: string; value: string }) {
+function TotalRow({
+  label,
+  value,
+  highlight,
+}: {
+  label: string;
+  value: string;
+  highlight?: boolean;
+}) {
   return (
     <div className="flex justify-between gap-4">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="tabular-nums">{value}</dd>
+      <dd className={cn("tabular-nums", highlight && "font-medium text-primary")}>
+        {value}
+      </dd>
     </div>
   );
 }

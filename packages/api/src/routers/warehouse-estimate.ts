@@ -616,7 +616,7 @@ export const warehouseEstimateRouter = {
 			const estimateData = await getWarehouseEstimate(input.id, warehouseId);
 			const sourceWarehouseId = estimateData.warehouseId ?? warehouseId;
 
-			const [customerOrders, salesmanEstimates] = await Promise.all([
+			const [customerOrders, salesmanEstimates, convertedOrder] = await Promise.all([
 				db.query.order.findMany({
 					where: and(
 						eq(order.userId, estimateData.customerId),
@@ -644,6 +644,13 @@ export const warehouseEstimateRouter = {
 						discountPercent: true,
 					},
 				}),
+				// Order Reference: the order the estimate became (client 2026-12-14).
+				estimateData.convertedOrderId
+					? db.query.order.findFirst({
+							where: eq(order.id, estimateData.convertedOrderId),
+							columns: { id: true, orderNumber: true },
+						})
+					: Promise.resolve(undefined),
 			]);
 
 			const highDiscounts = salesmanEstimates.filter(
@@ -663,6 +670,7 @@ export const warehouseEstimateRouter = {
 					direction: getDirection(estimateData, warehouseId),
 					canManage: estimateData.warehouseId === warehouseId,
 					counterparty: getCounterparty(estimateData, warehouseId),
+					orderReference: convertedOrder ?? null,
 				},
 				insights: {
 					customer: {
