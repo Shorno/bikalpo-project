@@ -10,7 +10,8 @@ export type WarehouseStorefrontViewMode =
 
 export function resolveWarehouseStorefrontBuyerContext(
   role: string | undefined,
-  isConnectedSupplier: boolean,
+  /** A wholesaler on its own store can't order from itself. */
+  isOwnStore: boolean,
 ): {
   viewMode: WarehouseStorefrontViewMode;
   orderMode: WarehouseStorefrontOrderMode | null;
@@ -18,10 +19,12 @@ export function resolveWarehouseStorefrontBuyerContext(
   if (role === "shop_owner") {
     return { viewMode: "shop-owner", orderMode: "retailer" };
   }
+  // A wholesaler orders from any other wholesaler with no approval, as a
+  // retailer does (user, 2026-12-15).
   if (role === "warehouse") {
-    return isConnectedSupplier
-      ? { viewMode: "warehouse-to-warehouse", orderMode: "w2w" }
-      : { viewMode: "view-only", orderMode: null };
+    return isOwnStore
+      ? { viewMode: "view-only", orderMode: null }
+      : { viewMode: "warehouse-to-warehouse", orderMode: "w2w" };
   }
   return { viewMode: "login-only", orderMode: null };
 }

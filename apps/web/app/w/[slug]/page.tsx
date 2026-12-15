@@ -128,23 +128,17 @@ export default function WarehouseStorefrontPage() {
   const isWarehouseBuyer = sessionData?.user?.role === "warehouse";
   const isRetailerBuyer = sessionData?.user?.role === "shop_owner";
 
-  // Check connection status
-  const { data: supplierConnections, isLoading: connectionsLoading } = useQuery(
-    {
-      ...orpc.warehouse.getMyWarehouseSuppliers.queryOptions({
-        input: { status: "active", search: slug, page: 1, limit: 10 },
-      }),
-      enabled: isWarehouseBuyer,
-    },
-  );
-
-  const activeConnection = supplierConnections?.items?.find(
-    (item: any) => item.warehouseSlug === slug || item.warehouseId === slug,
-  );
-  const isConnectedSupplier = !!activeConnection;
+  // A wholesaler orders from any other wholesaler's store with no approval,
+  // as a retailer does (user, 2026-12-15); only its own store is view-only.
+  const sessionWarehouseSlug = (
+    sessionData?.user as { warehouseSlug?: string | null } | undefined
+  )?.warehouseSlug;
+  const isOwnStore =
+    isWarehouseBuyer &&
+    (sessionWarehouseSlug === slug || sessionData?.user?.id === slug);
   const buyerContext = resolveWarehouseStorefrontBuyerContext(
     sessionData?.user?.role ?? undefined,
-    isConnectedSupplier,
+    isOwnStore,
   );
   const checkoutTarget = buyerContext.orderMode
     ? getWarehouseStorefrontCheckoutTarget(buyerContext.orderMode)
@@ -528,11 +522,7 @@ export default function WarehouseStorefrontPage() {
     }
   }, [deliveryMode, warehouse]);
 
-  if (
-    warehouseLoading ||
-    sessionPending ||
-    (isWarehouseBuyer && connectionsLoading)
-  ) {
+  if (warehouseLoading || sessionPending) {
     return (
       <div className="min-h-screen bg-zinc-50/50">
         <div className="bg-white border-b border-zinc-200">
@@ -1836,35 +1826,6 @@ export default function WarehouseStorefrontPage() {
         </div>
       </div>
 
-      {/* Access alert block */}
-      {isWarehouseBuyer && !isConnectedSupplier && (
-        <div className="site-container px-4 pt-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
-              <div>
-                <h4 className="text-sm font-semibold text-amber-900">
-                  Supplier connection required
-                </h4>
-                <p className="text-sm text-amber-700 mt-0.5">
-                  Request access from this warehouse in My Warehouses
-                  before you can order.
-                </p>
-              </div>
-            </div>
-            <Button
-              asChild
-              size="sm"
-              variant="outline"
-              className="shrink-0 border-amber-300 bg-white text-amber-800 hover:bg-amber-100 hover:text-amber-900"
-            >
-              <Link href={`${getPortalUrl("warehouse")}/dashboard/warehouses`}>
-                Go to My Warehouses
-              </Link>
-            </Button>
-          </div>
-        </div>
-      )}
 
       {/* Main Content Layout */}
       <div className="site-container px-4 py-6">

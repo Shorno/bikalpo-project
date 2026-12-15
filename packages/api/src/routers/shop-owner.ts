@@ -8370,20 +8370,8 @@ const warehouseOrderQueries = {
 
       const warehouseId = warehouseUser[0]!.id;
 
-      // 1.5 Enforce explicit approval: check for an active connection
-      const connection = await db.query.shopWarehouseConnection.findFirst({
-        where: and(
-          eq(shopWarehouseConnection.shopId, userId),
-          eq(shopWarehouseConnection.warehouseId, warehouseId),
-          eq(shopWarehouseConnection.status, "active"),
-        ),
-      });
-
-      if (!connection) {
-        throw new ORPCError("FORBIDDEN", {
-          message: "You must be approved by this warehouse to place an order.",
-        });
-      }
+      // No approval step (client 2026-12-14, user 2026-12-15): a retailer
+      // orders from any wholesaler it finds or follows; the order links them.
 
       // 2. Validate each item: check inventory + get prices
       const validatedItems: {
@@ -8955,9 +8943,10 @@ const warehouseOrderQueries = {
         ),
       });
       if (existing) {
+        // An order (re)activates the link: there is no approval step.
         await db
           .update(shopWarehouseConnection)
-          .set({ lastOrderedAt: new Date() })
+          .set({ status: "active", lastOrderedAt: new Date() })
           .where(eq(shopWarehouseConnection.id, existing.id));
       } else {
         await db.insert(shopWarehouseConnection).values({
@@ -9819,20 +9808,8 @@ const warehouseConnectionEndpoints = {
 
       const warehouseId = warehouseUser[0]!.id;
 
-      // Enforce explicit approval: check for an active connection
-      const connection = await db.query.shopWarehouseConnection.findFirst({
-        where: and(
-          eq(shopWarehouseConnection.shopId, shopId),
-          eq(shopWarehouseConnection.warehouseId, warehouseId),
-          eq(shopWarehouseConnection.status, "active"),
-        ),
-      });
-
-      if (!connection) {
-        throw new ORPCError("FORBIDDEN", {
-          message: "You must be approved by this warehouse to view its catalog",
-        });
-      }
+      // Any wholesaler's catalog is open to a retailer: no approval step
+      // (client 2026-12-14, user 2026-12-15).
 
       // Get shop's allowed subcategory IDs and category IDs
       const shopAssignments = await db

@@ -288,7 +288,7 @@ export function WarehouseProductCard({
               mode === "preview"
                 ? "Ordering is disabled in preview"
                 : mode === "view-only"
-                  ? "Access required to order"
+                  ? "This is your own store"
                   : undefined
             }
             onClick={(e) => {

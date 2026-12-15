@@ -93,8 +93,6 @@ const warehouseNavGroups: NavGroup[] = [
           { title: "Purchase Orders", url: `${WH}/purchases` },
           // Estimates suppliers sent this wholesaler (client 2026-12-14).
           { title: "Estimates", url: `${WH}/estimates/received` },
-          // Other wholesalers it buys from, as on the retailer panel.
-          { title: "Warehouses", url: `${WH}/warehouses` },
         ],
       },
       // Right after Purchase Management (user, 2026-12-15): the estimates

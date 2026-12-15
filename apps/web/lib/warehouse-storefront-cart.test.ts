@@ -19,8 +19,8 @@ test("Shop Owner storefront buyers retain the retailer-to-warehouse flow", () =>
   );
 });
 
-test("connected Warehouse Owners retain the warehouse-supplier flow", () => {
-  assert.deepEqual(resolveWarehouseStorefrontBuyerContext("warehouse", true), {
+test("Warehouse Owners order from other wholesalers with no approval", () => {
+  assert.deepEqual(resolveWarehouseStorefrontBuyerContext("warehouse", false), {
     viewMode: "warehouse-to-warehouse",
     orderMode: "w2w",
   });
@@ -30,8 +30,8 @@ test("connected Warehouse Owners retain the warehouse-supplier flow", () => {
   );
 });
 
-test("unconnected Warehouse Owners and guests cannot enter an order flow", () => {
-  assert.deepEqual(resolveWarehouseStorefrontBuyerContext("warehouse", false), {
+test("a Warehouse Owner on its own store and guests cannot enter an order flow", () => {
+  assert.deepEqual(resolveWarehouseStorefrontBuyerContext("warehouse", true), {
     viewMode: "view-only",
     orderMode: null,
   });

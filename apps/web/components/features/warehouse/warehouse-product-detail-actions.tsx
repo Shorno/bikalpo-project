@@ -1,7 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Minus, Plus, ShoppingCart } from "lucide-react";
+import { Minus, Plus, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -17,8 +16,6 @@ import {
   writeWarehouseStorefrontCart,
 } from "@/lib/warehouse-storefront-cart";
 import type { WarehouseStorefrontProductDetail } from "@/types/warehouse-storefront";
-import { orpc } from "@/utils/orpc";
-import { getPortalUrl } from "@/lib/portal-urls";
 
 interface WarehouseProductDetailActionsProps {
   product: WarehouseStorefrontProductDetail;
@@ -47,22 +44,15 @@ export function WarehouseProductDetailActions({
   const [mounted, setMounted] = useState(false);
   const role = sessionData?.user?.role as string | undefined;
   const isWarehouseBuyer = role === "warehouse";
-  const { data: supplierConnections, isLoading: connectionsLoading } = useQuery(
-    {
-      ...orpc.warehouse.getMyWarehouseSuppliers.queryOptions({
-        input: { status: "active", search: warehouseSlug, page: 1, limit: 10 },
-      }),
-      enabled: isWarehouseBuyer,
-    },
-  );
-  const activeConnection = supplierConnections?.items?.find(
-    (item: any) =>
-      item.warehouseSlug === warehouseSlug ||
-      item.warehouseId === warehouseSlug,
-  );
+  // No approval: only a wholesaler's own store is view-only (2026-12-15).
+  const sessionWarehouseSlug = (
+    sessionData?.user as { warehouseSlug?: string | null } | undefined
+  )?.warehouseSlug;
   const { viewMode, orderMode } = resolveWarehouseStorefrontBuyerContext(
     role,
-    Boolean(activeConnection),
+    isWarehouseBuyer &&
+      (sessionWarehouseSlug === warehouseSlug ||
+        sessionData?.user?.id === warehouseSlug),
   );
   const storageKey = orderMode
     ? getWarehouseStorefrontCartKey(
@@ -164,25 +154,17 @@ export function WarehouseProductDetailActions({
     toast.success(`Added ${product.name} to cart`);
   };
 
-  if (!mounted || sessionPending || (isWarehouseBuyer && connectionsLoading)) {
+  if (!mounted || sessionPending) {
     return <div className="h-28 animate-pulse rounded-md bg-zinc-100" />;
   }
 
   if (viewMode === "view-only") {
     return (
-      <div className="space-y-4">
-        <div className="rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm leading-6 text-zinc-900">
-          <p className="font-semibold">Supplier connection required</p>
-          <p className="text-zinc-600">
-            Connect with this warehouse before ordering its products.
-          </p>
-        </div>
-        <Button asChild variant="outline" className="h-12 w-full">
-          <Link href={`${getPortalUrl("warehouse")}/dashboard/warehouses`}>
-            <ArrowLeft className="mr-2 size-4" />
-            Open supplier connections
-          </Link>
-        </Button>
+      <div className="rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm leading-6 text-zinc-900">
+        <p className="font-semibold">This is your own store</p>
+        <p className="text-zinc-600">
+          Retailers and other wholesalers order these products from here.
+        </p>
       </div>
     );
   }

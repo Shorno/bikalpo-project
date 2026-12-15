@@ -1301,6 +1301,11 @@ const storeConnectionQueries = {
 // Warehouse Supplier Connections (Warehouse ↔ Warehouse)
 // ────────────────────────────────────────────────────────────────
 
+/**
+ * The wholesaler a wholesaler is ordering from. No approval needed (user,
+ * 2026-12-15): a wholesaler orders from any wholesaler's store exactly as a
+ * retailer does, and following replaces the old connect request.
+ */
 async function getActiveSupplierWarehouseForBuyer(
   buyerWarehouseId: string,
   warehouseKey: string,
@@ -1315,26 +1320,19 @@ async function getActiveSupplierWarehouseForBuyer(
       warehouseAddress: user.warehouseAddress,
       phone: user.phoneNumber,
       image: user.image,
-      connectionId: warehouseWarehouseConnection.id,
     })
     .from(user)
-    .innerJoin(
-      warehouseWarehouseConnection,
-      eq(warehouseWarehouseConnection.supplierWarehouseId, user.id),
-    )
     .where(
       and(
         eq(user.role, "warehouse"),
         or(eq(user.warehouseSlug, key), eq(user.id, key))!,
-        eq(warehouseWarehouseConnection.buyerWarehouseId, buyerWarehouseId),
-        eq(warehouseWarehouseConnection.status, "active"),
       ),
     )
     .limit(1);
 
   if (supplierWarehouse.length === 0) {
-    throw new ORPCError("FORBIDDEN", {
-      message: "You must be approved by this supplier warehouse first.",
+    throw new ORPCError("NOT_FOUND", {
+      message: "This wholesaler could not be found.",
     });
   }
 
@@ -2087,10 +2085,29 @@ const warehouseSupplierConnectionQueries = {
           });
         }
 
+        // Ordering links the two, as for a retailer (user, 2026-12-15): no
+        // approval, and the link is what estimates and customer lists read.
+        const now = new Date();
         await tx
-          .update(warehouseWarehouseConnection)
-          .set({ lastOrderedAt: new Date() })
-          .where(eq(warehouseWarehouseConnection.id, supplier.connectionId));
+          .insert(warehouseWarehouseConnection)
+          .values({
+            buyerWarehouseId,
+            supplierWarehouseId: supplier.id,
+            status: "active",
+            connectedAt: now,
+            lastOrderedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: [
+              warehouseWarehouseConnection.buyerWarehouseId,
+              warehouseWarehouseConnection.supplierWarehouseId,
+            ],
+            set: {
+              status: "active",
+              connectedAt: sql`COALESCE(${warehouseWarehouseConnection.connectedAt}, ${now})`,
+              lastOrderedAt: now,
+            },
+          });
 
         return newOrder!;
       });
