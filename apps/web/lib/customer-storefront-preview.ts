@@ -19,10 +19,8 @@ export function withCustomerStorefrontPreview(
   return hash ? `${previewHref}#${hash}` : previewHref;
 }
 
+/** The public main site for the current host; see warehouse-storefront-url. */
 export function getPublicAppBaseUrl(currentOrigin?: string) {
-  const configuredUrl = process.env.NEXT_PUBLIC_APP_SUBDOMAIN_URL?.trim();
-  if (configuredUrl) return configuredUrl.replace(/\/+$/, "");
-
   return getRootOrigin(currentOrigin);
 }
 
