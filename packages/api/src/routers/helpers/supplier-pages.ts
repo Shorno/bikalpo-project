@@ -705,7 +705,10 @@ async function connectedDetail(
       items: itemsByOrder.get(item.id) ?? 0,
       amount: toNumber(item.total),
       due: orderInvoices.reduce((sum, inv) => sum + toNumber(inv.dueAmount), 0),
-      status: PURCHASE_STATUS_LABELS[stage],
+      status:
+        stage === "invoiced" && item.status === "partially_invoiced"
+          ? "Invoiced (Partial)"
+          : PURCHASE_STATUS_LABELS[stage],
       // Each portal's purchase order detail.
       href:
         portal === "warehouse"

@@ -375,11 +375,11 @@ export default function InvoicingPage() {
           <Table className={isMobile ? "table-fixed text-xs" : undefined}>
             {isMobile ? (
               <colgroup>
-                <col className="w-[26%]" />
-                <col className="w-[26%]" />
-                <col className="w-[17%]" />
-                <col className="w-[13%]" />
-                <col className="w-[18%]" />
+                <col className="w-[38%]" />
+                <col className="w-[20%]" />
+                <col className="w-[12%]" />
+                <col className="w-[15%]" />
+                <col className="w-[15%]" />
               </colgroup>
             ) : null}
             <TableHeader>
@@ -392,8 +392,8 @@ export default function InvoicingPage() {
                     <TableHead
                       key={header.id}
                       className={cn(
-                        "text-xs font-semibold uppercase tracking-wider",
-                        isMobile ? "px-2 text-[10px]" : "px-4",
+                        "text-xs font-semibold uppercase",
+                        isMobile ? "px-1.5 text-[10px]" : "px-4 tracking-wider",
                       )}
                     >
                       {header.isPlaceholder
@@ -422,7 +422,7 @@ export default function InvoicingPage() {
                   {row.getVisibleCells().map((cell) => (
                     <TableCell
                       key={cell.id}
-                      className={isMobile ? "px-2 py-2.5" : "px-4 py-3"}
+                      className={isMobile ? "px-1.5 py-2.5" : "px-4 py-3"}
                     >
                       {flexRender(
                         cell.column.columnDef.cell,

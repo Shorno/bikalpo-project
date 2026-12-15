@@ -250,6 +250,7 @@ export function PurchaseOrderDetailView({
               <PurchaseOrderStatusBadge
                 status={purchase.stage}
                 edited={purchase.edited}
+                partial={purchase.partial}
               />
             ) : (
               <span className="capitalize text-red-700">{order.status}</span>

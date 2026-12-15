@@ -26,6 +26,7 @@ import {
 import {
   CLOSED_PURCHASE_ORDER_STATUSES,
   isPurchaseOrderEdited,
+  isPurchaseOrderPartiallyInvoiced,
   PURCHASE_ORDER_STAGE_STATUSES,
   type PurchaseOrderStage,
   purchaseOrderAwaitsEditApproval,
@@ -259,6 +260,7 @@ export async function listPurchaseOrders(
         purchaseOrderStage(row.status, invoicesByOrder.get(row.id)) ??
         "submitted",
       edited: isPurchaseOrderEdited(row),
+      partial: isPurchaseOrderPartiallyInvoiced(row.status),
       createdAt: row.createdAt,
     })),
     suppliers: [
@@ -543,6 +545,7 @@ export async function purchaseOrderSummary(
   return {
     stage: purchaseOrderStage(result.status, invoices),
     edited: isPurchaseOrderEdited(result),
+    partial: isPurchaseOrderPartiallyInvoiced(result.status),
     awaitingEditApproval: purchaseOrderAwaitsEditApproval(result),
     orderRef: await purchaseOrderEstimateNumber(result.id),
     source: purchaseOrderSourceLabel(result.orderSource),

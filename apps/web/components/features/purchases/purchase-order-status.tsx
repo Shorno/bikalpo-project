@@ -42,19 +42,28 @@ const STATUS: Record<
 
 /**
  * One of the five purchase order statuses. `iconOnly` keeps the label for
- * screen readers and a tooltip, for the narrow mobile list.
+ * screen readers and a tooltip, for the narrow mobile list. A partly
+ * invoiced order reads "Invoiced (Partial)", which takes the place of
+ * "(Edited)" (client 2026-12-14).
  */
 export function PurchaseOrderStatusBadge({
   status,
   edited,
+  partial,
   iconOnly,
 }: {
   status: PurchaseOrderStatus;
   edited?: boolean;
+  partial?: boolean;
   iconOnly?: boolean;
 }) {
   const config = STATUS[status];
-  const label = edited ? `${config.label} (Edited)` : config.label;
+  const label =
+    partial && status === "invoiced"
+      ? `${config.label} (Partial)`
+      : edited
+        ? `${config.label} (Edited)`
+        : config.label;
   return (
     <span
       title={label}

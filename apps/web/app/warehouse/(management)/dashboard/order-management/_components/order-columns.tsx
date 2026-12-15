@@ -77,7 +77,7 @@ function statusBadge(order: OrderRow) {
     };
   if (order.status === "partially_invoiced")
     return {
-      label: "Partially Invoiced",
+      label: "Invoiced (Partial)",
       className: "border-amber-200 bg-amber-50 text-amber-700",
       icon: FileText,
     };

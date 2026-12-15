@@ -275,6 +275,7 @@ export function PurchaseOrderListView({
                     <PurchaseOrderStatusBadge
                       status={order.stage}
                       edited={order.edited}
+                      partial={order.partial}
                       iconOnly={isMobile}
                     />
                   </TableCell>

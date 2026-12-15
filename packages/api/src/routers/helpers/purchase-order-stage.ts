@@ -84,6 +84,14 @@ export function purchaseOrderStage(
   return "accepted";
 }
 
+/**
+ * Some of the accepted quantity is invoiced and the rest is still to come
+ * (client 2026-12-14): the Invoiced step and badge read "Invoiced (Partial)".
+ */
+export function isPurchaseOrderPartiallyInvoiced(status: string) {
+  return status === "partially_invoiced";
+}
+
 /** The wholesaler changed quantities or prices when accepting. */
 export function isPurchaseOrderEdited(order: StageOrder) {
   return !!order.modifiedByWarehouseAt && !order.modificationRejectedAt;
@@ -129,8 +137,9 @@ export type PurchaseOrderTrackingStep = {
 
 /**
  * Order Tracking: the five stages with the time each was reached. An edited
- * acceptance reads "Accepted (Edited)"; some invoices delivered while others
- * are still out reads "Delivered (Partial)".
+ * acceptance reads "Accepted (Edited)"; an order with accepted quantity still
+ * to invoice reads "Invoiced (Partial)". Delivered has no partial state
+ * (client 2026-12-14): the buyer counts what arrived.
  */
 export function purchaseOrderTracking(
   order: StageOrder,
@@ -143,10 +152,7 @@ export function purchaseOrderTracking(
   const deliveredInvoices = invoices.filter(
     (invoice) => invoice.deliveryStatus === "delivered",
   );
-  const partlyDelivered =
-    stage !== "delivered" &&
-    deliveredInvoices.length > 0 &&
-    deliveredInvoices.length < invoices.length;
+  const partlyInvoiced = isPurchaseOrderPartiallyInvoiced(order.status);
 
   return [
     {
@@ -171,9 +177,10 @@ export function purchaseOrderTracking(
     },
     {
       key: "invoiced",
-      label: "Invoiced",
+      label: partlyInvoiced ? "Invoiced (Partial)" : "Invoiced",
       completed: reached >= 2,
       date: earliest(invoices.map((invoice) => invoice.createdAt)),
+      ...(partlyInvoiced ? { tone: "warning" as const } : {}),
     },
     {
       key: "delivering",
@@ -186,7 +193,7 @@ export function purchaseOrderTracking(
     },
     {
       key: "delivered",
-      label: partlyDelivered ? "Delivered (Partial)" : "Delivered",
+      label: "Delivered",
       completed: reached >= 4,
       date:
         toDate(order.deliveredAt) ??

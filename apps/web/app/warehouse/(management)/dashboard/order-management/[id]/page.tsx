@@ -354,6 +354,7 @@ export default function OrderManagementDetailPage() {
               <PurchaseOrderStatusBadge
                 status={purchase.stage}
                 edited={purchase.edited}
+                partial={purchase.partial}
               />
             ) : (
               <span className="text-red-700">Rejected</span>

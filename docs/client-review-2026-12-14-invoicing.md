@@ -105,7 +105,7 @@ Rony and the meeting agreed that orders come before invoices, so Order Managemen
 - The page lives at `/warehouse/dashboard/invoicing`, and `/dispatch-orders` redirects there. The files were moved file by file, because Windows wouldn't rename the folder while the dev server watched it.
 - Sidebar (Supply Management → **Invoicing**), the Orders page button, the order detail's Invoicing button and the wholesaler fulfillment stages all point there. The retailer's own Dispatch Orders is unchanged.
 - Title "Invoicing" with no subtitle. The KPI cards and their chart/trend code are gone. Search, Invoice and Date filters and the All/Ready/Partial/Invoiced tabs stay; the tabs scroll sideways on phones.
-- Columns: ID No · Customer (name, phone) · Location (area, city) · Item ("remaining / accepted", e.g. 4 / 4) · Amount (accepted value) · Status (Ready / Partial / Invoiced) · Action (Invoice / Complete Pickup / Set Delivery Mode, and View). Phones show ID No, Customer, Location, Item and Status.
+- Columns (Phase 2): ID No · Customer (name, phone) · Location (area, city) · Item ("remaining / accepted") · Amount · Status · Action. Replaced on 2026-12-15 by the client's table, see Phase 4.
 - Clicking a row opens the invoicing pop-up when there's something to do; otherwise it opens the order detail. Phase 3 replaces the pop-up with the detail page.
 - Checked in Edge as Algoverse: the old link redirects, the Ready and Invoiced tabs, a row click (pop-up closed without invoicing), a 390px-wide frame, and the Orders page button.
 
@@ -177,6 +177,25 @@ Rony and the meeting agreed that orders come before invoices, so Order Managemen
   - wholesaler Orders list and detail;
   - the Invoicing list's Status.
 - Update `purchase-order-stage.test.ts` for the new labels.
+
+**Done (2026-12-15)**:
+- **Stage helper:** `isPurchaseOrderPartiallyInvoiced(status)` (status `partially_invoiced`).
+  - `purchaseOrderTracking`'s Invoiced step reads "Invoiced (Partial)", in the warning tone, while the order is partly invoiced.
+  - "Delivered (Partial)" is gone; Delivered is always "Delivered".
+- **`partial` flag:** returned next to `stage` / `edited` on the PO list rows and on `purchaseOrderSummary`, which the retailer and wholesaler PO detail and the wholesaler order detail all use.
+- **`PurchaseOrderStatusBadge`:** takes `partial` and shows "Invoiced (Partial)" at the Invoiced stage, in place of "(Edited)" (open question 4). It's passed on:
+  - the PO list and PO detail;
+  - the wholesaler order detail;
+  - the Invoicing page.
+- **Wholesaler Orders list:** its own badge and its Status filter read "Invoiced (Partial)" instead of "Partially Invoiced".
+- **Supplier pages:** the Purchase History status reads "Invoiced (Partial)".
+- **Tests:** `purchase-order-stage.test.ts` was updated and gained a partial test (6 pass).
+
+**Invoicing list per the client's table (2026-12-15, sent during Phase 4):**
+- **Columns:** Order ID · Customer · Location · Items · Amount · Invoice, one value per cell. Gone: the phone under the customer, the city under the area, the Status badge and the Action buttons.
+- **Items** is the number of accepted products, as on the Orders list. **Invoice** reads Full, Partial, or nothing before the first invoice.
+- **Phones** leave out Location so the order number fits.
+- The search, filters and Ready / Partial / Invoiced tabs stay. The row opens the order's invoicing page.
 
 ## Open questions for Rony (defaults used if he doesn't answer)
 

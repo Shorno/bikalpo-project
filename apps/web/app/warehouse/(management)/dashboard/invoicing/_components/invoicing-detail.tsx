@@ -548,6 +548,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
               <PurchaseOrderStatusBadge
                 status={purchase.stage}
                 edited={purchase.edited}
+                partial={purchase.partial}
               />
             ) : (
               <span className="capitalize">{order.status}</span>

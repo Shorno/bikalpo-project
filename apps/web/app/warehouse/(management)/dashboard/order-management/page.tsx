@@ -65,7 +65,7 @@ const STATUSES = [
   { id: "pending", name: "Pending Approval" },
   { id: "approved", name: "Approved" },
   { id: "ready_for_dispatch", name: "Ready for Dispatch" },
-  { id: "partially_invoiced", name: "Partially Invoiced" },
+  { id: "partially_invoiced", name: "Invoiced (Partial)" },
   { id: "invoiced", name: "Invoiced" },
   { id: "processing", name: "Processing" },
   { id: "rejected", name: "Rejected" },

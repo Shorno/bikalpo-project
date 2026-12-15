@@ -1,14 +1,8 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { ArrowRight, FileText } from "lucide-react";
-import Link from "next/link";
 import { cn } from "@/lib/utils";
-import {
-  canShowDispatchAction,
-  customerName,
-  getDispatchActionLabel,
-} from "./dispatch-utils";
+import { customerName } from "./dispatch-utils";
 
 export type DispatchStatus =
   | "ready_for_dispatch"
@@ -90,24 +84,31 @@ export const INVOICING_STATUS: Record<
 const money = (value: string | number) =>
   `৳${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
+/** The Invoice column: Full, Partial, or nothing before the first invoice. */
+const INVOICE_LABEL: Record<DispatchStatus, { label: string; tone: string }> = {
+  ready_for_dispatch: { label: "", tone: "" },
+  partially_invoiced: { label: "Partial", tone: "text-amber-700" },
+  invoiced: { label: "Full", tone: "text-emerald-700" },
+};
+
 /**
- * Invoicing list columns (client 2026-12-14): ID No (the order), Customer,
- * Location, Item, Amount, Status, and the row actions. Phones drop Amount
- * and the actions; the row itself opens the order's invoicing.
+ * Invoicing list (client layout, 2026-12-15): Order ID · Customer ·
+ * Location · Items · Amount · Invoice, one value per cell. Phones leave out
+ * Location so the order number fits. The row opens the order's invoicing
+ * page.
  */
 export function getDispatchColumns(
   isMobile: boolean,
 ): ColumnDef<DispatchOrderRow>[] {
+  const cell = cn("block truncate", isMobile && "text-xs");
   const columns: ColumnDef<DispatchOrderRow>[] = [
     {
       accessorKey: "orderNumber",
-      header: "ID No",
+      header: "Order ID",
       cell: ({ row }) => (
         <span
-          className={cn(
-            "font-medium tabular-nums",
-            isMobile && "block truncate",
-          )}
+          className={cn(cell, "font-medium tabular-nums")}
+          title={row.original.orderNumber}
         >
           {row.original.orderNumber}
         </span>
@@ -117,14 +118,9 @@ export function getDispatchColumns(
       id: "customer",
       header: "Customer",
       cell: ({ row }) => (
-        <div className="min-w-0">
-          <span className="block truncate font-medium">
-            {customerName(row.original)}
-          </span>
-          <span className="block truncate text-xs text-muted-foreground tabular-nums">
-            {row.original.customer.phoneNumber || row.original.shipping.phone}
-          </span>
-        </div>
+        <span className={cell} title={customerName(row.original)}>
+          {customerName(row.original)}
+        </span>
       ),
     },
     {
@@ -132,109 +128,51 @@ export function getDispatchColumns(
       header: "Location",
       cell: ({ row }) => {
         const { area, city } = row.original.shipping;
-        const cityLabel = city && city !== "N/A" ? city : null;
         return (
-          <div className="min-w-0">
-            <span className="block truncate">{area || cityLabel || "—"}</span>
-            {area && cityLabel ? (
-              <span className="block truncate text-xs text-muted-foreground">
-                {cityLabel}
-              </span>
-            ) : null}
-          </div>
+          <span className={cell}>
+            {area || (city && city !== "N/A" ? city : "—")}
+          </span>
         );
       },
     },
     {
-      // Still to invoice out of the accepted quantity: what matters here.
-      id: "item",
-      header: () => <div className="text-right">Item</div>,
+      // Products the seller accepted, as the Orders list counts Items.
+      id: "items",
+      header: () => <div className="text-right">Items</div>,
+      cell: ({ row }) => (
+        <span className={cn(cell, "text-right tabular-nums")}>
+          {row.original.items.filter((item) => item.approvedQty > 0).length}
+        </span>
+      ),
+    },
+    {
+      id: "amount",
+      header: () => <div className="text-right">Amount</div>,
+      cell: ({ row }) => (
+        <span className={cn(cell, "text-right tabular-nums")}>
+          {isMobile
+            ? Number(row.original.progress.approvedTotal || 0).toLocaleString(
+                "en-IN",
+                { maximumFractionDigits: 0 },
+              )
+            : money(row.original.progress.approvedTotal)}
+        </span>
+      ),
+    },
+    {
+      id: "invoice",
+      header: "Invoice",
       cell: ({ row }) => {
-        const { remainingQty, approvedQty } = row.original.progress;
+        const shown = INVOICE_LABEL[row.original.status];
         return (
-          <div
-            className="text-right tabular-nums"
-            title={`${remainingQty} of ${approvedQty} accepted still to invoice`}
-          >
-            <span className="font-medium">{remainingQty}</span>
-            <span className="text-muted-foreground"> / {approvedQty}</span>
-          </div>
+          <span className={cn(cell, "font-medium", shown.tone)}>
+            {shown.label}
+          </span>
         );
       },
     },
   ];
-
-  if (!isMobile) {
-    columns.push({
-      id: "amount",
-      header: () => <div className="text-right">Amount</div>,
-      cell: ({ row }) => (
-        <div className="text-right font-medium tabular-nums">
-          {money(row.original.progress.approvedTotal)}
-        </div>
-      ),
-    });
-  }
-
-  columns.push({
-    id: "status",
-    header: () => (
-      <div className={isMobile ? "text-right" : undefined}>Status</div>
-    ),
-    cell: ({ row }) => {
-      const shown = INVOICING_STATUS[row.original.status];
-      return (
-        <div className={isMobile ? "text-right" : undefined}>
-          <span
-            className={cn(
-              "inline-flex items-center rounded-md border font-medium",
-              isMobile ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-xs",
-              shown.tone,
-            )}
-          >
-            {shown.label}
-          </span>
-        </div>
-      );
-    },
-  });
-
-  if (!isMobile) {
-    columns.push({
-      id: "actions",
-      header: () => <div className="text-right">Action</div>,
-      cell: ({ row }) => {
-        const order = row.original;
-        const showDispatch = canShowDispatchAction(order);
-        return (
-          // The row opens the invoicing; these buttons stop that click.
-          <div
-            className="flex flex-wrap items-center justify-end gap-1.5"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-            role="presentation"
-          >
-            {showDispatch ? (
-              <Link
-                href={`/warehouse/dashboard/invoicing/${order.id}`}
-                className="inline-flex h-8 items-center gap-1 rounded-md bg-violet-600 px-2.5 text-xs font-medium text-white transition-colors hover:bg-violet-700"
-              >
-                <FileText className="size-3" />
-                {getDispatchActionLabel(order)}
-              </Link>
-            ) : null}
-            <Link
-              href={`/warehouse/dashboard/order-management/${order.id}`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
-            >
-              View
-              <ArrowRight className="size-3" />
-            </Link>
-          </div>
-        );
-      },
-    });
-  }
-
-  return columns;
+  return isMobile
+    ? columns.filter((column) => column.id !== "location")
+    : columns;
 }

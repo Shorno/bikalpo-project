@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  isPurchaseOrderPartiallyInvoiced,
   purchaseOrderAwaitsEditApproval,
   purchaseOrderStage,
   purchaseOrderTracking,
@@ -42,7 +43,7 @@ test("an invoiced order is delivering once an invoice is out or delivered", () =
   );
 });
 
-test("tracking marks an edited acceptance and a partial delivery", () => {
+test("tracking marks an edited acceptance; Delivered has no partial state", () => {
   const steps = purchaseOrderTracking(
     {
       status: "invoiced",
@@ -68,12 +69,29 @@ test("tracking marks an edited acceptance and a partial delivery", () => {
       ["accepted", "Accepted (Edited)", true],
       ["invoiced", "Invoiced", true],
       ["delivering", "Delivering", true],
-      ["delivered", "Delivered (Partial)", false],
+      ["delivered", "Delivered", false],
     ],
   );
   assert.equal(steps[1]?.tone, "warning");
   assert.equal(steps[2]?.date?.toISOString(), "2026-03-26T11:40:00.000Z");
   assert.equal(steps[3]?.date?.toISOString(), "2026-03-27T15:06:00.000Z");
+});
+
+test("a partly invoiced order reads Invoiced (Partial)", () => {
+  const steps = purchaseOrderTracking(
+    { status: "partially_invoiced", createdAt: "2026-03-25T09:10:00Z" },
+    [{ createdAt: "2026-03-26T11:40:00Z", deliveryStatus: "not_assigned" }],
+  );
+  assert.equal(steps[2]?.label, "Invoiced (Partial)");
+  assert.equal(steps[2]?.completed, true);
+  assert.equal(steps[2]?.tone, "warning");
+  assert.equal(steps[3]?.completed, false);
+  assert.equal(isPurchaseOrderPartiallyInvoiced("partially_invoiced"), true);
+  assert.equal(isPurchaseOrderPartiallyInvoiced("invoiced"), false);
+  assert.equal(
+    purchaseOrderTracking({ status: "invoiced", createdAt: null })[2]?.label,
+    "Invoiced",
+  );
 });
 
 test("a pending edit waits for the retailer's approval", () => {
