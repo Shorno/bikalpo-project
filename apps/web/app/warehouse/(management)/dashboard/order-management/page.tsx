@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -106,9 +106,9 @@ function shortOrderId(orderNumber: string) {
 
 /**
  * The wholesaler's Orders list (client review 2026-12-12): the Purchase
- * Orders filter, the order-type tabs, 30 rows a page and the columns Order
- * ID, Customer, Type, Items, Amount, Status, Action. On a phone it follows the
- * retailer's Purchase Orders list.
+ * Orders filter, the order-type tabs and 30 rows a page. Columns per the
+ * client's table (2026-12-15): Order ID, Customer, Type, Qty, Amount, Status,
+ * one value per cell; a row click opens the order.
  */
 export default function WarehouseOrderManagementPage() {
   const router = useRouter();
@@ -157,9 +157,11 @@ export default function WarehouseOrderManagementPage() {
     set(value);
     setPage(1);
   };
+  // Six columns fit a phone only with tighter cell padding.
+  const cellPad = isMobile ? "px-1.5" : undefined;
   const detailHref = (id: number) =>
     `/warehouse/dashboard/order-management/${id}`;
-  const columns = isMobile ? 5 : 7;
+  const columns = 6;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -261,33 +263,26 @@ export default function WarehouseOrderManagementPage() {
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
           {isMobile ? (
             <colgroup>
-              <col className="w-[28%]" />
-              <col className="w-[31%]" />
+              <col className="w-[24%]" />
+              <col className="w-[24%]" />
+              <col className="w-[17%]" />
+              <col className="w-[9%]" />
+              <col className="w-[16%]" />
               <col className="w-[10%]" />
-              <col className="w-[18%]" />
-              <col className="w-[13%]" />
             </colgroup>
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              <TableHead>Order ID</TableHead>
-              <TableHead>Customer</TableHead>
-              {/* Below 1280px the type moves under the customer name. */}
-              {isMobile ? null : (
-                <TableHead className="max-xl:hidden">Type</TableHead>
-              )}
-              <TableHead className="text-right">
-                {isMobile ? "Item" : "Items"}
-              </TableHead>
-              <TableHead className="text-right">Amount</TableHead>
+              <TableHead className={cellPad}>Order ID</TableHead>
+              <TableHead className={cellPad}>Customer</TableHead>
+              <TableHead className={cellPad}>Type</TableHead>
+              <TableHead className={cn("text-right", cellPad)}>Qty</TableHead>
+              <TableHead className={cn("text-right", cellPad)}>Amount</TableHead>
               <TableHead
-                className={isMobile ? "text-center" : "pl-6 max-xl:pl-3"}
+                className={isMobile ? "px-1 text-center" : "pl-6 max-xl:pl-3"}
               >
                 {isMobile ? <span className="sr-only">Status</span> : "Status"}
               </TableHead>
-              {isMobile ? null : (
-                <TableHead className="text-right">Action</TableHead>
-              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -336,7 +331,9 @@ export default function WarehouseOrderManagementPage() {
                     className="cursor-pointer"
                     onClick={() => router.push(href)}
                   >
-                    <TableCell className="whitespace-nowrap tabular-nums">
+                    <TableCell
+                      className={cn("whitespace-nowrap tabular-nums", cellPad)}
+                    >
                       <Link
                         href={href}
                         title={order.orderNumber}
@@ -351,66 +348,42 @@ export default function WarehouseOrderManagementPage() {
                           : order.orderNumber}
                       </Link>
                     </TableCell>
-                    <TableCell className={cn(isMobile && "truncate")}>
+                    <TableCell className={cn("font-medium", cellPad)}>
                       <p
-                        className={cn(
-                          "font-medium",
-                          isMobile ? "truncate" : "max-w-56 truncate",
-                        )}
+                        className={isMobile ? "truncate" : "max-w-56 truncate"}
                         title={order.customerName}
                       >
                         {order.customerName}
                       </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {isMobile ? (
-                          type
-                        ) : (
-                          <>
-                            <span className="max-xl:hidden">
-                              {order.shippingPhone}
-                            </span>
-                            <span className="xl:hidden">{type}</span>
-                          </>
-                        )}
-                      </p>
                     </TableCell>
-                    {isMobile ? null : (
-                      <TableCell className="text-muted-foreground max-xl:hidden">
-                        {type}
-                      </TableCell>
-                    )}
-                    <TableCell className="text-right tabular-nums">
-                      {order.itemCount}
+                    <TableCell
+                      className={cn(
+                        "text-muted-foreground",
+                        cellPad,
+                        isMobile && "truncate",
+                      )}
+                      title={type}
+                    >
+                      {type}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">
+                    <TableCell className={cn("text-right tabular-nums", cellPad)}>
+                      {order.quantity}
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        "whitespace-nowrap text-right font-medium tabular-nums",
+                        cellPad,
+                      )}
+                    >
                       {isMobile
                         ? Number(order.total || 0).toLocaleString("en-IN")
                         : money(order.total)}
                     </TableCell>
                     <TableCell
-                      className={isMobile ? "text-center" : "pl-6 max-xl:pl-3"}
+                      className={isMobile ? "px-1 text-center" : "pl-6 max-xl:pl-3"}
                     >
                       <OrderStatusBadge order={order} iconOnly={isMobile} />
                     </TableCell>
-                    {isMobile ? null : (
-                      <TableCell className="text-right">
-                        <Button
-                          asChild
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 gap-1 px-2 text-primary"
-                        >
-                          <Link
-                            href={href}
-                            aria-label={`View order ${order.orderNumber}`}
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            View
-                            <ArrowRight className="size-3.5" />
-                          </Link>
-                        </Button>
-                      </TableCell>
-                    )}
                   </TableRow>
                 );
               })

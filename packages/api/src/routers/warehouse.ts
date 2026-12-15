@@ -3009,6 +3009,8 @@ const orderQueries = {
                 orderId: orderItem.orderId,
                 id: orderItem.id,
                 productName: orderItem.productName,
+                quantity: orderItem.quantity,
+                modifiedQty: orderItem.modifiedQty,
               })
               .from(orderItem)
               .where(inArray(orderItem.orderId, orderIds)),
@@ -3053,9 +3055,17 @@ const orderQueries = {
         : [];
 
       const itemCounts = new Map<number, number>();
+      // Qty column (client 2026-12-15): units ordered, the wholesaler's
+      // edited quantity when it changed one.
+      const quantities = new Map<number, number>();
       const firstItems = new Map<number, string>();
       for (const item of items) {
         itemCounts.set(item.orderId, (itemCounts.get(item.orderId) ?? 0) + 1);
+        quantities.set(
+          item.orderId,
+          (quantities.get(item.orderId) ?? 0) +
+            (item.modifiedQty ?? item.quantity),
+        );
         if (!firstItems.has(item.orderId))
           firstItems.set(item.orderId, item.productName);
       }
@@ -3100,6 +3110,7 @@ const orderQueries = {
               o.buyerName ||
               o.shippingName,
             itemCount: itemCounts.get(o.id) ?? 0,
+            quantity: quantities.get(o.id) ?? 0,
             type:
               o.orderSource === "direct" && o.buyerHasSalesman
                 ? ("salesman" as const)

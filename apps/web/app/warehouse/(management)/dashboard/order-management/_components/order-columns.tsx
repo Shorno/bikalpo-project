@@ -22,6 +22,8 @@ export type OrderRow = {
   total: string | number;
   status: string;
   itemCount: number;
+  /** Units ordered (edited quantity where the wholesaler changed it). */
+  quantity: number;
   firstItemName: string | null;
   requiresBuyerAcceptance?: boolean;
   invoicePrepared?: boolean;
@@ -169,7 +171,7 @@ export const ORDER_TYPE_LABELS: Record<string, string> = {
   direct: "Direct",
   salesman: "Salesman",
   estimate: "Estimate",
-  pre_order: "Pre-order",
+  pre_order: "Pre-Order",
 };
 
 /** The order's status; `iconOnly` keeps the label for screen readers. */
