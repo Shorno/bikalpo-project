@@ -117,7 +117,12 @@ export const cloudinaryRouter = {
     .input(
       z.object({
         file: z.string().min(1),
-        folder: z.enum(["purchase-order-proofs", "manual-purchases", "estimates"]),
+        folder: z.enum([
+          "purchase-order-proofs",
+          "manual-purchases",
+          "estimates",
+          "invoice-proofs",
+        ]),
       }),
     )
     .handler(async ({ input }) => {

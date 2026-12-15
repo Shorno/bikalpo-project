@@ -146,6 +146,26 @@ Rony and the meeting agreed that orders come before invoices, so Order Managemen
 - The list row and its action button open this page. The order detail's Invoicing button opens this order's page.
 - `DispatchOrderModal`, `DispatchItemTable` and the Full/Partial cards are removed.
 
+**Matched to the client's mockup (2026-12-15)**, which the user shared after Phase 3. The page now runs top to bottom:
+- **Header:** `[← Back] ORDER #<order> [X]`.
+- **Info:** ID (the order number, which is the PO number in this app), Invoice Date ("11:30 PM, 25-Jul-2026", now while invoicing), Source / Ref (estimate number with the source in brackets), Status (the PO stage badge) on the left. Customer with User ID (application number), Mobile, Area, Payment / Ref (method / Paid, Partial or Unpaid) on the right.
+- **Delivery mode bar:** Self Pickup (the mockup's default) · Internal Delivery · 3rd Party Delivery.
+  - Internal Delivery saves the invoice straight into the internal delivery queue (`fulfillmentMode` `internal_delivery`), skipping Delivery Management's type choice.
+  - 3rd Party is shown disabled ("coming soon"), the same as in Delivery Management.
+- **Item Dispatch Control:** Product ID · Product (with size) · Ordered (with unit) · Invoice (faded stock) · Remaining.
+  - Below it are this invoice's Subtotal, Discount (x%), VAT, Delivery Charge, Other Charge and Grand Total, worked out the same way as the server's `calculateDispatchInvoiceSnapshot`.
+  - `getOrderDetail.invoicing.charges` returns the order totals and what earlier invoices already took.
+  - We use Product ID instead of the mockup's SKU, per the earlier review.
+- **Note + Upload Proof** beside the **Payment Summary** (Grand Total, Paid Amount, Balance Amount for this invoice).
+  - The note is saved as the invoice's `admin_notes`.
+  - Files are saved in the new `invoice.proofs` column (migration 0111, applied) and uploaded to the `invoice-proofs` folder.
+- **Order Flow Tracker:** the PO tracking steps.
+- **Actions:**
+  - Cancel goes back to the list.
+  - Save Draft keeps the quantities, mode, note and files in this browser (localStorage) until Generate.
+  - Generate creates the invoice and shows a View Invoice link.
+- The Order Details and Invoice Summary panels were dropped because the mockup doesn't have them. The invoices stay on the order detail page.
+
 ### Phase 4: Partial status
 - `purchaseOrderTracking`:
   - the Invoiced step reads **"Invoiced (Partial)"** while the order has invoices but un-invoiced accepted quantity left (status `partially_invoiced`);

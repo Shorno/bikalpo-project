@@ -15,7 +15,7 @@ function isOwnCloudinaryUrl(url: string) {
   );
 }
 
-const proofSchema = z.object({
+export const proofSchema = z.object({
   url: z.string().url().max(500).refine(isOwnCloudinaryUrl, {
     message: "Upload the file through Bikalpo first",
   }),

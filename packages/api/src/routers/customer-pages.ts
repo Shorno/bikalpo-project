@@ -146,7 +146,8 @@ type Customer = {
   orders: OrderRow[];
 };
 
-async function sellerCodes(userIds: string[]) {
+/** User ID per customer: their wholesaler or retailer application number. */
+export async function sellerCodes(userIds: string[]) {
   const codes = new Map<string, string>();
   if (userIds.length === 0) return codes;
   const [warehouses, shops] = await Promise.all([

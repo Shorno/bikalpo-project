@@ -4,6 +4,7 @@ import {
     decimal,
     index,
     integer,
+    jsonb,
     pgEnum,
     pgTable,
     serial,
@@ -12,7 +13,12 @@ import {
     varchar,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
-import { order, orderItem, orderPaymentPlanEnum } from "./order";
+import {
+    order,
+    orderItem,
+    orderPaymentPlanEnum,
+    type PurchaseOrderProof,
+} from "./order";
 import { product } from "./product";
 import { productVariant } from "./product-variant";
 
@@ -161,6 +167,8 @@ export const invoice = pgTable(
         // Notes
         customerNotes: text("customer_notes"),
         adminNotes: text("admin_notes"),
+        /** Proof files (PDF / photo) the seller attached on the Invoicing page. */
+        proofs: jsonb("proofs").$type<PurchaseOrderProof[]>(),
 
         // Timestamps
         createdAt: timestamp("created_at").defaultNow().notNull(),

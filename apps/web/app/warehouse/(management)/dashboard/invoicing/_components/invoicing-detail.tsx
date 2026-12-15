@@ -5,20 +5,27 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  ExternalLink,
   FileText,
+  FileUp,
+  ImageIcon,
   Loader2,
   Package,
-  Truck,
+  Save,
+  X,
+  XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
 import {
-  Field,
+  Amount,
   Panel,
 } from "@/components/features/purchases/purchase-order-detail-view";
+import type { PurchaseOrderProof } from "@/components/features/purchases/purchase-order-notes";
+import { PurchaseOrderStatusBadge } from "@/components/features/purchases/purchase-order-status";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -29,68 +36,179 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { fileToDataUrl } from "@/lib/cloudinary";
 import { cn } from "@/lib/utils";
-import { orpc } from "@/utils/orpc";
+import { client, orpc } from "@/utils/orpc";
 import { ORDER_TYPE_LABELS } from "../../order-management/_components/order-columns";
-import { INVOICING_STATUS } from "./dispatch-columns";
 
 const LIST_HREF = "/warehouse/dashboard/invoicing";
+const MAX_PROOFS = 5;
+const MAX_BYTES = 10 * 1024 * 1024;
 
-type FulfillmentMode = "delivery" | "self_pickup";
+/** Self Pickup · Internal Delivery · 3rd Party Delivery (client mockup). */
+type DeliveryOption = "self_pickup" | "internal_delivery" | "third_party";
 type Detail = Awaited<ReturnType<typeof orpc.warehouse.getOrderDetail.call>>;
 type Item = Detail["order"]["items"][number];
+type Invoicing = NonNullable<Detail["invoicing"]>;
+
+type Draft = {
+  typed: Record<number, number>;
+  mode: DeliveryOption;
+  note: string;
+  proofs: PurchaseOrderProof[];
+  savedAt: string;
+};
+
+const PAYMENT_METHODS: Record<string, string> = {
+  cash_on_delivery: "Cash",
+  bkash: "bKash",
+  nagad: "Nagad",
+  bank_transfer: "Bank Transfer",
+  card: "Card",
+};
+
+const draftKey = (orderId: number) => `bikalpo:invoicing-draft:${orderId}`;
 
 const toNumber = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const money = (value: number) =>
-  `৳${(Math.round(value * 100) / 100).toLocaleString("en-IN")}`;
-
-function formatDate(value: string | Date | null | undefined) {
+/** "11:30 PM, 25-Jul-2026", as in the client's layout. */
+function formatInvoiceDate(value: string | Date | null | undefined) {
   if (!value) return "—";
-  return new Date(value).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
+  const date = new Date(value);
+  const time = date.toLocaleTimeString("en-US", {
     hour: "numeric",
     minute: "2-digit",
   });
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = date.toLocaleString("en-US", { month: "short" });
+  return `${time}, ${day}-${month}-${date.getFullYear()}`;
 }
 
-const deliveryLabel = (
-  invoice: NonNullable<Detail["invoicing"]>["invoices"][number],
-) => {
-  if (invoice.deliveryStatus === "delivered") return "Delivered";
-  if (invoice.awaitingPickup) return "Awaiting pickup";
-  if (invoice.needsFulfillmentConfig) return "Choose delivery mode";
-  if (invoice.fulfillmentMode === "self_pickup") return "Self pickup";
-  return "Delivery";
-};
+const rateLabel = (rate: number | undefined) =>
+  rate && rate > 0 ? ` (${rate}%)` : "";
 
 /**
- * One order's invoicing (client 2026-12-14), laid out like the order detail:
- * the order's header, the accepted lines, the invoices made so far, then
- * Invoicing: Accepted · Invoice (faded stock until typed) · Remaining.
- * Remaining starts at what is still un-invoiced and drops as you type, so a
- * part can be invoiced now and the rest later.
+ * The next invoice's charges, worked out as the server's
+ * calculateDispatchInvoiceSnapshot will save them: discount and VAT in
+ * proportion to the order (the rest of them on the last invoice), delivery
+ * and other charge whole on the first invoice, no delivery on a self pickup.
+ */
+function previewCharges(input: {
+  charges: Invoicing["charges"];
+  subtotal: number;
+  fullyInvoiced: boolean;
+  hasExistingInvoices: boolean;
+  selfPickup: boolean;
+}) {
+  const { charges } = input;
+  if (input.subtotal <= 0) {
+    return {
+      discount: 0,
+      vat: 0,
+      delivery: 0,
+      other: 0,
+      grandTotal: 0,
+      paid: 0,
+    };
+  }
+  const share = (total: number, allocated: number) => {
+    const left = Math.max(0, total - allocated);
+    if (input.fullyInvoiced) return left;
+    if (charges.approvedSubtotal <= 0) return 0;
+    return Math.min(
+      left,
+      Math.round((total * input.subtotal * 100) / charges.approvedSubtotal) /
+        100,
+    );
+  };
+  const discount = share(charges.discount, charges.allocatedDiscount);
+  const vat = share(charges.taxAmount, charges.allocatedTaxAmount);
+  const delivery =
+    input.selfPickup || input.hasExistingInvoices
+      ? 0
+      : charges.deliveryFee + charges.shippingFee;
+  const other = input.hasExistingInvoices ? 0 : charges.otherCharge;
+  const grandTotal = Math.max(
+    0,
+    input.subtotal - discount + vat + delivery + other,
+  );
+  const paid = Math.min(
+    grandTotal,
+    Math.max(0, charges.paidAmount - charges.allocatedPaidAmount),
+  );
+  return { discount, vat, delivery, other, grandTotal, paid };
+}
+
+/**
+ * One order's invoicing, laid out as the client's mockup (2026-12-15):
+ * Info, the delivery mode, Item Dispatch Control (Ordered · Invoice with the
+ * stock faded in the box · Remaining), the invoice's charges, Note / Upload
+ * Proof beside the Payment Summary, the order flow, then Cancel · Save Draft
+ * · Generate. Remaining drops as you type, so a part can be invoiced now and
+ * the rest later.
  */
 export function InvoicingDetail({ orderId }: { orderId: number }) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
   const [typed, setTyped] = useState<Record<number, number>>({});
-  const [mode, setMode] = useState<FulfillmentMode>("delivery");
+  const [mode, setMode] = useState<DeliveryOption>("self_pickup");
+  const [note, setNote] = useState("");
+  const [proofs, setProofs] = useState<PurchaseOrderProof[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
   const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null);
-  const [savedForDelivery, setSavedForDelivery] = useState<string | null>(null);
+  const [created, setCreated] = useState<{
+    id: number;
+    number: string;
+    mode: string;
+  } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const draftLoaded = useRef(false);
 
   const detail = useQuery({
     queryKey: ["warehouse", "order-management-detail", orderId],
     queryFn: () => orpc.warehouse.getOrderDetail.call({ orderId }),
     enabled: Number.isFinite(orderId),
   });
+
+  // A saved draft comes back once the order has loaded, capped at what is
+  // still left to invoice.
+  useEffect(() => {
+    const invoicing = detail.data?.invoicing;
+    if (draftLoaded.current || !invoicing) return;
+    draftLoaded.current = true;
+    try {
+      const raw = window.localStorage.getItem(draftKey(orderId));
+      if (!raw) return;
+      const draft = JSON.parse(raw) as Draft;
+      const left = new Map(
+        invoicing.lines.map((line) => [line.orderItemId, line.remainingQty]),
+      );
+      setTyped(
+        Object.fromEntries(
+          Object.entries(draft.typed ?? {})
+            .map(([id, qty]) => [
+              Number(id),
+              Math.min(left.get(Number(id)) ?? 0, Number(qty) || 0),
+            ])
+            .filter(([, qty]) => qty > 0),
+        ),
+      );
+      if (draft.mode && draft.mode !== "third_party") setMode(draft.mode);
+      setNote(draft.note ?? "");
+      setProofs(Array.isArray(draft.proofs) ? draft.proofs : []);
+      setDraftSavedAt(draft.savedAt ?? null);
+    } catch {
+      window.localStorage.removeItem(draftKey(orderId));
+    }
+  }, [detail.data, orderId]);
 
   const refresh = () => {
     queryClient.invalidateQueries({
@@ -104,21 +222,29 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     });
   };
 
-  const createInvoice = useMutation({
+  const generate = useMutation({
     mutationFn: (
       input: Parameters<typeof orpc.warehouse.confirmDispatch.call>[0],
     ) => orpc.warehouse.confirmDispatch.call(input),
-    onSuccess: (result) => {
-      toast.success(result.message || "Invoice created");
-      setTyped({});
+    onSuccess: (result, input) => {
+      toast.success(result.message || "Invoice generated");
+      if (input.mode === "create") {
+        window.localStorage.removeItem(draftKey(orderId));
+        setDraftSavedAt(null);
+        setTyped({});
+        setNote("");
+        setProofs([]);
+        setCreated({
+          id: result.invoiceId,
+          number: result.invoiceNumber,
+          mode: result.fulfillmentMode,
+        });
+      }
       setOtp("");
-      setSavedForDelivery(
-        result.fulfillmentMode === "delivery" ? result.invoiceNumber : null,
-      );
       refresh();
     },
     onError: (error) =>
-      toast.error(error.message || "Could not create the invoice"),
+      toast.error(error.message || "Could not generate the invoice"),
   });
 
   const verifyPickup = useMutation({
@@ -136,7 +262,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     return (
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
         <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-36 w-full" />
+        <Skeleton className="h-40 w-full" />
         <Skeleton className="h-56 w-full" />
       </div>
     );
@@ -158,17 +284,17 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     );
   }
 
-  const { order, invoicing, sourceEstimate } = data;
+  const { order, invoicing, sourceEstimate, purchase } = data;
   const lineOf = new Map(
     (invoicing?.lines ?? []).map((line) => [line.orderItemId, line]),
   );
   const rateOf = (item: Item) =>
     toNumber(item.modifiedUnitPrice ?? item.unitPrice);
   const remainingOf = (item: Item) => lineOf.get(item.id)?.remainingQty ?? 0;
-  const acceptedOf = (item: Item) =>
+  const orderedOf = (item: Item) =>
     lineOf.get(item.id)?.approvedQty ?? item.approvedQty;
   // Lines the seller accepted none of don't take part in invoicing.
-  const lines = order.items.filter((item) => acceptedOf(item) > 0);
+  const lines = order.items.filter((item) => orderedOf(item) > 0);
 
   const invoices = invoicing?.invoices ?? [];
   const pickupInvoice = invoices.find((invoice) => invoice.awaitingPickup);
@@ -181,26 +307,45 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   );
   const canInvoice =
     !!invoicing?.eligible && totalRemaining > 0 && !pickupInvoice;
-  const status = invoicing?.status ?? "ready_for_dispatch";
-  const shown = INVOICING_STATUS[status];
+  const busy = generate.isPending || verifyPickup.isPending || uploading;
 
-  const acceptedValue = lines.reduce(
-    (sum, item) => sum + acceptedOf(item) * rateOf(item),
-    0,
-  );
-  const invoicedValue = invoices.reduce(
-    (sum, invoice) => sum + toNumber(invoice.grandTotal),
-    0,
-  );
-  const typedTotal = lines.reduce(
-    (sum, item) => sum + (typed[item.id] ?? 0) * rateOf(item),
-    0,
-  );
   const typedLines = lines
     .map((item) => ({ orderItemId: item.id, quantity: typed[item.id] ?? 0 }))
     .filter((line) => line.quantity > 0);
-  const busy = createInvoice.isPending || verifyPickup.isPending;
+  const subtotal = lines.reduce(
+    (sum, item) => sum + (typed[item.id] ?? 0) * rateOf(item),
+    0,
+  );
+  const fullyInvoiced = (invoicing?.lines ?? []).every(
+    (line) => line.remainingQty - (typed[line.orderItemId] ?? 0) <= 0,
+  );
+  const charges = invoicing
+    ? previewCharges({
+        charges: invoicing.charges,
+        subtotal,
+        fullyInvoiced,
+        hasExistingInvoices: invoices.length > 0,
+        selfPickup: mode === "self_pickup",
+      })
+    : null;
+  const rates = invoicing?.charges.rates ?? null;
+
+  const unitOf = (item: Item) =>
+    item.quantityUnit ? ` ${item.quantityUnit}` : "";
   const latestInvoice = invoices.at(-1);
+  const customerCode = invoicing?.customerCode;
+  const sourceLabel = ORDER_TYPE_LABELS[order.type ?? "direct"] ?? "Direct";
+  const area =
+    [order.shippingArea, order.shippingCity]
+      .filter((part) => part && part !== "N/A")
+      .join(", ") || "—";
+  const payment = purchase.payment;
+  const paymentState =
+    payment.total > 0 && payment.due <= 0
+      ? "Paid"
+      : payment.paid > 0
+        ? "Partial"
+        : "Unpaid";
 
   const setTypedQty = (item: Item, raw: string) => {
     setTyped((current) => {
@@ -223,18 +368,64 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       ),
     );
 
+  const saveDraft = () => {
+    const savedAt = new Date().toISOString();
+    const draft: Draft = { typed, mode, note, proofs, savedAt };
+    window.localStorage.setItem(draftKey(orderId), JSON.stringify(draft));
+    setDraftSavedAt(savedAt);
+    toast.success("Draft saved on this device");
+  };
+
   const submit = () => {
     if (typedLines.length === 0) {
       toast.error("Type how many to invoice for at least one product");
       return;
     }
-    createInvoice.mutate({
+    if (mode === "third_party") {
+      toast.error("3rd party delivery is coming soon");
+      return;
+    }
+    generate.mutate({
       mode: "create",
       orderId: order.id,
       strategy: "partial",
       items: typedLines,
       fulfillmentMode: mode,
+      note: note.trim() || undefined,
+      proofs: proofs.length > 0 ? proofs : undefined,
     });
+  };
+
+  const upload = async (file?: File) => {
+    if (!file) return;
+    if (file.size > MAX_BYTES) {
+      toast.error("The file must be 10 MB or smaller");
+      return;
+    }
+    setUploading(true);
+    try {
+      const result = await client.cloudinary.uploadDocument({
+        file: await fileToDataUrl(file),
+        folder: "invoice-proofs",
+      });
+      if (!result.success || !result.kind) throw new Error(result.error);
+      const kind = result.kind;
+      setProofs((current) => [
+        ...current,
+        {
+          url: result.url,
+          name: file.name,
+          kind,
+          size: result.size,
+          uploadedAt: new Date().toISOString(),
+        },
+      ]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
   };
 
   /** The Invoice box: current stock as faded text until the seller types. */
@@ -249,7 +440,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
         max={remaining}
         value={typed[item.id] ?? ""}
         placeholder={stock.toLocaleString("en-IN")}
-        disabled={busy || remaining <= 0}
+        disabled={busy || !canInvoice || remaining <= 0}
         aria-label={`Quantity of ${item.productName} to invoice, ${stock} in stock`}
         title={`${stock} in stock, ${remaining} left to invoice`}
         onChange={(event) => setTypedQty(item, event.target.value)}
@@ -264,207 +455,125 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     );
   };
 
-  const lineName = (item: Item) => (
+  const productName = (item: Item) => (
     <>
       {item.productName}
       {item.saleType ? (
         <span className="text-muted-foreground"> - {item.saleType}</span>
+      ) : null}
+      {item.variantSize ? (
+        <span className="block text-xs font-normal text-muted-foreground">
+          {item.variantSize}
+        </span>
       ) : null}
     </>
   );
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-      <header className="flex flex-wrap items-center gap-2">
+      <header className="grid grid-cols-[auto_1fr_auto] items-center gap-2">
         <Button asChild variant="outline" size="sm">
           <Link href={LIST_HREF}>
             <ArrowLeft className="size-4" />
             Back
           </Link>
         </Button>
-        <h1 className="min-w-0 truncate text-base font-semibold sm:text-lg">
-          Invoicing · {order.orderNumber}
+        <h1 className="truncate text-center text-base font-semibold sm:text-lg">
+          ORDER #{order.orderNumber}
         </h1>
-        <span
-          className={cn(
-            "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium",
-            shown.tone,
-          )}
+        <Button
+          asChild
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          aria-label="Close"
         >
-          {shown.label}
-        </span>
+          <Link href={LIST_HREF}>
+            <X className="size-4" />
+          </Link>
+        </Button>
       </header>
 
-      <Panel title="Order Information">
-        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
-          <Field label="Order ID" mono>
+      <Panel title="Info">
+        {/* Left column: ID, Invoice Date, Source / Ref, Status. Right:
+            Customer, Mobile, Area, Payment / Ref (client layout). On phones
+            one column in the layout's reading order. */}
+        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-flow-row-dense sm:grid-cols-2">
+          <InfoRow side="left" label="ID" mono>
             <Link
               href={`/warehouse/dashboard/order-management/${order.id}`}
               className="text-primary underline-offset-4 hover:underline"
             >
               {order.orderNumber}
             </Link>
-          </Field>
-          <Field label="Customer">{order.customerName || "—"}</Field>
-          <Field label="Mobile" mono>
+          </InfoRow>
+          <InfoRow side="right" label="Customer">
+            {order.customerName || "—"}
+            {customerCode ? (
+              <span className="text-muted-foreground"> ({customerCode})</span>
+            ) : null}
+          </InfoRow>
+          <InfoRow side="right" label="Mobile" mono>
             {order.customerPhone || "—"}
-          </Field>
-          <Field label="Invoice Date">
-            {formatDate(latestInvoice?.createdAt)}
-          </Field>
-          <Field label="Source">
-            {ORDER_TYPE_LABELS[order.type ?? "direct"] ?? "Direct"}
-          </Field>
-          <Field label="Reference" mono>
-            {sourceEstimate ? (
-              <Link
-                href={`/warehouse/dashboard/estimates/${sourceEstimate.id}`}
-                className="text-primary underline-offset-4 hover:underline"
-              >
-                {sourceEstimate.estimateNumber}
-              </Link>
-            ) : (
-              "—"
+          </InfoRow>
+          <InfoRow side="left" label="Invoice Date">
+            {formatInvoiceDate(
+              canInvoice ? new Date() : latestInvoice?.createdAt,
             )}
-          </Field>
+          </InfoRow>
+          <InfoRow side="left" label="Source / Ref">
+            {sourceEstimate ? (
+              <>
+                <Link
+                  href={`/warehouse/dashboard/estimates/${sourceEstimate.id}`}
+                  className="tabular-nums text-primary underline-offset-4 hover:underline"
+                >
+                  {sourceEstimate.estimateNumber}
+                </Link>
+                <span className="text-muted-foreground">({sourceLabel})</span>
+              </>
+            ) : (
+              sourceLabel
+            )}
+          </InfoRow>
+          <InfoRow side="right" label="Area">
+            {area}
+          </InfoRow>
+          <InfoRow side="right" label="Payment / Ref">
+            {PAYMENT_METHODS[order.paymentMethod ?? ""] ?? "Cash"}
+            <span className="text-muted-foreground"> / {paymentState}</span>
+          </InfoRow>
+          <InfoRow side="left" label="Status">
+            {purchase.stage ? (
+              <PurchaseOrderStatusBadge
+                status={purchase.stage}
+                edited={purchase.edited}
+              />
+            ) : (
+              <span className="capitalize">{order.status}</span>
+            )}
+          </InfoRow>
         </dl>
       </Panel>
 
-      <Panel title="Order Details" flush>
-        <Table className={isMobile ? "table-fixed text-xs" : undefined}>
-          {isMobile ? (
-            <colgroup>
-              <col className="w-[52%]" />
-              <col className="w-[18%]" />
-              <col className="w-[30%]" />
-            </colgroup>
-          ) : null}
-          <TableHeader>
-            <TableRow className="bg-muted/40 hover:bg-muted/40">
-              {isMobile ? null : <TableHead>Product ID</TableHead>}
-              <TableHead>Product Name</TableHead>
-              {isMobile ? null : <TableHead>Variant</TableHead>}
-              <TableHead className="text-right">Accepted</TableHead>
-              {isMobile ? null : (
-                <TableHead className="text-right">Rate</TableHead>
-              )}
-              <TableHead className="text-right">Value</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {lines.map((item) =>
-              isMobile ? (
-                <TableRow key={item.id}>
-                  <TableCell className="whitespace-normal align-top">
-                    <span className="block font-medium">{lineName(item)}</span>
-                    <span className="block text-muted-foreground">
-                      {[item.variantSize, money(rateOf(item))]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                    <span className="block tabular-nums text-muted-foreground">
-                      {item.productCode ?? "—"}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right align-top tabular-nums">
-                    {acceptedOf(item)}
-                  </TableCell>
-                  <TableCell className="text-right align-top tabular-nums">
-                    {money(acceptedOf(item) * rateOf(item))}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                <TableRow key={item.id}>
-                  <TableCell className="tabular-nums text-muted-foreground">
-                    {item.productCode ?? "—"}
-                  </TableCell>
-                  <TableCell className="font-medium">
-                    {lineName(item)}
-                  </TableCell>
-                  <TableCell>{item.variantSize ?? "—"}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {acceptedOf(item)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {money(rateOf(item))}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {money(acceptedOf(item) * rateOf(item))}
-                  </TableCell>
-                </TableRow>
-              ),
-            )}
-          </TableBody>
-        </Table>
-        <div className="flex justify-between gap-4 border-t px-4 py-3 text-sm font-semibold">
-          <span>Accepted Value</span>
-          <span className="tabular-nums">{money(acceptedValue)}</span>
-        </div>
-      </Panel>
-
-      <Panel title="Invoice Summary" flush>
-        {invoices.length === 0 ? (
-          <p className="px-4 py-5 text-sm text-muted-foreground">
-            No invoices yet for this order.
-          </p>
-        ) : (
-          <Table className={isMobile ? "text-xs" : undefined}>
-            <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead>Invoice ID</TableHead>
-                {isMobile ? null : <TableHead>Date</TableHead>}
-                <TableHead className="text-right">Amount</TableHead>
-                <TableHead className="text-right">Delivery</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invoices.map((invoice) => (
-                <TableRow
-                  key={invoice.id}
-                  className="cursor-pointer"
-                  onClick={() => setViewInvoiceId(invoice.id)}
-                >
-                  <TableCell className="font-medium tabular-nums">
-                    {invoice.invoiceNumber}
-                  </TableCell>
-                  {isMobile ? null : (
-                    <TableCell className="text-muted-foreground">
-                      {formatDate(invoice.createdAt)}
-                    </TableCell>
-                  )}
-                  <TableCell className="text-right tabular-nums">
-                    {money(toNumber(invoice.grandTotal))}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {deliveryLabel(invoice)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-        <div className="flex justify-between gap-4 border-t px-4 py-3 text-sm">
-          <span className="text-muted-foreground">Invoiced so far</span>
-          <span className="font-semibold tabular-nums">
-            {money(invoicedValue)}
+      {created ? (
+        <section className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+          <span className="min-w-0 flex-1">
+            Invoice {created.number} generated
+            {created.mode === "internal_delivery"
+              ? " and sent to the internal delivery queue."
+              : created.mode === "self_pickup"
+                ? ". Complete the pickup below with the customer's code."
+                : "."}
           </span>
-        </div>
-      </Panel>
-
-      {savedForDelivery ? (
-        <section className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50/60 px-4 py-3 text-sm text-blue-900">
-          <Truck className="mt-0.5 size-4 shrink-0 text-blue-600" />
-          <div className="min-w-0">
-            Invoice {savedForDelivery} is ready in Delivery Management. Create a
-            delivery group when you're ready to assign a rider.{" "}
-            <Link
-              href="/warehouse/dashboard/delivery-management"
-              className="inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline"
-            >
-              Open Delivery Management
-              <ExternalLink className="size-3" />
-            </Link>
-          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setViewInvoiceId(created.id)}
+          >
+            View Invoice
+          </Button>
         </section>
       ) : null}
 
@@ -508,19 +617,22 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
           <p className="mb-3 text-sm text-muted-foreground">
             Choose how {unconfiguredInvoice.invoiceNumber} reaches the customer.
           </p>
-          <DeliveryModePicker value={mode} onChange={setMode} />
+          <DeliveryModeBar value={mode} onChange={setMode} disabled={busy} />
           <div className="mt-3 flex justify-end">
             <Button
-              disabled={busy}
+              disabled={busy || mode === "third_party"}
               onClick={() =>
-                createInvoice.mutate({
+                generate.mutate({
                   mode: "configure",
                   invoiceId: unconfiguredInvoice.id,
-                  fulfillmentMode: mode,
+                  fulfillmentMode:
+                    mode === "self_pickup"
+                      ? "self_pickup"
+                      : "internal_delivery",
                 })
               }
             >
-              {createInvoice.isPending ? (
+              {generate.isPending ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : null}
               Save Delivery Mode
@@ -530,11 +642,12 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       ) : null}
 
       {canInvoice ? (
-        <Panel title="Invoicing" flush>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-sm">
-            <span className="text-muted-foreground">
-              Type how many to invoice now. The faded number is your stock.
-            </span>
+        <DeliveryModeBar value={mode} onChange={setMode} disabled={busy} />
+      ) : null}
+
+      <Panel title="Item Dispatch Control" flush>
+        {canInvoice ? (
+          <div className="flex justify-end border-b px-4 py-2">
             <Button
               variant="outline"
               size="sm"
@@ -544,144 +657,282 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
               Invoice all remaining
             </Button>
           </div>
-          {isMobile ? (
-            <ul className="divide-y">
-              {lines.map((item) => {
-                const left = remainingOf(item) - (typed[item.id] ?? 0);
-                return (
-                  <li key={item.id} className="space-y-2 px-4 py-3 text-sm">
+        ) : null}
+        {isMobile ? (
+          <ul className="divide-y">
+            {lines.map((item) => {
+              const left = remainingOf(item) - (typed[item.id] ?? 0);
+              return (
+                <li key={item.id} className="space-y-2 px-4 py-3 text-sm">
+                  <div className="font-medium">
+                    {productName(item)}
+                    <span className="block text-xs font-normal tabular-nums text-muted-foreground">
+                      {item.productCode ?? "—"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 items-start gap-2 text-xs">
                     <div>
-                      <span className="block font-medium">
-                        {lineName(item)}
+                      <span className="block text-muted-foreground">
+                        Ordered
                       </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {[item.variantSize, item.productCode]
-                          .filter(Boolean)
-                          .join(" · ")}
+                      <span className="flex h-8 items-center text-sm tabular-nums">
+                        {orderedOf(item)}
+                        {unitOf(item)}
                       </span>
                     </div>
-                    <div className="grid grid-cols-3 items-start gap-2 text-xs">
-                      <div>
-                        <span className="block text-muted-foreground">
-                          Accepted
-                        </span>
-                        <span className="flex h-8 items-center text-sm tabular-nums">
-                          {acceptedOf(item)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="block text-muted-foreground">
-                          Invoice
-                        </span>
-                        {invoiceInput(item)}
-                      </div>
-                      <div className="text-right">
-                        <span className="block text-muted-foreground">
-                          Remaining
-                        </span>
-                        <span
-                          className={cn(
-                            "flex h-8 items-center justify-end text-sm font-semibold tabular-nums",
-                            left > 0 && "text-amber-700",
-                          )}
-                        >
-                          {left}
-                        </span>
-                      </div>
+                    <div>
+                      <span className="block text-muted-foreground">
+                        Invoice
+                      </span>
+                      {invoiceInput(item)}
                     </div>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead>Product ID</TableHead>
-                  <TableHead>Product Name</TableHead>
-                  <TableHead>Variant</TableHead>
-                  <TableHead className="text-right">Accepted</TableHead>
-                  <TableHead className="text-right">Invoice</TableHead>
-                  <TableHead className="text-right">Remaining</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {lines.map((item) => {
-                  const left = remainingOf(item) - (typed[item.id] ?? 0);
-                  return (
-                    <TableRow key={item.id}>
-                      <TableCell className="tabular-nums text-muted-foreground">
-                        {item.productCode ?? "—"}
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {lineName(item)}
-                      </TableCell>
-                      <TableCell>{item.variantSize ?? "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {acceptedOf(item)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {invoiceInput(item)}
-                      </TableCell>
-                      <TableCell
+                    <div className="text-right">
+                      <span className="block text-muted-foreground">
+                        Remaining
+                      </span>
+                      <span
                         className={cn(
-                          "text-right font-semibold tabular-nums",
-                          left > 0 ? "text-amber-700" : "text-muted-foreground",
+                          "flex h-8 items-center justify-end text-sm font-semibold tabular-nums",
+                          left > 0 && "text-amber-700",
                         )}
                       >
                         {left}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-          <div className="space-y-3 border-t px-4 py-4">
-            <DeliveryModePicker value={mode} onChange={setMode} />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Invoice Total
-                </p>
-                <p className="text-lg font-semibold tabular-nums">
-                  {money(typedTotal)}
-                </p>
-              </div>
-              <Button
-                disabled={busy || typedLines.length === 0}
-                onClick={submit}
-                className="gap-2 bg-violet-600 hover:bg-violet-700"
-              >
-                {createInvoice.isPending ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <FileText className="size-4" />
-                )}
-                Create Invoice
-              </Button>
-            </div>
-          </div>
-        </Panel>
-      ) : !invoicing ? (
-        <section className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead>Product ID</TableHead>
+                <TableHead>Product</TableHead>
+                <TableHead className="text-right">Ordered</TableHead>
+                <TableHead className="text-right">Invoice</TableHead>
+                <TableHead className="text-right">Remaining</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {lines.map((item) => {
+                const left = remainingOf(item) - (typed[item.id] ?? 0);
+                return (
+                  <TableRow key={item.id}>
+                    <TableCell className="align-top tabular-nums text-muted-foreground">
+                      {item.productCode ?? "—"}
+                    </TableCell>
+                    <TableCell className="align-top font-medium">
+                      {productName(item)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-right align-top tabular-nums">
+                      {orderedOf(item)}
+                      {unitOf(item)}
+                    </TableCell>
+                    <TableCell className="text-right align-top">
+                      {invoiceInput(item)}
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        "text-right align-top font-semibold tabular-nums",
+                        left > 0 ? "text-amber-700" : "text-muted-foreground",
+                      )}
+                    >
+                      {left}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {charges && canInvoice ? (
+          <dl className="space-y-1 border-t px-4 py-3 text-sm md:ml-auto md:w-80">
+            <Amount label="Subtotal" value={subtotal} />
+            <Amount
+              label={`Discount${rateLabel(rates?.discount)}`}
+              value={-charges.discount}
+            />
+            <Amount label={`VAT${rateLabel(rates?.vat)}`} value={charges.vat} />
+            <Amount
+              label={`Delivery Charge${mode === "self_pickup" ? "" : rateLabel(rates?.delivery)}`}
+              value={charges.delivery}
+            />
+            <Amount
+              label={`Other Charge${rateLabel(rates?.other)}`}
+              value={charges.other}
+            />
+            <Amount label="Grand Total" value={charges.grandTotal} total />
+          </dl>
+        ) : null}
+      </Panel>
+
+      {!invoicing ? (
+        <Notice tone="amber">
           This order's invoices don't match its lines, so it can't be invoiced
           here. Check it in Order Management.
-        </section>
+        </Notice>
       ) : !invoicing.eligible ? (
-        <section className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+        <Notice tone="amber">
           This order can't be invoiced yet. Accept it in Order Management first
           {order.requiresBuyerAcceptance
             ? ", and wait for the customer to accept the changed quantities"
             : ""}
           .
-        </section>
+        </Notice>
       ) : totalRemaining === 0 ? (
-        <section className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <CheckCircle2 className="size-4 shrink-0" />
-          Every accepted quantity is invoiced.
+        <Notice tone="emerald">Every ordered quantity is invoiced.</Notice>
+      ) : null}
+
+      {canInvoice && charges ? (
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_20rem]">
+          <Panel title="Note">
+            <div className="space-y-4 text-sm">
+              <Textarea
+                value={note}
+                maxLength={1000}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="Write complete reason…"
+                aria-label="Note"
+                className="min-h-20 resize-y"
+              />
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Upload Proof:
+                </p>
+                {proofs.length > 0 ? (
+                  <ul className="divide-y rounded-md border">
+                    {proofs.map((proof) => (
+                      <li
+                        key={proof.url}
+                        className="flex items-center gap-2 px-3 py-2"
+                      >
+                        {proof.kind === "pdf" ? (
+                          <FileText className="size-4 shrink-0 text-red-600" />
+                        ) : (
+                          <ImageIcon className="size-4 shrink-0 text-sky-600" />
+                        )}
+                        <a
+                          href={proof.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="min-w-0 flex-1 truncate font-medium hover:underline"
+                        >
+                          {proof.name}
+                        </a>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-7 shrink-0"
+                          disabled={busy}
+                          aria-label={`Remove ${proof.name}`}
+                          onClick={() =>
+                            setProofs((current) =>
+                              current.filter((row) => row.url !== proof.url),
+                            )
+                          }
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {proofs.length < MAX_PROOFS ? (
+                  <>
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      accept="application/pdf,image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(event) => void upload(event.target.files?.[0])}
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => fileInput.current?.click()}
+                      className="flex w-full flex-col items-center justify-center rounded-md border border-dashed px-3 py-4 text-center transition-colors hover:bg-muted/40 disabled:opacity-60"
+                    >
+                      {uploading ? (
+                        <Loader2 className="mb-1 size-5 animate-spin text-muted-foreground" />
+                      ) : (
+                        <FileUp className="mb-1 size-5 text-muted-foreground" />
+                      )}
+                      <span className="font-medium">Upload Photo / File</span>
+                      <span className="text-xs text-muted-foreground">
+                        PDF, JPG, PNG or WebP, up to 10 MB
+                      </span>
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          </Panel>
+          <Panel title="Payment Summary">
+            <dl className="space-y-1 text-sm">
+              <Amount label="Grand Total" value={charges.grandTotal} />
+              <Amount label="Paid Amount" value={charges.paid} />
+              <Amount
+                label="Balance Amount"
+                value={Math.max(0, charges.grandTotal - charges.paid)}
+                total
+              />
+            </dl>
+          </Panel>
+        </div>
+      ) : null}
+
+      <Panel title="Order Flow Tracker">
+        <OrderFlowStepper
+          variant="inline"
+          steps={purchase.tracking}
+          showTime
+          splitOnMobile
+        />
+      </Panel>
+
+      {canInvoice ? (
+        <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => router.push(LIST_HREF)}
+              className="gap-2"
+            >
+              <XCircle className="size-4" />
+              Cancel
+            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={saveDraft}
+                className="gap-2"
+              >
+                <Save className="size-4" />
+                Save Draft
+              </Button>
+              <Button
+                disabled={busy || typedLines.length === 0}
+                onClick={submit}
+                className="gap-2 bg-violet-600 hover:bg-violet-700"
+              >
+                {generate.isPending ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="size-4" />
+                )}
+                Generate
+              </Button>
+            </div>
+          </div>
+          {draftSavedAt ? (
+            <p className="text-xs text-muted-foreground">
+              Draft saved {formatInvoiceDate(draftSavedAt)} on this device.
+            </p>
+          ) : null}
         </section>
       ) : null}
 
@@ -693,30 +944,75 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   );
 }
 
-function DeliveryModePicker({
+function InfoRow({
+  side,
+  label,
+  mono,
+  children,
+}: {
+  side: "left" | "right";
+  label: string;
+  mono?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-[8rem_1fr] gap-2",
+        side === "left" ? "sm:col-start-1" : "sm:col-start-2",
+      )}
+    >
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={cn("min-w-0 font-medium", mono && "tabular-nums")}>
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+function Notice({
+  tone,
+  children,
+}: {
+  tone: "amber" | "emerald";
+  children: ReactNode;
+}) {
+  const Icon = tone === "amber" ? AlertCircle : CheckCircle2;
+  return (
+    <section
+      className={cn(
+        "flex items-start gap-2 rounded-lg border px-4 py-3 text-sm",
+        tone === "amber"
+          ? "border-amber-200 bg-amber-50 text-amber-900"
+          : "border-emerald-200 bg-emerald-50 text-emerald-900",
+      )}
+    >
+      <Icon className="mt-0.5 size-4 shrink-0" />
+      <span>{children}</span>
+    </section>
+  );
+}
+
+/** Self Pickup · Internal Delivery · 3rd Party Delivery, in one bar. */
+function DeliveryModeBar({
   value,
   onChange,
+  disabled,
 }: {
-  value: FulfillmentMode;
-  onChange: (value: FulfillmentMode) => void;
+  value: DeliveryOption;
+  onChange: (value: DeliveryOption) => void;
+  disabled?: boolean;
 }) {
-  const options: { value: FulfillmentMode; title: string; hint: string }[] = [
-    {
-      value: "delivery",
-      title: "Delivery",
-      hint: "Delivery charge applies. The invoice goes to Delivery Management.",
-    },
-    {
-      value: "self_pickup",
-      title: "Self Pickup",
-      hint: "No delivery charge. Complete it with the customer's pickup code.",
-    },
+  const options: { value: DeliveryOption; label: string; soon?: boolean }[] = [
+    { value: "self_pickup", label: "Self Pickup" },
+    { value: "internal_delivery", label: "Internal Delivery" },
+    { value: "third_party", label: "3rd Party Delivery", soon: true },
   ];
   return (
     <div
       role="radiogroup"
       aria-label="Delivery mode"
-      className="grid gap-2 sm:grid-cols-2"
+      className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border bg-card px-4 py-3"
     >
       {options.map((option) => {
         const selected = value === option.value;
@@ -726,17 +1022,16 @@ function DeliveryModePicker({
             type="button"
             role="radio"
             aria-checked={selected}
+            disabled={disabled || option.soon}
+            title={option.soon ? "Coming soon" : undefined}
             onClick={() => onChange(option.value)}
-            className={cn(
-              "flex items-start gap-3 rounded-lg border p-3 text-left transition-colors",
-              selected ? "border-blue-500 bg-blue-50/50" : "hover:bg-muted/40",
-            )}
+            className="flex items-center gap-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span
               className={cn(
-                "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2",
+                "flex size-4 shrink-0 items-center justify-center rounded-full border-2",
                 selected
-                  ? "border-blue-600 bg-blue-600"
+                  ? "border-violet-600 bg-violet-600"
                   : "border-muted-foreground/40",
               )}
             >
@@ -744,12 +1039,12 @@ function DeliveryModePicker({
                 <span className="size-1.5 rounded-full bg-white" />
               ) : null}
             </span>
-            <span>
-              <span className="block text-sm font-medium">{option.title}</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                {option.hint}
+            {option.label}
+            {option.soon ? (
+              <span className="text-xs font-normal text-muted-foreground">
+                (coming soon)
               </span>
-            </span>
+            ) : null}
           </button>
         );
       })}

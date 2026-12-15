@@ -173,9 +173,11 @@ import {
   purchaseOverview,
 } from "./helpers/purchase-order-board";
 import {
+  proofSchema,
   purchaseOrderNotesInput,
   savePurchaseOrderNotes,
 } from "./helpers/purchase-order-notes";
+import { sellerCodes } from "./customer-pages";
 import { PURCHASE_ORDER_STAGES } from "./helpers/purchase-order-stage";
 import {
   computeOrderCharges,
@@ -3401,6 +3403,29 @@ const orderQueries = {
           invoicedQty: number;
           remainingQty: number;
         }>;
+        customerCode: string | null;
+        /**
+         * What the next invoice's charges are worked out from, so the page
+         * previews the same numbers calculateDispatchInvoiceSnapshot saves.
+         */
+        charges: {
+          approvedSubtotal: number;
+          discount: number;
+          taxAmount: number;
+          deliveryFee: number;
+          shippingFee: number;
+          otherCharge: number;
+          paidAmount: number;
+          allocatedDiscount: number;
+          allocatedTaxAmount: number;
+          allocatedPaidAmount: number;
+          rates: {
+            discount?: number;
+            vat?: number;
+            delivery?: number;
+            other?: number;
+          } | null;
+        };
         invoices: Array<{
           id: number;
           invoiceNumber: string;
@@ -3414,10 +3439,40 @@ const orderQueries = {
           awaitingPickup: boolean;
         }>;
       } | null = null;
+      const customerCode =
+        (await sellerCodes([orderData.userId])).get(orderData.userId) ?? null;
+      const deliveryFee = Number(orderData.deliveryFee);
+      const shippingFee =
+        deliveryFee === 0 && Number(orderData.shippingFee) === 0
+          ? Number(orderData.shippingCost)
+          : Number(orderData.shippingFee);
       try {
         const progressItems = buildInvoiceProgress(orderData.items, invoices);
         const progress = summarizeInvoiceProgress(progressItems);
         invoicing = {
+          customerCode,
+          charges: {
+            approvedSubtotal: Number(orderData.subtotal),
+            discount: Number(orderData.discount),
+            taxAmount: Number(orderData.taxAmount),
+            deliveryFee,
+            shippingFee,
+            otherCharge: Number(orderData.otherCharge),
+            paidAmount: Number(orderData.paidAmount),
+            allocatedDiscount: invoices.reduce(
+              (sum, row) => sum + Number(row.discountAmount),
+              0,
+            ),
+            allocatedTaxAmount: invoices.reduce(
+              (sum, row) => sum + Number(row.taxAmount),
+              0,
+            ),
+            allocatedPaidAmount: invoices.reduce(
+              (sum, row) => sum + Number(row.paidAmount),
+              0,
+            ),
+            rates: orderData.chargeRates ?? null,
+          },
           eligible:
             [
               "approved",
@@ -4054,12 +4109,16 @@ const orderQueries = {
               }),
             )
             .optional(),
-          fulfillmentMode: z.enum(["self_pickup", "delivery"]),
+          // internal_delivery (Invoicing page) skips Delivery Management's
+          // type choice; delivery still waits there for it.
+          fulfillmentMode: z.enum(["self_pickup", "delivery", "internal_delivery"]),
+          note: z.string().trim().max(1000).optional(),
+          proofs: z.array(proofSchema).max(5).optional(),
         }),
         z.object({
           mode: z.literal("configure"),
           invoiceId: z.number(),
-          fulfillmentMode: z.enum(["self_pickup", "delivery"]),
+          fulfillmentMode: z.enum(["self_pickup", "delivery", "internal_delivery"]),
         }),
       ]),
     )
@@ -4069,7 +4128,9 @@ const orderQueries = {
         const result = await configureExistingInvoiceFulfillment({
           userId,
           invoiceId: input.invoiceId,
-          fulfillmentMode: input.fulfillmentMode,
+          fulfillmentMode:
+            input.fulfillmentMode === "self_pickup" ? "self_pickup" : "delivery",
+          persistedMode: input.fulfillmentMode,
         });
         return {
           success: true,
@@ -4081,7 +4142,9 @@ const orderQueries = {
           message:
             input.fulfillmentMode === "self_pickup"
               ? "Self pickup is ready. Ask the customer for their pickup code at handover."
-              : "Invoice saved for delivery management.",
+              : input.fulfillmentMode === "internal_delivery"
+                ? "Invoice moved to the internal delivery queue."
+                : "Invoice saved for delivery management.",
         };
       }
 
@@ -4097,7 +4160,11 @@ const orderQueries = {
         userId,
         orderId: input.orderId,
         items: input.strategy === "partial" ? input.items : undefined,
-        fulfillmentMode: input.fulfillmentMode,
+        fulfillmentMode:
+          input.fulfillmentMode === "self_pickup" ? "self_pickup" : "delivery",
+        persistedMode: input.fulfillmentMode,
+        note: input.note,
+        proofs: input.proofs,
       });
       return {
         success: true,
@@ -4109,7 +4176,9 @@ const orderQueries = {
         message:
           input.fulfillmentMode === "self_pickup"
             ? "Pickup invoice created. Ask the customer for their pickup code at handover."
-            : result.fullyInvoiced
+            : input.fulfillmentMode === "internal_delivery"
+              ? `Invoice ${result.invoice.invoiceNumber} created for internal delivery.`
+              : result.fullyInvoiced
               ? "Order fully invoiced and saved for delivery."
               : "Partial invoice created and saved for delivery.",
       };

@@ -5,6 +5,7 @@ import {
 	order,
 	user,
 	type orderItem,
+	type PurchaseOrderProof,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -359,6 +360,11 @@ export async function createDispatchInvoiceForOrder(input: {
 	orderId: number;
 	items?: Array<{ orderItemId: number; quantity: number }>;
 	fulfillmentMode?: DispatchFulfillmentMode;
+	/** "internal_delivery" skips Delivery Management's type choice. */
+	persistedMode?: "delivery" | "internal_delivery" | "self_pickup";
+	/** The Invoicing page's Note and Upload Proof (client 2026-12-14). */
+	note?: string;
+	proofs?: PurchaseOrderProof[];
 }) {
 	return db.transaction(async (tx) => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(${input.orderId})`);
@@ -569,7 +575,8 @@ export async function createDispatchInvoiceForOrder(input: {
 				billedPhone: existingOrder.invoicePhone ?? existingOrder.shippingPhone,
 				billedEmail: existingOrder.invoiceEmail ?? existingOrder.shippingEmail,
 				customerNotes: existingOrder.customerNote,
-				adminNotes: existingOrder.adminNote,
+				adminNotes: input.note?.trim() || existingOrder.adminNote,
+				proofs: input.proofs?.length ? input.proofs : null,
 			})
 			.returning();
 		if (!createdInvoice) {
@@ -624,6 +631,7 @@ export async function createDispatchInvoiceForOrder(input: {
 				orderId: existingOrder.id,
 				orderReadyAt: existingOrder.readyAt,
 				fulfillmentMode: input.fulfillmentMode,
+				persistedMode: input.persistedMode,
 			});
 			completionOtp = fulfillment.completionOtp;
 		}
@@ -641,11 +649,13 @@ export async function configureExistingInvoiceFulfillment(input: {
 	userId: string;
 	invoiceId: number;
 	fulfillmentMode: DispatchFulfillmentMode;
+	persistedMode?: "delivery" | "internal_delivery" | "self_pickup";
 }) {
 	return configureExistingInvoiceFulfillmentForOwner({
 		owner: { kind: "warehouse", id: input.userId },
 		invoiceId: input.invoiceId,
 		fulfillmentMode: input.fulfillmentMode,
+		persistedMode: input.persistedMode,
 	});
 }
 
@@ -653,6 +663,7 @@ export async function configureExistingInvoiceFulfillmentForOwner(input: {
 	owner: FulfillmentOwner;
 	invoiceId: number;
 	fulfillmentMode: DispatchFulfillmentMode;
+	persistedMode?: "delivery" | "internal_delivery" | "self_pickup";
 }) {
 	return db.transaction(async (tx) => {
 		const existingInvoice = await tx.query.invoice.findFirst({
@@ -676,10 +687,9 @@ export async function configureExistingInvoiceFulfillmentForOwner(input: {
 		if (!existingInvoice?.order) {
 			throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
 		}
-		const persistedMode = persistedInvoiceFulfillmentMode(
-			input.owner,
-			input.fulfillmentMode,
-		);
+		const persistedMode =
+			input.persistedMode ??
+			persistedInvoiceFulfillmentMode(input.owner, input.fulfillmentMode);
 		if (existingInvoice.fulfillmentMode) {
 			if (existingInvoice.fulfillmentMode !== persistedMode) {
 				throw new ORPCError("BAD_REQUEST", {
