@@ -21,6 +21,11 @@ import { ORPCError } from "@orpc/server";
 import { and, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  type PaymentPiece,
+  type SplitInvoice,
+  splitPaymentsByInvoice,
+} from "./payment-invoice-split";
+import {
   type PurchaseOrderStage,
   purchaseOrderStage,
 } from "./purchase-order-stage";
@@ -416,6 +421,8 @@ type PurchaseRow = {
 
 type PaymentRow = {
   id: string;
+  /** Rows of one payment (one per invoice) share this; the header counts it. */
+  paymentId: string;
   date: Date | string | null;
   invoiceNumber: string | null;
   orderNumber: string | null;
@@ -521,6 +528,7 @@ async function manualDetail(
   const payments: PaymentRow[] = [
     ...purchasePayments.map((row) => ({
       id: `p${row.id}`,
+      paymentId: `p${row.id}`,
       date: row.completedAt ?? row.date,
       invoiceNumber: row.purchaseId
         ? (invoiceByPurchase.get(row.purchaseId) ?? null)
@@ -546,6 +554,7 @@ async function manualDetail(
     })),
     ...ledgerPayments.map((row) => ({
       id: `l${row.id}`,
+      paymentId: `l${row.id}`,
       date: row.date,
       invoiceNumber: null,
       orderNumber: null,
@@ -660,9 +669,11 @@ async function connectedDetail(
               invoiceNumber: invoice.invoiceNumber,
               deliveryStatus: invoice.deliveryStatus,
               dueAmount: invoice.dueAmount,
+              total: invoice.grandTotal,
             })
             .from(invoice)
-            .where(inArray(invoice.orderId, orderIds)),
+            .where(inArray(invoice.orderId, orderIds))
+            .orderBy(invoice.createdAt, invoice.id),
           db
             .select({ orderId: orderItem.orderId, n: count() })
             .from(orderItem)
@@ -738,6 +749,7 @@ async function connectedDetail(
           .select({
             paymentId: paymentAllocation.paymentId,
             invoiceId: paymentAllocation.invoiceId,
+            amount: paymentAllocation.amount,
           })
           .from(paymentAllocation)
           .where(
@@ -746,41 +758,63 @@ async function connectedDetail(
               paymentRows.map((item) => item.id),
             ),
           );
-  const invoicesByPayment = new Map<number, string[]>();
-  const documentsByPayment = new Map<number, PaymentRow["documents"]>();
+  // One row per invoice a payment covered (client 2026-12-15).
+  const allocationsByPayment = new Map<number, PaymentPiece[]>();
   for (const item of allocations) {
-    const number = invoiceNumberById.get(item.invoiceId);
-    if (!number) continue;
-    const list = invoicesByPayment.get(item.paymentId) ?? [];
-    list.push(number);
-    invoicesByPayment.set(item.paymentId, list);
-    const documents = documentsByPayment.get(item.paymentId) ?? [];
-    documents.push({ number, kind: "invoice", invoiceId: item.invoiceId });
-    documentsByPayment.set(item.paymentId, documents);
+    if (!invoiceNumberById.has(item.invoiceId)) continue;
+    const list = allocationsByPayment.get(item.paymentId) ?? [];
+    list.push({ invoiceId: item.invoiceId, amount: toNumber(item.amount) });
+    allocationsByPayment.set(item.paymentId, list);
   }
+  const splitInvoicesByOrder = new Map<number, SplitInvoice[]>();
+  for (const [orderId, list] of invoicesByOrder) {
+    splitInvoicesByOrder.set(
+      orderId,
+      list.map((item) => ({ id: item.id, total: toNumber(item.total) })),
+    );
+  }
+  const pieces = splitPaymentsByInvoice(
+    paymentRows.map((item) => ({
+      id: item.id,
+      orderId: item.orderId,
+      amount: toNumber(item.amount),
+      date: item.completedAt ?? item.date,
+    })),
+    splitInvoicesByOrder,
+    allocationsByPayment,
+  );
 
   const payments: PaymentRow[] = paymentRows
-    .map((item) => ({
-      id: `p${item.id}`,
-      date: item.completedAt ?? item.date,
-      invoiceNumber: invoicesByPayment.get(item.id)?.join(", ") || null,
-      orderNumber: item.orderId
-        ? (orderNumberById.get(item.orderId) ?? null)
-        : null,
-      method: paymentMethodLabel(item.method),
-      amount: toNumber(item.amount),
-      reference: item.referenceNo || item.transactionId || null,
-      // A payment not tied to one invoice opens its order's invoices.
-      documents:
-        documentsByPayment.get(item.id) ??
-        (item.orderId ? (invoicesByOrder.get(item.orderId) ?? []) : []).map(
-          (row) => ({
-            number: row.invoiceNumber,
-            kind: "invoice" as const,
-            invoiceId: row.id,
-          }),
-        ),
-    }))
+    .flatMap((item) =>
+      (pieces.get(item.id) ?? []).map((piece) => {
+        const number =
+          piece.invoiceId == null
+            ? null
+            : (invoiceNumberById.get(piece.invoiceId) ?? null);
+        return {
+          id: `p${item.id}-${piece.invoiceId ?? "none"}`,
+          paymentId: `o${item.id}`,
+          date: item.completedAt ?? item.date,
+          invoiceNumber: number,
+          orderNumber: item.orderId
+            ? (orderNumberById.get(item.orderId) ?? null)
+            : null,
+          method: paymentMethodLabel(item.method),
+          amount: piece.amount,
+          reference: item.referenceNo || item.transactionId || null,
+          documents:
+            number && piece.invoiceId != null
+              ? [
+                  {
+                    number,
+                    kind: "invoice" as const,
+                    invoiceId: piece.invoiceId,
+                  },
+                ]
+              : [],
+        };
+      }),
+    )
     .sort(
       (a, b) =>
         new Date(b.date ?? 0).getTime() - new Date(a.date ?? 0).getTime(),

@@ -15,6 +15,10 @@ import { ORPCError } from "@orpc/server";
 import { and, count, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { shopOrWarehousePermissionProcedure } from "../index";
+import {
+  type SplitInvoice,
+  splitPaymentsByInvoice,
+} from "./helpers/payment-invoice-split";
 import { normalizePosPhone } from "../services/owner-pos";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -457,10 +461,11 @@ export const customerPagesRouter = {
                 id: invoice.id,
                 orderId: invoice.orderId,
                 number: invoice.invoiceNumber,
+                total: invoice.grandTotal,
               })
               .from(invoice)
               .where(inArray(invoice.orderId, orderIds))
-              .orderBy(invoice.createdAt)
+              .orderBy(invoice.createdAt, invoice.id)
           : [],
         orderIds.length
           ? db
@@ -541,26 +546,58 @@ export const customerPagesRouter = {
         })),
       ].sort((a, b) => b.date.getTime() - a.date.getTime());
 
-      const paymentRows = [
-        ...payments.map((row) => ({
-          id: `p${row.id}`,
-          invoices: (row.orderId && invoicesByOrder.get(row.orderId)) || [],
-          orderNumber: row.orderId
-            ? (numberByOrder.get(row.orderId) ?? null)
-            : null,
-          date: row.completedAt ?? row.createdAt,
+      // One row per invoice a payment covered (client 2026-12-15).
+      const invoiceById = new Map(
+        invoices.map((row) => [
+          row.id,
+          { kind: "invoice", id: row.id, number: row.number } as InvoiceLink,
+        ]),
+      );
+      const splitInvoicesByOrder = new Map<number, SplitInvoice[]>();
+      for (const row of invoices) {
+        const list = splitInvoicesByOrder.get(row.orderId) ?? [];
+        list.push({ id: row.id, total: toNumber(row.total) });
+        splitInvoicesByOrder.set(row.orderId, list);
+      }
+      const pieces = splitPaymentsByInvoice(
+        payments.map((row) => ({
+          id: row.id,
+          orderId: row.orderId,
           amount: toNumber(row.amount),
-          reference: row.referenceNo || row.transactionId || null,
+          date: row.completedAt ?? row.createdAt,
         })),
+        splitInvoicesByOrder,
+      );
+      const paymentRows = [
+        ...payments.flatMap((row) =>
+          (pieces.get(row.id) ?? []).map((piece) => {
+            const link =
+              piece.invoiceId == null ? null : invoiceById.get(piece.invoiceId);
+            return {
+              id: `p${row.id}-${piece.invoiceId ?? "none"}`,
+              /** Rows of one payment share this; the header counts these. */
+              paymentId: `p${row.id}`,
+              // At most one invoice per row now; still a list for the viewer.
+              invoices: link ? [link] : [],
+              orderNumber: row.orderId
+                ? (numberByOrder.get(row.orderId) ?? null)
+                : null,
+              date: row.completedAt ?? row.createdAt,
+              amount: piece.amount,
+              reference: row.referenceNo || row.transactionId || null,
+            };
+          }),
+        ),
         // A POS sale is paid at the counter; its receipt is the invoice.
         ...sales
           .filter((sale) => toNumber(sale.paid) > 0)
           .map((sale) => ({
             id: `s${sale.id}`,
+            paymentId: `s${sale.id}`,
             invoices: [
               { kind: "pos", id: sale.id, number: sale.number },
             ] as InvoiceLink[],
-              orderNumber: null as string | null,
+            orderNumber: null as string | null,
             date: sale.createdAt,
             amount: toNumber(sale.paid),
             reference: null as string | null,

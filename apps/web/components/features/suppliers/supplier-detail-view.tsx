@@ -468,6 +468,8 @@ function PaymentHistory({
   } | null>(null);
   const current = opened?.documents[opened.index] ?? null;
   const dash = <span className="text-muted-foreground">—</span>;
+  // Payments, not rows: one payment shows a row per invoice.
+  const paymentCount = new Set(payments.map((row) => row.paymentId)).size;
   const invoiceCell = (row: (typeof payments)[number]) =>
     row.documents.length > 0
       ? row.documents.map((document) => document.number).join(", ")
@@ -483,7 +485,7 @@ function PaymentHistory({
       title="Payment History"
       aside={
         <span className="text-xs text-muted-foreground">
-          {payments.length} {payments.length === 1 ? "payment" : "payments"}
+          {paymentCount} {paymentCount === 1 ? "payment" : "payments"}
         </span>
       }
     >

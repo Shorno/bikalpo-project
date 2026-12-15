@@ -481,7 +481,13 @@ function PaymentHistory({
   return (
     <Section
       title="Payment History"
-      aside={<CountAside count={payments.length} unit="payment" />}
+      // Payments, not rows: one payment shows a row per invoice.
+      aside={
+        <CountAside
+          count={new Set(payments.map((row) => row.paymentId)).size}
+          unit="payment"
+        />
+      }
     >
       <Table className={isMobile ? "table-fixed text-xs" : undefined}>
         {isMobile ? (
