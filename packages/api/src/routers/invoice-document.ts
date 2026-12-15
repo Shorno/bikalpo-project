@@ -90,6 +90,14 @@ async function sellerCode(sellerId: string) {
   return shop?.code ?? null;
 }
 
+
+/** The order's % charges, for labels such as "Tax 10%". */
+function rateLabels(
+  rates: { discount?: number; vat?: number } | null | undefined,
+): { discount: number | null; tax: number | null } {
+  return { discount: rates?.discount ?? null, tax: rates?.vat ?? null };
+}
+
 export const invoiceDocumentRouter = {
   /**
    * One invoice in the client's printable layout (review 2026-12-12): seller
@@ -259,6 +267,9 @@ export const invoiceDocumentRouter = {
           otherCharge: toNumber(record.otherCharge),
           grandTotal: toNumber(record.grandTotal),
           paid: toNumber(record.paidAmount),
+          // Percentages the wholesaler entered (client invoice 2026-12-15
+          // shows "Tax 10%", "Discount 5%"); a fixed amount has none.
+          rates: rateLabels(order.chargeRates),
         },
         note: note ? note.slice(0, NOTE_LIMIT) : null,
         deliveryDate: record.expectedDeliveryAt ?? null,
@@ -396,6 +407,7 @@ export const invoiceDocumentRouter = {
           otherCharge: otherCharge > 0 ? otherCharge : 0,
           grandTotal,
           paid,
+          rates: rateLabels(null),
         },
         note: note ? note.slice(0, NOTE_LIMIT) : null,
         deliveryDate: null as Date | null,
@@ -522,6 +534,7 @@ export const invoiceDocumentRouter = {
           otherCharge: 0,
           grandTotal: toNumber(sale.total),
           paid: toNumber(sale.paid),
+          rates: rateLabels(null),
         },
         note: note ? note.slice(0, NOTE_LIMIT) : null,
         deliveryDate: null as Date | null,

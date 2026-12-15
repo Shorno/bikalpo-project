@@ -11,8 +11,13 @@ export type InvoiceDocumentData = Awaited<
 /** Width of an A4 page at 96 dpi; the PDF keeps this proportion. */
 export const INVOICE_PAGE_WIDTH = 794;
 
-const money = (value: number) =>
-  `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+/** Amounts with two decimals, e.g. 1,234.50 (client invoice 2026-12-15). */
+const amount = (value: number) =>
+  value.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+const money = (value: number) => `৳ ${amount(value)}`;
 
 function formatDate(value: string | Date | null | undefined) {
   if (!value) return null;
@@ -23,220 +28,200 @@ function formatDate(value: string | Date | null | undefined) {
   });
 }
 
+/** "15 Apr 2026 10:30 AM", as on the client's invoice. */
 function formatDateTime(value: string | Date) {
   const date = new Date(value);
   return `${formatDate(date)} ${date.toLocaleTimeString("en-US", {
-    hour: "numeric",
+    hour: "2-digit",
     minute: "2-digit",
   })}`;
 }
 
+const percent = (rate: number | null | undefined) =>
+  rate ? ` ${Number(rate.toFixed(2))}%` : "";
+
+/** The dashed rule between the client's sections. */
+function Rule({ className }: { className?: string }) {
+  return (
+    <div
+      aria-hidden
+      className={`border-t-2 border-dashed border-zinc-800 ${className ?? ""}`}
+    />
+  );
+}
+
 /**
- * The client's invoice, as a picture or PDF (review 2026-12-12): title, seller
- * and seller code, invoice number with a QR code, the customer block (no
- * customer ID), product rows (13-digit Product ID, Product Name Type/Brand
- * Size, Qty, Rate, Amount),
- * totals with Paid and Balance Due under the Grand Total, the delivery note
- * line and the footer. Laid out on an A4-width page;
- * `data-invoice-block` marks rows the PDF must not split across pages.
+ * The client's A4 invoice (2026-12-15), used everywhere an invoice opens
+ * (customer and supplier Payment History, order and invoicing pages, admin):
+ * a framed page in a typewriter face with a faint Bikalpo mark behind it;
+ * INVOICE with the QR code; the ID, the seller and the date and time; the
+ * customer centred (name, location, phone); Description (name, variant and
+ * [13-digit Product ID]) · QTY · Price rows between dashed rules; Subtotal,
+ * Tax %, Discount % and any charges beside a rule, then the Total; the note;
+ * and the Authority signature line. `data-invoice-block` marks rows the PDF
+ * must not split across pages.
  */
 export const InvoiceDocument = forwardRef<
   HTMLDivElement,
   { invoice: InvoiceDocumentData; heading?: string }
->(function InvoiceDocument({ invoice, heading = "BIKALPO INVOICE" }, ref) {
+>(function InvoiceDocument({ invoice, heading = "INVOICE" }, ref) {
   const { seller, customer, totals } = invoice;
   const deliveryDate = formatDate(invoice.deliveryDate);
   const noteLine = [invoice.note, deliveryDate].filter(Boolean).join(" / ");
-  const totalRows: [string, number, boolean?][] = [
+  const discount = totals.productDiscount + totals.otherDiscount;
+  const totalRows: [string, number][] = [
     ["Subtotal", totals.subtotal],
-    ["Product Discount", totals.productDiscount],
-    ...(totals.otherDiscount > 0
-      ? [["Other Discount", totals.otherDiscount] as [string, number]]
+    [`Tax${percent(totals.rates?.tax)}`, totals.tax],
+    [`Discount${percent(totals.rates?.discount)}`, discount],
+    ...(totals.deliveryCharge > 0
+      ? [["Delivery", totals.deliveryCharge] as [string, number]]
       : []),
-    ["VAT / Tax", totals.tax],
-    ["Delivery Charge", totals.deliveryCharge],
-    ["Shipping Charge", totals.shippingCharge],
+    ...(totals.shippingCharge > 0
+      ? [["Shipping", totals.shippingCharge] as [string, number]]
+      : []),
     ...(totals.otherCharge > 0
-      ? [["Other Charge", totals.otherCharge] as [string, number]]
+      ? [["Other", totals.otherCharge] as [string, number]]
       : []),
   ];
 
   return (
     <div
       ref={ref}
-      className="flex flex-col bg-white px-14 py-12 text-[13px] leading-relaxed text-zinc-900"
-      style={{ width: INVOICE_PAGE_WIDTH, minHeight: 1123 }}
+      className="flex flex-col bg-white p-7 text-zinc-900"
+      style={{
+        width: INVOICE_PAGE_WIDTH,
+        minHeight: 1123,
+        fontFamily: '"Courier New", Courier, monospace',
+      }}
     >
-      <header data-invoice-block className="border-y-2 border-zinc-900 py-3">
-        <h1 className="text-center text-lg font-bold tracking-[0.35em]">
-          {heading}
-        </h1>
-      </header>
-
-      <section
-        data-invoice-block
-        className="flex items-start justify-between gap-6 pt-6"
-      >
-        <div className="min-w-0">
-          <p className="text-base font-semibold">
-            {seller.name}
-            {seller.code ? (
-              <span className="font-normal text-zinc-500">
-                {" "}
-                ({seller.code})
-              </span>
-            ) : null}
-          </p>
-          <p className="mt-2 inline-block rounded border border-zinc-300 bg-zinc-50 px-3 py-1 font-mono text-sm font-semibold tracking-wide">
-            {invoice.invoiceNumber}
-          </p>
-        </div>
-        <QRCodeSVG
-          value={invoice.invoiceNumber}
-          size={92}
-          level="M"
-          className="shrink-0"
-          aria-label={`QR code for ${invoice.invoiceNumber}`}
+      <div className="relative flex flex-1 flex-col border-2 border-zinc-900 px-9 pt-7 pb-10 text-[17px] leading-snug">
+        {/* The faint Bikalpo mark behind the page, as on the client's. */}
+        {/* biome-ignore lint/performance/noImgElement: captured by html2canvas */}
+        <img
+          src="/logos/site-logo-dark.svg"
+          alt=""
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-1/2 w-[560px] -translate-x-1/2 -translate-y-1/2 opacity-[0.07] grayscale"
         />
-      </section>
 
-      <section
-        data-invoice-block
-        className="mt-6 border-b-2 border-zinc-900 pb-5 text-center"
-      >
-        <p className="text-base font-semibold">{customer.name}</p>
-        {customer.location ? (
-          <p className="text-zinc-600">{customer.location}</p>
-        ) : null}
-        {customer.phone ? (
-          <p className="tabular-nums text-zinc-600">{customer.phone}</p>
-        ) : null}
-        <p className="mt-1 font-semibold">
-          {customer.paid ? "Paid" : `Due ${money(customer.due)}`}
-          {customer.paymentMethod ? ` (${customer.paymentMethod})` : null}
-        </p>
-      </section>
-
-      <h2
-        data-invoice-block
-        className="mt-6 text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500"
-      >
-        Product Details
-      </h2>
-      {/* Fixed column widths on the A4 page (682px inside the margins), with
-          the totals in the same table so every amount lines up under the
-          Amount column (client 2026-12-14). */}
-      <table className="mt-2 w-full table-fixed border-collapse">
-        <colgroup>
-          <col style={{ width: 128 }} />
-          <col />
-          <col style={{ width: 64 }} />
-          <col style={{ width: 104 }} />
-          <col style={{ width: 120 }} />
-        </colgroup>
-        <thead>
-          <tr
-            data-invoice-block
-            className="border-y border-zinc-300 bg-zinc-50 text-xs font-semibold uppercase tracking-wide text-zinc-600"
-          >
-            <th className="px-2 py-2 text-left">Product ID</th>
-            <th className="px-2 py-2 text-left">Product Name Variant</th>
-            <th className="px-2 py-2 text-right">Qty</th>
-            <th className="px-2 py-2 text-right">Rate</th>
-            <th className="px-2 py-2 text-right">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {invoice.items.map((item) => (
-            <tr
-              key={item.id}
-              data-invoice-block
-              className="border-b border-zinc-200 align-top"
+        <header data-invoice-block className="relative flex gap-6">
+          <div className="min-w-0 flex-1">
+            <h1
+              className={`text-center font-bold tracking-wider ${
+                heading.length > 10 ? "text-4xl" : "text-5xl"
+              }`}
             >
-              <td className="px-2 py-2.5 tabular-nums tracking-wide text-zinc-700">
-                {item.sku ?? "—"}
-              </td>
-              <td className="break-words px-2 py-2.5">{item.title}</td>
-              <td className="px-2 py-2.5 text-right tabular-nums">
-                {item.quantity.toLocaleString("en-IN")}
-              </td>
-              <td className="px-2 py-2.5 text-right tabular-nums">
-                {money(item.unitPrice)}
-              </td>
-              <td className="px-2 py-2.5 text-right font-medium tabular-nums">
-                {money(item.lineTotal)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr aria-hidden>
-            <td colSpan={5} className="h-3" />
-          </tr>
-          {totalRows.map(([label, value]) => (
-            <tr key={label} data-invoice-block>
-              <td colSpan={2} />
-              <td colSpan={2} className="px-2 py-0.5 text-zinc-600">
-                {label}
-              </td>
-              <td className="px-2 py-0.5 text-right tabular-nums">
-                {money(value)}
-              </td>
-            </tr>
-          ))}
-          <tr data-invoice-block className="text-base font-bold">
-            <td colSpan={2} />
-            <td
-              colSpan={2}
-              className="border-t-2 border-zinc-900 px-2 pt-2 pb-1"
-            >
-              GRAND TOTAL
-            </td>
-            <td className="border-t-2 border-zinc-900 px-2 pt-2 pb-1 text-right tabular-nums">
-              {money(totals.grandTotal)}
-            </td>
-          </tr>
-          {/* Paid so far and what is left, as of when the invoice is opened
-              or printed: the usual invoice convention (2026-12-14). */}
-          <tr data-invoice-block>
-            <td colSpan={2} />
-            <td colSpan={2} className="px-2 py-0.5 text-zinc-600">
-              Paid
-            </td>
-            <td className="px-2 py-0.5 text-right tabular-nums">
-              {totals.paid > 0 ? `− ${money(totals.paid)}` : money(0)}
-            </td>
-          </tr>
-          <tr data-invoice-block className="font-bold">
-            <td colSpan={2} />
-            <td colSpan={2} className="border-t border-zinc-300 px-2 pt-2">
-              BALANCE DUE
-            </td>
-            <td className="border-t border-zinc-300 px-2 pt-2 text-right tabular-nums">
-              {money(Math.max(customer.due, 0))}
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+              {heading}
+            </h1>
+            <Rule className="mt-5" />
+            <p className="mt-3 text-[19px] tabular-nums">
+              ID: {invoice.invoiceNumber}
+            </p>
+            <p className="text-[19px]">
+              {seller.name}
+              {seller.code ? (
+                <span className="text-[15px] text-zinc-600">
+                  {" "}
+                  ({seller.code})
+                </span>
+              ) : null}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end justify-between gap-3">
+            <QRCodeSVG
+              value={invoice.invoiceNumber}
+              size={124}
+              level="M"
+              aria-label={`QR code for ${invoice.invoiceNumber}`}
+            />
+            <p className="text-[15px] tabular-nums">
+              {formatDateTime(invoice.createdAt)}
+            </p>
+          </div>
+        </header>
 
-      {noteLine ? (
-        <p data-invoice-block className="mt-8 text-zinc-700">
-          → {noteLine}
-        </p>
-      ) : null}
+        <Rule className="mt-3" />
+        <section data-invoice-block className="relative py-4 text-center text-[19px]">
+          <p>{customer.name}</p>
+          {customer.location ? <p>{customer.location}</p> : null}
+          {customer.phone ? <p className="tabular-nums">{customer.phone}</p> : null}
+        </section>
+        <Rule />
 
-      <footer
-        data-invoice-block
-        className="mt-auto border-t border-zinc-300 pt-4 text-xs text-zinc-500"
-      >
-        <div className="flex justify-between">
-          <span>Powered by Bikalpo.com</span>
-          <span className="tabular-nums">
-            {formatDateTime(invoice.createdAt)}
-          </span>
-        </div>
-        <p className="mt-1 text-center">Thank you for shopping with Bikalpo.</p>
-      </footer>
+        <table className="relative w-full table-fixed border-collapse">
+          <colgroup>
+            <col />
+            <col style={{ width: 96 }} />
+            <col style={{ width: 150 }} />
+          </colgroup>
+          <thead>
+            <tr data-invoice-block className="border-b-2 border-dashed border-zinc-800 text-[19px]">
+              <th className="py-3 text-left font-normal">Description</th>
+              <th className="py-3 text-center font-normal">QTY</th>
+              <th className="py-3 text-right font-normal">Price</th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoice.items.map((item) => (
+              <tr
+                key={item.id}
+                data-invoice-block
+                className="border-b-2 border-dashed border-zinc-800 align-top"
+              >
+                <td className="break-words py-3 pr-3">
+                  {item.title}
+                  {item.sku ? (
+                    <span className="whitespace-nowrap tabular-nums">
+                      {"  "}[ {item.sku} ]
+                    </span>
+                  ) : null}
+                </td>
+                <td className="py-3 text-center tabular-nums">
+                  {item.quantity.toLocaleString("en-IN")}
+                </td>
+                <td className="py-3 text-right tabular-nums">
+                  {money(item.lineTotal)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <section data-invoice-block className="relative mt-8 flex justify-end">
+          <div className="w-[52%] border-l-2 border-zinc-900 pl-6">
+            {totalRows.map(([label, value]) => (
+              <div
+                key={label}
+                className="flex justify-between gap-4 py-0.5 text-[19px]"
+              >
+                <span>{label}:</span>
+                <span className="tabular-nums">{amount(value)}</span>
+              </div>
+            ))}
+            <Rule className="my-2" />
+            <div className="flex justify-between gap-4 text-[26px] font-bold">
+              <span>Total :</span>
+              <span className="tabular-nums">{money(totals.grandTotal)}</span>
+            </div>
+          </div>
+        </section>
+
+        <Rule className="mt-10" />
+        {noteLine ? (
+          <>
+            <p data-invoice-block className="relative py-5 text-center text-[19px]">
+              Note: {noteLine}
+            </p>
+            <Rule />
+          </>
+        ) : null}
+
+        <footer data-invoice-block className="relative mt-auto flex justify-end pt-20">
+          <div className="w-[300px] border-t-2 border-zinc-900 pt-2 text-center text-[19px]">
+            Authority
+          </div>
+        </footer>
+      </div>
     </div>
   );
 });
