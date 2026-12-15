@@ -195,6 +195,18 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
       toast.error(error.message || "Failed to accept estimate"),
   });
 
+  // Reject an estimate another wholesaler sent this one (client 2026-12-14).
+  const rejectReceivedMutation = useMutation({
+    mutationFn: () =>
+      orpc.warehouseEstimate.rejectReceivedEstimate.call({ id }),
+    onSuccess: () => {
+      toast.success("Estimate rejected");
+      refresh();
+    },
+    onError: (error) =>
+      toast.error(error.message || "Failed to reject estimate"),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: () => orpc.warehouseEstimate.deleteEstimate.call({ id }),
     onSuccess: () => {
@@ -289,6 +301,7 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
     reviewMutation.isPending ||
     sendMutation.isPending ||
     acceptMutation.isPending ||
+    rejectReceivedMutation.isPending ||
     deleteMutation.isPending;
 
   const timeline =
@@ -695,6 +708,40 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
               )}
               Accept &amp; Create Order
             </Button>
+          )}
+          {canAcceptReceived && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="destructive" disabled={busy} className="gap-2">
+                  {rejectReceivedMutation.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <XCircle className="size-4" />
+                  )}
+                  Reject
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    Reject {estimate.estimateNumber}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {party?.name ?? "The supplier"} will see it as rejected.
+                    This can't be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    onClick={() => rejectReceivedMutation.mutate()}
+                  >
+                    Reject
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           )}
           {orderHref && (
             <Button asChild variant="outline" className="gap-2">

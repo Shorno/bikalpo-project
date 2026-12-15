@@ -91,8 +91,8 @@ export function AccountOverviewClient({
       ? [
           {
             label: "Estimates",
-            description: "Review quotes and convert approved estimates",
-            href: "/account/estimates",
+            description: "Accept or reject estimates from wholesalers",
+            href: "/dashboard/estimates",
             icon: FileText,
           },
           {

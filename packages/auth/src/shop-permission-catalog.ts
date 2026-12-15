@@ -231,6 +231,8 @@ export const SHOP_PERMISSION_PAGES: readonly ShopPermissionPage[] = [
       { pattern: "/dashboard/orders" },
       { pattern: "/dashboard/order-from-warehouse" },
       { pattern: "/dashboard/purchases/manual" },
+      // Estimates received from wholesalers (client 2026-12-14).
+      { pattern: "/dashboard/estimates" },
     ],
   ),
   page(

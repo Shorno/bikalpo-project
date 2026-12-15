@@ -92,6 +92,8 @@ const shopOwnerNavGroups: NavGroup[] = [
         icon: ShoppingCartIcon,
         items: [
           { title: "Purchase Orders", url: `${D}/orders` },
+          // Estimates wholesalers sent: Accept or Reject (client 2026-12-14).
+          { title: "Estimates", url: `${D}/estimates` },
           { title: "Order Tracking", url: `${D}/orders/tracking` },
         ],
       },

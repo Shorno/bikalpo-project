@@ -101,6 +101,12 @@ This is the retailer's Stock Control → Add Stock layout, which Rony pointed at
 - **Accept** converts it into an order straight away; **Reject** marks it rejected. Both end the estimate.
 - The storefront Account → Estimates page stops being the retailer's place for these.
 
+**Done (2026-12-15)**:
+- Shop dashboard `/dashboard/estimates` (list: search by ID or wholesaler, Status Waiting/Reject/Convert and Discount filters; columns ID, Name = wholesaler, Item, Amount, Status) and `/dashboard/estimates/[id]` (`retailer-estimate-detail.tsx`: Estimate Info header with Order Reference, Product Breakdown, Subtotal/Discount/VAT/Amount, attachment and note).
+- Accept (confirm dialog) calls `customer.convertEstimateToOrder` with no extra input, so the order ships to the shop's own address, and opens the new purchase order. Reject (confirm dialog) calls the new `customer.rejectEstimate`.
+- `helpers/estimate-receiver.ts`: buyers now also see estimates they rejected (rejected with a `sentAt`); one the seller rejected before sending stays hidden. The wholesaler's received estimates get Reject too (`warehouseEstimate.rejectReceivedEstimate`).
+- Sidebar: Purchase Management → Estimates, between Purchase Orders and Order Tracking, gated by the Purchase Orders permission. `/account/estimates` and `/account/estimates/[id]` redirect to the dashboard, and the account overview card links there.
+
 ## Open questions
 
 1. **VAT / Tax**: the document's Create form has a VAT/Tax input, but in the meeting VAT was dropped from the estimate. Keep it on Create and show it on the detail only when above ৳0?

@@ -127,6 +127,10 @@ import {
 } from "./helpers/estimate-order-conversion";
 import { ESTIMATE_LINE_WITH, toEstimateLine } from "./helpers/estimate-lines";
 import {
+  receiverVisibleCondition,
+  rejectReceivedEstimate,
+} from "./helpers/estimate-receiver";
+import {
   collectAvailableRetailerBrands,
   isAvailableRetailerStock,
 } from "./helpers/retailer-stock-availability";
@@ -3080,11 +3084,9 @@ const queries = {
     .handler(async ({ context }) => {
       const userId = context.session.user.id;
 
+      // Sent to the buyer, and kept after they accept or reject it.
       const estimates = await db.query.estimate.findMany({
-        where: and(
-          eq(estimate.customerId, userId),
-          inArray(estimate.status, ["sent", "approved", "converted"]),
-        ),
+        where: receiverVisibleCondition(userId),
         with: {
           // "Product - Brand", LPG Type and Product ID (client 2026-12-13).
           items: { with: ESTIMATE_LINE_WITH },
@@ -3093,6 +3095,15 @@ const queries = {
               id: true,
               name: true,
               email: true,
+            },
+          },
+          // The wholesaler that sent it (retailer Purchase Management, 2026-12-14).
+          warehouse: {
+            columns: {
+              id: true,
+              name: true,
+              warehouseName: true,
+              phoneNumber: true,
             },
           },
         },
@@ -3139,6 +3150,14 @@ const queries = {
               email: true,
             },
           },
+          warehouse: {
+            columns: {
+              id: true,
+              name: true,
+              warehouseName: true,
+              phoneNumber: true,
+            },
+          },
         },
       });
 
@@ -3157,18 +3176,29 @@ const queries = {
         });
       }
 
-      // Customers can only view approved/sent/converted estimates
+      // Customers see estimates once sent, and after accepting or rejecting.
       if (isCustomer && !isCreator && !isAdmin) {
-        const allowedStatuses = ["sent", "approved", "converted"];
-        if (!allowedStatuses.includes(estimateData.status)) {
+        const visible =
+          ["sent", "approved", "converted"].includes(estimateData.status) ||
+          (estimateData.status === "rejected" && estimateData.sentAt != null);
+        if (!visible) {
           throw new ORPCError("NOT_FOUND", { message: "Estimate not found" });
         }
       }
+
+      // Order Reference: the order it became.
+      const convertedOrder = estimateData.convertedOrderId
+        ? await db.query.order.findFirst({
+            where: eq(order.id, estimateData.convertedOrderId),
+            columns: { id: true, orderNumber: true },
+          })
+        : undefined;
 
       return {
         estimate: {
           ...estimateData,
           items: estimateData.items.map(toEstimateLine),
+          orderReference: convertedOrder ?? null,
         },
       };
     }),
@@ -6703,6 +6733,22 @@ const mutations = {
         order: orderInput,
       });
     }),
+
+  /** The buyer rejects an estimate they received (client 2026-12-14). */
+  rejectEstimate: protectedProcedure
+    .route({
+      method: "POST",
+      path: "/customer/estimates/{estimateId}/reject",
+      tags: ["Customer"],
+      summary: "Reject a received estimate",
+    })
+    .input(z.object({ estimateId: z.number().int().positive() }))
+    .handler(async ({ input, context }) =>
+      rejectReceivedEstimate({
+        estimateId: input.estimateId,
+        receiverId: context.session.user.id,
+      }),
+    ),
 
   // ── Item Requests ───────────────────────────────────────────
 

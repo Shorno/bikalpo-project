@@ -7,7 +7,6 @@ import {
 	desc,
 	eq,
 	gte,
-	inArray,
 	isNull,
 	lte,
 	or,
@@ -18,6 +17,10 @@ import { warehouseProcedure } from "../index";
 import { convertEstimateToB2bOrder } from "./helpers/estimate-order-conversion";
 import { ESTIMATE_LINE_WITH, toEstimateLine } from "./helpers/estimate-lines";
 import { estimateTotals } from "./helpers/estimate-pricing";
+import {
+	receiverVisibleCondition,
+	rejectReceivedEstimate,
+} from "./helpers/estimate-receiver";
 import {
 	createEstimates,
 	enrichAssignedShopSources,
@@ -51,7 +54,6 @@ const sortSchema = z
 	.default("latest");
 
 const directionSchema = z.enum(["all", "sent", "received"]).default("all");
-const customerVisibleStatuses = ["sent", "approved", "converted"] as const;
 
 const listEstimatesSchema = z.object({
 	search: z.string().optional(),
@@ -146,17 +148,10 @@ function getEstimateAccessCondition(
 	direction: z.infer<typeof directionSchema>,
 ): SQL {
 	if (direction === "sent") return eq(estimate.warehouseId, warehouseId);
-	if (direction === "received") {
-		return and(
-			eq(estimate.customerId, warehouseId),
-			inArray(estimate.status, customerVisibleStatuses),
-		) as SQL;
-	}
+	// Received: once sent, and after this wholesaler accepted or rejected it.
+	if (direction === "received") return receiverVisibleCondition(warehouseId);
 
-	const receivedCondition = and(
-		eq(estimate.customerId, warehouseId),
-		inArray(estimate.status, customerVisibleStatuses),
-	) as SQL;
+	const receivedCondition = receiverVisibleCondition(warehouseId);
 
 	return or(eq(estimate.warehouseId, warehouseId), receivedCondition) as SQL;
 }
@@ -827,6 +822,22 @@ export const warehouseEstimateRouter = {
 				receiverId: context.session.user.id,
 			});
 		}),
+
+	/** Reject an estimate another wholesaler sent this one (client 2026-12-14). */
+	rejectReceivedEstimate: warehouseProcedure
+		.route({
+			method: "POST",
+			path: "/warehouse/estimates/{id}/reject-received",
+			tags: ["Warehouse Estimates"],
+			summary: "Reject a received estimate",
+		})
+		.input(detailSchema)
+		.handler(async ({ context, input }) =>
+			rejectReceivedEstimate({
+				estimateId: input.id,
+				receiverId: context.session.user.id,
+			}),
+		),
 
 	// ── The seller's own estimates, with no salesman (client review
 	// 2026-12-12, Phase 9). Same rules as the sales panel: one estimate per
