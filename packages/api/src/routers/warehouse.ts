@@ -3763,7 +3763,10 @@ const orderQueries = {
           const confirmed = await tx
             .update(order)
             .set({
-              status: hasModifications ? "approved" : "ready_for_dispatch",
+              // A quantity edit is accepted at once (client 2026-12-15): the
+              // buyer no longer reviews it, so the order goes straight to
+              // invoicing either way.
+              status: "ready_for_dispatch",
               subtotal: pricingSummary.approvedSubtotal,
               discount: pricingSummary.discountAmount,
               taxAmount: pricingSummary.taxAmount,
@@ -3787,11 +3790,10 @@ const orderQueries = {
               confirmedSubtotal: pricingSummary.approvedSubtotal,
               confirmedTotal: pricingSummary.finalTotal,
               confirmedAt: new Date(),
-              readyAt: hasModifications
-                ? existingOrder.readyAt
-                : (existingOrder.readyAt ?? new Date()),
+              readyAt: existingOrder.readyAt ?? new Date(),
+              // Still recorded, so the order reads "(Edited)".
               modifiedByWarehouseAt: hasModifications ? new Date() : null,
-              modificationAcceptedAt: null,
+              modificationAcceptedAt: hasModifications ? new Date() : null,
               modificationRejectedAt: null,
               adminNote: input.approvalNote || existingOrder.adminNote,
             })
@@ -3819,8 +3821,8 @@ const orderQueries = {
         success: true,
         modified: hasModifications,
         message: hasModifications
-          ? `Order ${existingOrder.orderNumber} accepted with quantity changes`
-          : `Order ${existingOrder.orderNumber} is ready for dispatch`,
+          ? `Order ${existingOrder.orderNumber} accepted with quantity changes and is ready for invoicing`
+          : `Order ${existingOrder.orderNumber} is ready for invoicing`,
       };
     }),
 
