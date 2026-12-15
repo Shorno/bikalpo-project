@@ -315,7 +315,7 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
     <div className="mx-auto w-full min-w-0 max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <BackButton />
+          <BackButton received={isReceived} />
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Estimate Info
           </h1>
@@ -711,10 +711,10 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
   );
 }
 
-function BackButton() {
+function BackButton({ received = false }: { received?: boolean }) {
   return (
     <Button asChild variant="ghost" size="icon" className="shrink-0">
-      <Link href={LIST}>
+      <Link href={received ? `${LIST}/received` : LIST}>
         <ArrowLeft className="size-5" />
         <span className="sr-only">Back to Estimates</span>
       </Link>

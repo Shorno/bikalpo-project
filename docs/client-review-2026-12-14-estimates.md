@@ -91,6 +91,11 @@ This is the retailer's Stock Control → Add Stock layout, which Rony pointed at
 - The Suppliers/Customers search bar; filters Status and Discount only (Salesman, Counterparty, Date and Sort go).
 - Sidebar: **Purchase Management → Estimates** (received) and **Sales Management → Estimates** (sent), each opening the list on its side.
 
+**Done (2026-12-15)**: `components/features/estimates/warehouse-estimate-list.tsx`.
+- `/dashboard/estimates` (Sales Management → Estimates) lists sent estimates with Create Estimate; `/dashboard/estimates/received` (new Purchase Management → Estimates) lists received ones. The All/Sent/Received tabs are gone.
+- The Customers page's search panel with only Status (per side: sent shows all statuses, received only Waiting/Accept/Reject/Convert) and Discount (Above 5%, 10%+). No date range (shows all dates), no sort (latest first), no Export, no KPIs. 30 rows a page.
+- Columns unchanged: ID, Name, Item, Amount, Status. The detail's Back goes to the list on its side.
+
 ### Phase 5: Retailer estimates
 - **Purchase Management → Estimates** in the retailer dashboard: the list and detail of estimates received from wholesalers.
 - **Accept** converts it into an order straight away; **Reject** marks it rejected. Both end the estimate.
