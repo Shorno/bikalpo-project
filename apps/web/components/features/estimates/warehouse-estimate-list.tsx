@@ -6,12 +6,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  EstimateListPhoneColumns,
+  EstimateStatusBadge,
+  shortEstimateId,
+} from "@/components/features/estimates/estimate-detail-parts";
+import {
   ESTIMATE_STATUS_LABEL,
   ESTIMATE_STATUS_TONE,
 } from "@/components/features/estimates/warehouse-estimate-detail";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -156,19 +160,18 @@ export function WarehouseEstimateList({ side }: { side: EstimateSide }) {
         aria-label="Estimate list"
         className="overflow-hidden rounded-lg border bg-card"
       >
+        {/* The Purchase Order list's columns, on a phone too (client
+            2026-12-17): ID, Name, Item, Amount and the status as an icon. */}
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+          {isMobile ? <EstimateListPhoneColumns /> : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              <TableHead className={isMobile ? "w-[34%]" : undefined}>
-                ID
-              </TableHead>
+              <TableHead>ID</TableHead>
               <TableHead>Name</TableHead>
-              {isMobile ? null : (
-                <TableHead className="text-right">Item</TableHead>
-              )}
+              <TableHead className="text-right">Item</TableHead>
               <TableHead className="text-right">Amount</TableHead>
-              <TableHead className={cn("text-right", isMobile && "w-[22%]")}>
-                Status
+              <TableHead className={isMobile ? "text-center" : "text-right"}>
+                {isMobile ? <span className="sr-only">Status</span> : "Status"}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -177,7 +180,7 @@ export function WarehouseEstimateList({ side }: { side: EstimateSide }) {
               Array.from({ length: 6 }).map((_, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: placeholder rows
                 <TableRow key={index}>
-                  <TableCell colSpan={isMobile ? 4 : 5}>
+                  <TableCell colSpan={5}>
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
@@ -185,7 +188,7 @@ export function WarehouseEstimateList({ side }: { side: EstimateSide }) {
             ) : list.isError ? (
               <TableRow>
                 <TableCell
-                  colSpan={isMobile ? 4 : 5}
+                  colSpan={5}
                   className="h-32 text-center text-sm text-destructive"
                 >
                   Could not load estimates.{" "}
@@ -201,7 +204,7 @@ export function WarehouseEstimateList({ side }: { side: EstimateSide }) {
             ) : estimates.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={isMobile ? 4 : 5}
+                  colSpan={5}
                   className="h-32 text-center text-sm text-muted-foreground"
                 >
                   {hasFilters
@@ -232,34 +235,33 @@ export function WarehouseEstimateList({ side }: { side: EstimateSide }) {
                         onClick={(event) => event.stopPropagation()}
                         className="font-medium text-foreground hover:underline"
                       >
-                        {row.estimateNumber}
+                        {isMobile
+                          ? shortEstimateId(row.estimateNumber)
+                          : row.estimateNumber}
                       </Link>
                     </TableCell>
                     <TableCell className={cn(isMobile && "truncate")}>
                       <span className="block max-w-64 truncate font-medium">
                         {row.counterparty?.name ?? "—"}
                       </span>
-                      {isMobile ? (
-                        <span className="text-[11px] text-muted-foreground">
-                          {row.itemCount} item{row.itemCount === 1 ? "" : "s"}
-                        </span>
-                      ) : null}
                     </TableCell>
-                    {isMobile ? null : (
-                      <TableCell className="text-right tabular-nums">
-                        {row.itemCount.toLocaleString("en-BD")}
-                      </TableCell>
-                    )}
+                    <TableCell className="text-right tabular-nums">
+                      {row.itemCount.toLocaleString("en-BD")}
+                    </TableCell>
                     <TableCell className="text-right font-medium tabular-nums">
-                      {money(row.total)}
+                      {isMobile
+                        ? Number(row.total ?? 0).toLocaleString("en-IN")
+                        : money(row.total)}
                     </TableCell>
-                    <TableCell className="text-right">
-                      <Badge
-                        variant="outline"
-                        className={cn("border", ESTIMATE_STATUS_TONE[rowStatus])}
-                      >
-                        {ESTIMATE_STATUS_LABEL[rowStatus]}
-                      </Badge>
+                    <TableCell
+                      className={isMobile ? "text-center" : "text-right"}
+                    >
+                      <EstimateStatusBadge
+                        status={rowStatus}
+                        label={ESTIMATE_STATUS_LABEL[rowStatus]}
+                        tone={ESTIMATE_STATUS_TONE[rowStatus]}
+                        iconOnly={isMobile}
+                      />
                     </TableCell>
                   </TableRow>
                 );

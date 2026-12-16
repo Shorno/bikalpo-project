@@ -75,6 +75,15 @@ Files: `components/features/estimates/warehouse-estimate-list.tsx`, `app/shop/(m
 - **List, mobile**: today it drops Item (4 columns) and shows the status as text. Change it to the PO list's mobile layout: 5 columns (ID · Name · Item · Amount · status **icon**), the same widths and short ID, reusing the PO status-icon style.
 - **Detail, mobile**: Estimate Info block arranged like the PO detail's information block. Item rows use the PO phone layout (Product - Type / Product ID, Variant, Rate × Qty). Totals block unchanged.
 
+**Done 2026-12-17.**
+- New `components/features/estimates/estimate-detail-parts.tsx`:
+  - `EstimateStatusBadge`: the PO badge style, with one icon per status.
+  - `EstimateProductTable`: the PO table. On a computer: Product ID · Product Name · Variant · Qty · Rate · Value. On a phone: three columns.
+  - `shortEstimateId` and the PO list's phone column widths.
+- Both details (wholesaler and retailer) use the PO's `Panel` / `Field`: an "Estimate Information" panel and a "Product Details" panel. The totals are unchanged. The wholesaler detail no longer falls back to SKU.
+- Both lists show all five columns on a phone: short ID, Name, Item, Amount and the status as an icon.
+- Checked in the browser as the retailer, on a phone and on a computer, against PO ORD-261215-00003. The wholesaler pages use the same components but were not opened in the browser.
+
 ### Phase 3: Wholesaler order detail columns (items 12, 13, E, 11)
 File: `app/warehouse/(management)/dashboard/order-management/[id]/page.tsx`. Customer detail → View opens this page, so item 11 follows from it.
 - Merge "Requested Qty" and "Approved Qty" into **one Qty column**:

@@ -19,6 +19,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
+  Field,
+  Panel,
+} from "@/components/features/purchases/purchase-order-detail-view";
+import { BackLink } from "@/components/navigation/back-link";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -29,7 +34,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,19 +45,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
-import { estimateLineName } from "./estimate-line";
-import { BackLink } from "@/components/navigation/back-link";
+import {
+  EstimateProductTable,
+  EstimateStatusBadge,
+} from "./estimate-detail-parts";
 
 const LIST = "/warehouse/dashboard/estimates";
 
@@ -128,6 +127,7 @@ const APPROVAL_DISCOUNT_PERCENT = 5;
 export function WarehouseEstimateDetail({ id }: { id: number }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const isMobile = useIsMobile();
   const detailQuery = useQuery({
     queryKey: ["warehouseEstimate", "detail", id],
     queryFn: () => orpc.warehouseEstimate.getEstimateDetail.call({ id }),
@@ -382,95 +382,48 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
         )}
       </div>
 
-      {/* Estimate Info */}
-      <section className="rounded-xl border bg-background p-4 shadow-sm sm:p-5">
-        <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
-          <InfoRow label="Estimate ID" value={estimate.estimateNumber} />
-          <InfoRow
-            label={isReceived ? "Supplier" : "Customer"}
-            value={party?.name ?? "—"}
-          />
-          <InfoRow label="Phone" value={party?.phoneNumber ?? "—"} />
-          <InfoRow label="Estimate Date" value={dateOnly(estimate.createdAt)} />
-          <div className="flex items-center justify-between gap-4 sm:justify-start">
-            <dt className="w-32 shrink-0 text-muted-foreground">
-              Order Reference
-            </dt>
-            <dd className="min-w-0 truncate text-right font-medium sm:text-left">
-              {estimate.orderReference && orderHref ? (
-                <Link
-                  href={orderHref}
-                  className="text-primary underline-offset-4 hover:underline"
-                >
-                  {estimate.orderReference.orderNumber}
-                </Link>
-              ) : (
-                "—"
-              )}
-            </dd>
-          </div>
-          <InfoRow
-            label="Reference"
-            value={estimate.salesman?.name ?? "Direct (no salesman)"}
-          />
-          <div className="flex items-center justify-between gap-4 sm:justify-start">
-            <dt className="w-32 shrink-0 text-muted-foreground">Status</dt>
-            <dd>
-              <Badge
-                variant="outline"
-                className={cn("border", ESTIMATE_STATUS_TONE[status])}
+      {/* Laid out like the Purchase Order's Purchase Information (client
+          2026-12-17). */}
+      <Panel title="Estimate Information">
+        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+          <Field label="Estimate ID" mono>
+            {estimate.estimateNumber}
+          </Field>
+          <Field label={isReceived ? "Supplier" : "Customer"}>
+            {party?.name ?? "—"}
+          </Field>
+          <Field label="Phone" mono>
+            {party?.phoneNumber ?? "—"}
+          </Field>
+          <Field label="Estimate Date">{dateOnly(estimate.createdAt)}</Field>
+          <Field label="Order Reference" mono>
+            {estimate.orderReference && orderHref ? (
+              <Link
+                href={orderHref}
+                className="text-primary underline-offset-4 hover:underline"
               >
-                {ESTIMATE_STATUS_LABEL[status]}
-              </Badge>
-            </dd>
-          </div>
+                {estimate.orderReference.orderNumber}
+              </Link>
+            ) : (
+              "—"
+            )}
+          </Field>
+          <Field label="Reference">
+            {estimate.salesman?.name ?? "Direct (no salesman)"}
+          </Field>
+          <Field label="Status">
+            <EstimateStatusBadge
+              status={status}
+              label={ESTIMATE_STATUS_LABEL[status]}
+              tone={ESTIMATE_STATUS_TONE[status]}
+            />
+          </Field>
         </dl>
-      </section>
+      </Panel>
 
-      {/* Product Breakdown */}
-      <section className="overflow-hidden rounded-xl border bg-background shadow-sm">
-        <h2 className="border-b px-4 py-3 text-sm font-semibold sm:px-5">
-          Product Breakdown
-        </h2>
-        <div className="overflow-x-auto">
-          <Table className="min-w-[640px]">
-            <TableHeader>
-              <TableRow className="bg-muted/30 hover:bg-muted/30">
-                <TableHead className="px-4 sm:px-5">Product ID</TableHead>
-                <TableHead>Product Name</TableHead>
-                <TableHead>Variant</TableHead>
-                <TableHead className="text-right">Qty</TableHead>
-                <TableHead className="text-right">Unit Price</TableHead>
-                <TableHead className="px-4 text-right sm:px-5">Total</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {estimate.items.map((item) => (
-                <TableRow key={item.id}>
-                  {/* 13-digit Product Code: Product ID + size + Type. */}
-                  <TableCell className="px-4 font-mono text-xs tabular-nums sm:px-5">
-                    {item.productCode ?? item.variant?.sku ?? "—"}
-                  </TableCell>
-                  <TableCell className="font-medium">
-                    {estimateLineName(item)}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {item.variantSize ?? item.productSize ?? "—"}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {item.quantity.toLocaleString("en-IN")}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {money(item.unitPrice)}
-                  </TableCell>
-                  <TableCell className="px-4 text-right font-medium tabular-nums sm:px-5">
-                    {money(item.totalPrice)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+      {/* Products: the Purchase Order detail's table (client 2026-12-17). */}
+      <Panel title="Product Details" flush>
+        <EstimateProductTable items={estimate.items} isMobile={isMobile} />
 
         {/* Totals (client 2026-12-14): Subtotal, Discount, VAT only when
             entered, Amount. A Pending estimate shows the Discount Control's
@@ -492,7 +445,7 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
             </dd>
           </div>
         </dl>
-      </section>
+      </Panel>
 
       {/* Note and attachment */}
       {(estimate.notes || estimate.attachmentUrl || isPending) && (
@@ -654,7 +607,9 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
                           action: "approve",
                           discountType,
                           discountPercent:
-                            discountType === "percent" ? parsedValue : undefined,
+                            discountType === "percent"
+                              ? parsedValue
+                              : undefined,
                           discountAmount:
                             discountType === "amount" ? parsedValue : undefined,
                         }
@@ -754,7 +709,6 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
           )}
         </section>
       )}
-
     </div>
   );
 }
@@ -770,17 +724,6 @@ function BackButton({ received = false }: { received?: boolean }) {
   );
 }
 
-function InfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-4 sm:justify-start">
-      <dt className="w-32 shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate text-right font-medium sm:text-left">
-        {value}
-      </dd>
-    </div>
-  );
-}
-
 function TotalRow({
   label,
   value,
@@ -793,7 +736,9 @@ function TotalRow({
   return (
     <div className="flex justify-between gap-4">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className={cn("tabular-nums", highlight && "font-medium text-primary")}>
+      <dd
+        className={cn("tabular-nums", highlight && "font-medium text-primary")}
+      >
         {value}
       </dd>
     </div>

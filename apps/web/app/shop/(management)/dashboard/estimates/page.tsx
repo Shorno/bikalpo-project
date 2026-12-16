@@ -6,12 +6,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
+  EstimateListPhoneColumns,
+  EstimateStatusBadge,
+  shortEstimateId,
+} from "@/components/features/estimates/estimate-detail-parts";
+import {
   RECEIVED_ESTIMATE_STATUS,
   receivedEstimateStatus,
 } from "@/components/features/estimates/retailer-estimate-detail";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -94,15 +98,15 @@ export default function RetailerEstimatesPage() {
     set(value);
     setPage(1);
   };
-  const columns = isMobile ? 4 : 5;
+  const columns = 5;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <header>
         <h1 className="text-xl font-bold tracking-tight">Estimates</h1>
         <p className="text-sm text-muted-foreground">
-          Estimates your wholesalers sent you. Open one to accept it as an
-          order or reject it.
+          Estimates your wholesalers sent you. Open one to accept it as an order
+          or reject it.
         </p>
       </header>
 
@@ -139,19 +143,18 @@ export default function RetailerEstimatesPage() {
         aria-label="Estimate list"
         className="overflow-hidden rounded-lg border bg-card"
       >
+        {/* The Purchase Order list's columns, on a phone too (client
+            2026-12-17): ID, Name, Item, Amount and the status as an icon. */}
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+          {isMobile ? <EstimateListPhoneColumns /> : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              <TableHead className={isMobile ? "w-[34%]" : undefined}>
-                ID
-              </TableHead>
+              <TableHead>ID</TableHead>
               <TableHead>Name</TableHead>
-              {isMobile ? null : (
-                <TableHead className="text-right">Item</TableHead>
-              )}
+              <TableHead className="text-right">Item</TableHead>
               <TableHead className="text-right">Amount</TableHead>
-              <TableHead className={cn("text-right", isMobile && "w-[22%]")}>
-                Status
+              <TableHead className={isMobile ? "text-center" : "text-right"}>
+                {isMobile ? <span className="sr-only">Status</span> : "Status"}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -213,35 +216,33 @@ export default function RetailerEstimatesPage() {
                         onClick={(event) => event.stopPropagation()}
                         className="font-medium hover:underline"
                       >
-                        {row.estimateNumber}
+                        {isMobile
+                          ? shortEstimateId(row.estimateNumber)
+                          : row.estimateNumber}
                       </Link>
                     </TableCell>
                     <TableCell className={cn(isMobile && "truncate")}>
                       <span className="block max-w-64 truncate font-medium">
                         {supplier}
                       </span>
-                      {isMobile ? (
-                        <span className="text-[11px] text-muted-foreground">
-                          {row.items.length} item
-                          {row.items.length === 1 ? "" : "s"}
-                        </span>
-                      ) : null}
                     </TableCell>
-                    {isMobile ? null : (
-                      <TableCell className="text-right tabular-nums">
-                        {row.items.length}
-                      </TableCell>
-                    )}
+                    <TableCell className="text-right tabular-nums">
+                      {row.items.length}
+                    </TableCell>
                     <TableCell className="text-right font-medium tabular-nums">
-                      {money(row.total)}
+                      {isMobile
+                        ? Number(row.total ?? 0).toLocaleString("en-IN")
+                        : money(row.total)}
                     </TableCell>
-                    <TableCell className="text-right">
-                      <Badge
-                        variant="outline"
-                        className={cn("border", shown.tone)}
-                      >
-                        {shown.label}
-                      </Badge>
+                    <TableCell
+                      className={isMobile ? "text-center" : "text-right"}
+                    >
+                      <EstimateStatusBadge
+                        status={receivedEstimateStatus(row.status)}
+                        label={shown.label}
+                        tone={shown.tone}
+                        iconOnly={isMobile}
+                      />
                     </TableCell>
                   </TableRow>
                 );
