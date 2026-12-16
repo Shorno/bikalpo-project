@@ -3508,6 +3508,9 @@ const orderQueries = {
               "ready_for_dispatch",
               "partially_invoiced",
               "invoiced",
+              // Part delivered (self pickup or delivery): the rest can still
+              // be invoiced.
+              "processing",
             ].includes(orderData.status) &&
             (!orderData.modifiedByWarehouseAt ||
               !!orderData.modificationAcceptedAt),

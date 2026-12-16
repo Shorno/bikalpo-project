@@ -386,6 +386,9 @@ export async function createDispatchInvoiceForOrder(input: {
 				"confirmed",
 				"ready_for_dispatch",
 				"partially_invoiced",
+				// Part of it was invoiced and picked up or delivered: the rest can
+				// still be invoiced (each line is capped at what is not invoiced).
+				"processing",
 			].includes(existingOrder.status)
 		) {
 			throw new ORPCError("BAD_REQUEST", {
