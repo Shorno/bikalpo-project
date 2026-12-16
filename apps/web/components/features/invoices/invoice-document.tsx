@@ -43,6 +43,25 @@ function formatDateTime(value: string | Date) {
 const percent = (rate: number | null | undefined) =>
   rate ? ` ${Number(rate.toFixed(2))}%` : "";
 
+/**
+ * "Name - Type - Size" with each "- part" kept whole, so a wrapped line
+ * starts with "- 12KG" and never ends on a hyphen (sample no. 3).
+ */
+function LineTitle({ title }: { title: string }) {
+  const [first, ...rest] = title.split(" - ");
+  return (
+    <>
+      {first}
+      {rest.map((part, index) => (
+        <span key={index}>
+          {" "}
+          <span className="whitespace-nowrap">- {part}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
 /** The dashed rule between the receipt's sections. */
 function Rule({ className }: { className?: string }) {
   return (
@@ -167,7 +186,7 @@ export const InvoiceDocument = forwardRef<
               className="border-b border-dashed border-zinc-800 align-top"
             >
               <td className="break-words py-1.5 pr-2">
-                {item.title}
+                <LineTitle title={item.title} />
                 {item.sku ? (
                   <span className="whitespace-nowrap tabular-nums">
                     {"  "}[ {item.sku} ]

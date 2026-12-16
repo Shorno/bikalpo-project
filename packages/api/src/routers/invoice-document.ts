@@ -53,8 +53,8 @@ function paymentMethodLabel(method: string | null | undefined) {
 }
 
 /**
- * "Product Name Type/Brand Size", e.g. "LPG Cylinder Exchange 12KG" or
- * "Mug Dal ACI 2KG" (client's invoice, 2026-12-12): the Type when the product
+ * "Product Name - Type/Brand - Size", e.g. "LPG Cylinder - Exchange - 12KG" or
+ * "Mug Dal - ACI - 2KG" (client's invoice, 2026-12-12; hyphens 2026-12-17): the Type when the product
  * is sold as New/Exchange, otherwise the brand.
  */
 function lineTitle(parts: {
@@ -68,9 +68,11 @@ function lineTitle(parts: {
   // Skip a brand the product name already starts with or contains.
   const showMiddle =
     middle && !name.toLowerCase().includes(middle.toLowerCase());
+  // "Bashundhara LPG Cylinder - Exchange - 12KG", hyphens as on the
+  // client's POS invoice (sample no. 3, 2026-12-17).
   return [name, showMiddle ? middle : null, parts.size]
     .filter(Boolean)
-    .join(" ");
+    .join(" - ");
 }
 
 async function sellerCode(sellerId: string) {
@@ -517,7 +519,7 @@ export const invoiceDocumentRouter = {
             // Skip a variant label the product name already contains.
             title:
               label && !name.toLowerCase().includes(label.toLowerCase())
-                ? `${name} ${label}`
+                ? `${name} - ${label}`
                 : name,
             quantity: toNumber(item.quantity),
             unitPrice: toNumber(item.unitPrice),
