@@ -1,7 +1,6 @@
 "use client";
 
 import { use } from "react";
-import Link from "next/link";
 import Image from "next/image";
 import {
   AlertTriangle,
@@ -20,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useDamageEntryDetail } from "@/hooks/use-shop-owner-api";
+import { BackLink } from "@/components/navigation/back-link";
 
 const TYPE_LABELS: Record<string, string> = {
   physical: "Physical Damage",
@@ -47,11 +47,11 @@ export default function DamageDetailPage({
     return (
       <div className="space-y-6 max-w-4xl">
         <div className="flex items-center gap-3">
-          <Link href="/dashboard/damage">
+          <BackLink href="/dashboard/damage">
             <Button variant="ghost" size="sm" className="gap-1">
               <ArrowLeftIcon size={16} /> Back
             </Button>
-          </Link>
+          </BackLink>
           <h1 className="text-xl font-bold text-gray-900">Damage Entry</h1>
         </div>
         <div className="flex flex-col items-center justify-center py-20 border rounded-lg">
@@ -66,11 +66,11 @@ export default function DamageDetailPage({
     return (
       <div className="space-y-6 max-w-4xl">
         <div className="flex items-center gap-3">
-          <Link href="/dashboard/damage">
+          <BackLink href="/dashboard/damage">
             <Button variant="ghost" size="sm" className="gap-1">
               <ArrowLeftIcon size={16} /> Back
             </Button>
-          </Link>
+          </BackLink>
           <h1 className="text-xl font-bold text-gray-900">Not Found</h1>
         </div>
         <p className="text-gray-500">Damage entry not found.</p>
@@ -84,11 +84,11 @@ export default function DamageDetailPage({
     <div className="space-y-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Link href="/dashboard/damage">
+        <BackLink href="/dashboard/damage">
           <Button variant="ghost" size="sm" className="gap-1">
             <ArrowLeftIcon size={16} /> Back
           </Button>
-        </Link>
+        </BackLink>
         <div>
           <h1 className="text-xl font-bold text-gray-900">
             🆔 {entry.entryNo}

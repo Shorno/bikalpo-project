@@ -39,6 +39,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 function formatPrice(price: string | number) {
   return new Intl.NumberFormat("en-BD", {
@@ -183,10 +184,10 @@ export default function InvoiceDetailPage() {
             The invoice you are looking for does not exist or has been deleted.
           </p>
           <Button variant="outline" asChild>
-            <Link href="/dashboard/admin/invoices">
+            <BackLink href="/dashboard/admin/invoices">
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back to Invoices
-            </Link>
+            </BackLink>
           </Button>
         </div>
       </div>
@@ -201,10 +202,10 @@ export default function InvoiceDetailPage() {
       <div className="flex flex-col gap-4">
         <div className="flex items-center gap-4">
           <Button variant="outline" size="icon" asChild className="h-9 w-9">
-            <Link href="/dashboard/admin/invoices">
+            <BackLink href="/dashboard/admin/invoices">
               <ArrowLeft className="h-4 w-4" />
               <span className="sr-only">Back</span>
-            </Link>
+            </BackLink>
           </Button>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Link

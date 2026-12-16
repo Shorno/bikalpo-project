@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEstimateById } from "@/hooks/use-customer-api";
 import { formatPrice } from "@/utils/currency";
+import { BackLink } from "@/components/navigation/back-link";
 
 const statusConfig: Record<
   string,
@@ -88,9 +89,9 @@ export default function EstimateDetailsPage() {
       {/* Page Header */}
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" asChild className="shrink-0">
-          <Link href="/account/estimates">
+          <BackLink href="/account/estimates">
             <ArrowLeft className="h-4 w-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div>
           <h1 className="text-xl font-bold text-gray-900">Estimate Details</h1>

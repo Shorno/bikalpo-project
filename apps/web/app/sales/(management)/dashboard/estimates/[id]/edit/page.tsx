@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { SalesmanEstimateForm } from "@/components/features/estimates/salesman-estimate-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -10,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SALES_PORTAL_BASE } from "@/lib/sales-routing";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 export default function EditSalesmanEstimatePage() {
   const params = useParams();
@@ -35,10 +35,10 @@ export default function EditSalesmanEstimatePage() {
     return (
       <div className="space-y-4">
         <Button asChild variant="ghost" className="gap-2">
-          <Link href={`${SALES_PORTAL_BASE}/estimates`}>
+          <BackLink href={`${SALES_PORTAL_BASE}/estimates`}>
             <ArrowLeft className="h-4 w-4" />
             Back to Estimates
-          </Link>
+          </BackLink>
         </Button>
         <div className="rounded-lg border bg-muted/30 p-8 text-center text-sm text-muted-foreground">
           Estimate not found or you do not have access.
@@ -57,10 +57,10 @@ export default function EditSalesmanEstimatePage() {
     <div className="space-y-6">
       <div className="flex items-start gap-3">
         <Button asChild variant="ghost" size="icon" className="shrink-0">
-          <Link href={`${SALES_PORTAL_BASE}/estimates/${estimate.id}`}>
+          <BackLink href={`${SALES_PORTAL_BASE}/estimates/${estimate.id}`}>
             <ArrowLeft className="h-5 w-5" />
             <span className="sr-only">Back</span>
-          </Link>
+          </BackLink>
         </Button>
         <div>
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">

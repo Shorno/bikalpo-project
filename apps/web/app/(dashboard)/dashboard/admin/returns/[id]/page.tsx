@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/table";
 import { ADMIN_BASE } from "@/lib/routes";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 function getStatusBadge(status: string) {
   const variant =
@@ -94,9 +95,9 @@ export default async function AdminReturnDetailPage({
           className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 mt-0.5"
           asChild
         >
-          <Link href={`${ADMIN_BASE}/returns`}>
+          <BackLink href={`${ADMIN_BASE}/returns`}>
             <ArrowLeft className="h-4 w-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">

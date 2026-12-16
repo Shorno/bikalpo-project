@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/select";
 import { orpc } from "@/utils/orpc";
 import { toast } from "sonner";
+import { BackLink } from "@/components/navigation/back-link";
 
 // ─── Status Badge ──────────────────────────────────────────────
 
@@ -497,11 +498,11 @@ export default function CartonVariantBreakdownPage() {
     <div className="space-y-6">
       {/* ── Breadcrumb + Header ── */}
       <div className="flex items-center gap-3">
-        <Link href="/warehouse/dashboard/carton-tracking">
+        <BackLink href="/warehouse/dashboard/carton-tracking">
           <Button variant="ghost" size="icon" className="h-9 w-9 rounded-lg hover:bg-amber-50">
             <ArrowLeft size={18} />
           </Button>
-        </Link>
+        </BackLink>
         <div className="flex items-center gap-2 text-sm text-gray-500">
           <Link href="/warehouse/dashboard/carton-tracking" className="hover:text-amber-600 transition-colors">
             Carton Tracking

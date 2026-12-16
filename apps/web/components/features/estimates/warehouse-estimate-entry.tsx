@@ -52,6 +52,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { fileToDataUrl } from "@/lib/cloudinary";
 import { cn } from "@/lib/utils";
 import { client, orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const BASE = "/warehouse/dashboard/estimates";
 const APPROVAL_DISCOUNT_PERCENT = 5;
@@ -468,10 +469,10 @@ export function WarehouseEstimateEntry({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <Button asChild variant="ghost" size="icon" className="shrink-0">
-            <Link href={isEdit ? `${BASE}/${estimate.id}` : BASE}>
+            <BackLink href={isEdit ? `${BASE}/${estimate.id}` : BASE}>
               <ArrowLeft className="h-5 w-5" />
               <span className="sr-only">Back</span>
-            </Link>
+            </BackLink>
           </Button>
           <div className="min-w-0">
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">

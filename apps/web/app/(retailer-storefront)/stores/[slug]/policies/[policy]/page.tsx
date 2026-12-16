@@ -10,6 +10,7 @@ import {
 import { getPublicStoreIdentity } from "@/lib/public-data";
 import { storeFooterAnchor } from "@/lib/shop-footer-links";
 import { storePolicyHref, storePolicyLinks } from "@/lib/store-policy-links";
+import { BackLink } from "@/components/navigation/back-link";
 
 interface StorePolicyPageProps {
   params: Promise<{ slug: string; policy: string }>;
@@ -51,10 +52,10 @@ export default async function StorePolicyPage({
 
   return (
     <article className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
-      <Link href={storeHref} className={linkClass}>
+      <BackLink href={storeHref} className={linkClass}>
         <ArrowLeft size={16} aria-hidden="true" />
         Back to {name}
-      </Link>
+      </BackLink>
       <header className="mt-6">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
           {content.title}

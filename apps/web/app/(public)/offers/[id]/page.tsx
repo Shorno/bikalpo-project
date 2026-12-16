@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 export default function OfferDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -56,13 +57,13 @@ export default function OfferDetailsPage() {
   return (
     <section className="min-h-[60vh] bg-[oklch(0.985_0.004_260)] py-6 sm:py-10">
       <div className="container mx-auto px-4 max-w-5xl">
-        <Link
+        <BackLink
           href="/"
           className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900 mb-4 sm:mb-6"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back to offers
-        </Link>
+        </BackLink>
 
         <div className="overflow-hidden rounded-md border bg-background">
           {bannerImage ? (

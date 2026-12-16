@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { BackLink } from "@/components/navigation/back-link";
 
 export type ManagedBrandProduct = {
   productId: number;
@@ -72,9 +73,9 @@ export function CoreProductBrandManagement({
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <Button asChild variant="ghost" size="icon" className="shrink-0">
-              <Link href={backHref} aria-label="Back to catalog">
+              <BackLink href={backHref} aria-label="Back to catalog">
                 <ArrowLeft className="h-4 w-4" />
-              </Link>
+              </BackLink>
             </Button>
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground">

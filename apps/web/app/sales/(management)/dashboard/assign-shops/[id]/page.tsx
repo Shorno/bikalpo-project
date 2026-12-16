@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/table";
 import { SALES_PORTAL_BASE } from "@/lib/sales-routing";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const LocationViewMap = dynamic(
   () =>
@@ -245,10 +246,10 @@ export default function AssignedShopDetailPage({
     return (
       <div className="space-y-6">
         <Button asChild variant="ghost" className="w-fit gap-2">
-          <Link href={`${SALES_PORTAL_BASE}/assign-shops`}>
+          <BackLink href={`${SALES_PORTAL_BASE}/assign-shops`}>
             <ArrowLeft className="h-4 w-4" />
             Back to Assign Shops
-          </Link>
+          </BackLink>
         </Button>
         <div className="flex min-h-72 items-center justify-center rounded-lg border bg-muted/30 p-8 text-center">
           <div>
@@ -269,10 +270,10 @@ export default function AssignedShopDetailPage({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-3">
           <Button asChild variant="ghost" size="icon" className="shrink-0">
-            <Link href={`${SALES_PORTAL_BASE}/assign-shops`}>
+            <BackLink href={`${SALES_PORTAL_BASE}/assign-shops`}>
               <ArrowLeft className="h-5 w-5" />
               <span className="sr-only">Back</span>
-            </Link>
+            </BackLink>
           </Button>
           <div className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-2">

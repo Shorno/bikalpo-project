@@ -62,6 +62,7 @@ import {
   useToLetRental,
   useVerifyToLetRentPayment,
 } from "@/hooks/use-to-let-rental-api";
+import { BackLink } from "@/components/navigation/back-link";
 
 const statusPresentation: Record<
   ToLetBookingStatus,
@@ -451,9 +452,9 @@ function BookingDetails({ booking }: { booking: ToLetBookingRequestView }) {
   return (
     <div className="space-y-6">
       <Button asChild size="sm" variant="outline">
-        <Link href="/account/to-let">
+        <BackLink href="/account/to-let">
           <ArrowLeft className="size-4" /> Back to My Bookings
-        </Link>
+        </BackLink>
       </Button>
 
       <ToLetDetailHero

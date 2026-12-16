@@ -12,7 +12,6 @@ import {
   Upload,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +43,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { client, orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const MATERIAL_TYPES = [
   { value: "banner", label: "Banner" },
@@ -218,9 +218,9 @@ export default function MaterialsManagementPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button asChild variant="ghost" size="icon">
-            <Link href="/dashboard/admin/marketing">
+            <BackLink href="/dashboard/admin/marketing">
               <ArrowLeft className="size-5" />
-            </Link>
+            </BackLink>
           </Button>
           <div>
             <h1 className="text-2xl font-bold tracking-tight">

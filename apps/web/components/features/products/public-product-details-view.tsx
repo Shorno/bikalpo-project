@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import type { WarehouseStorefrontProductDetail } from "@/types/warehouse-storefront";
 import { shortVariantLabel } from "./cylinder-type-radios";
 import type { DetailVariant } from "./trade-product-detail-client";
+import { BackLink } from "@/components/navigation/back-link";
 
 type StorefrontProductDetailsViewProps = {
   product: {
@@ -286,13 +287,13 @@ export function StorefrontProductDetailsView({
 
       <main className="site-container px-4 py-6 lg:py-8">
         <header className="flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-4 py-3">
-          <Link
+          <BackLink
             className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border border-zinc-200 px-3 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
             href={categoryHref}
           >
             <ArrowLeft aria-hidden="true" className="size-4" />
             Back
-          </Link>
+          </BackLink>
           <h1 className="min-w-0 truncate text-lg font-bold text-zinc-950 sm:text-xl">
             {product.name}{" "}
             <span className="font-mono text-sm font-semibold text-zinc-500 sm:text-base">

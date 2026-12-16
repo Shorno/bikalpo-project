@@ -21,6 +21,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SALES_PORTAL_BASE } from "@/lib/sales-routing";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 type EstimateDetail = {
   id: number;
@@ -135,10 +136,10 @@ export default function SalesmanEstimateDetailPage() {
     return (
       <div className="space-y-4">
         <Button asChild variant="ghost" className="gap-2">
-          <Link href={`${SALES_PORTAL_BASE}/estimates`}>
+          <BackLink href={`${SALES_PORTAL_BASE}/estimates`}>
             <ArrowLeft className="h-4 w-4" />
             Back to Estimates
-          </Link>
+          </BackLink>
         </Button>
         <div className="rounded-lg border bg-muted/30 p-8 text-center text-sm text-muted-foreground">
           Estimate not found or you do not have access.
@@ -159,10 +160,10 @@ export default function SalesmanEstimateDetailPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-3">
           <Button asChild variant="ghost" size="icon" className="shrink-0">
-            <Link href={`${SALES_PORTAL_BASE}/estimates`}>
+            <BackLink href={`${SALES_PORTAL_BASE}/estimates`}>
               <ArrowLeft className="h-5 w-5" />
               <span className="sr-only">Back</span>
-            </Link>
+            </BackLink>
           </Button>
           <div>
             <div className="flex flex-wrap items-center gap-2">

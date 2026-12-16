@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { ListingStatus, PropertyStatus, UnitStatus } from "./types";
+import { BackLink } from "@/components/navigation/back-link";
 
 export function PropertyPageHeader({
   title,
@@ -22,9 +23,9 @@ export function PropertyPageHeader({
       <div className="flex min-w-0 items-start gap-3">
         {backHref ? (
           <Button variant="outline" size="icon" asChild className="shrink-0">
-            <Link href={backHref} aria-label="Go back">
+            <BackLink href={backHref} aria-label="Go back">
               <ArrowLeft />
-            </Link>
+            </BackLink>
           </Button>
         ) : null}
         <div className="min-w-0">

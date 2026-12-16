@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import type * as React from "react";
 import { LoginRequiredProvider } from "@/components/features/auth/login-required-modal";
+import { HistoryIndexTracker } from "@/components/navigation/back-link";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { OrpcCartProvider } from "@/hooks/use-orpc-cart";
@@ -28,6 +29,7 @@ function RouteAwareCartProvider({ children }: { children: React.ReactNode }) {
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
+      <HistoryIndexTracker />
       <LoginRequiredProvider>
         <RouteAwareCartProvider>
           <TooltipProvider>

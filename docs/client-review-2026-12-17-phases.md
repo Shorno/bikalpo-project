@@ -1,0 +1,129 @@
+# Client review 2026-12-17: purchase, estimates, contacts and order detail
+
+Source: the 2026-12-17 meeting transcript (Bangla), Rony reviewing the retailer and wholesaler portals live. Near the end, Shorno read back the agreed changes one by one (from "আচ্ছা। আরেকবার ওভারভিউ করি তাইলে" to "আজকের ভিতরে হয়ে যাবে আশা করি"). Rony's scope at the close: **Contacts, Estimates, Purchase Management and Orders** ("কন্টাক্ট, এস্টিমেট... পার্চেস ম্যানেজমেন্ট এবং অর্ডার... এই কয়টা").
+
+Not part of this plan: the middle of the call about the FFBPL / 3D site, VPS and load testing (another project), and the payment gateway / barcode / subscription cost questions (business follow-ups, listed at the end).
+
+---
+
+## 1. Shorno's read-back at the end of the meeting
+
+These are the items Shorno listed and Rony accepted:
+
+**Purchase Management**
+1. Purchase Order list: the **Status column moves to the right**.
+2. Purchase Order detail: the product row shows the **Type (New / Exchange)** with the name. The **brand name goes**, and the Variant column keeps **only the variant**. Column headers stay as they are.
+3. Estimate list, **mobile**: Status is shown as an **icon**.
+4. Estimate list, **mobile**: laid out **the same as the Purchase Order list on mobile**.
+5. Estimate detail, **mobile**: laid out **the same as the Purchase Order detail on mobile**. Rony then added that the estimate's **purchase information block** must be arranged like the PO's. He said Subtotal / Discount / Amount are fine.
+
+**Contacts (retailer → Suppliers)**
+
+6. A **Pay button on every order, for every supplier** (manual or platform).
+7. The invoice changes to **sample no. 3** of the three Rony sent (the one with the barcode at the bottom).
+8. The invoice must **not scroll**.
+9. A **payment icon** on each order row in the supplier's Purchase History (same item as 6).
+10. Supplier → order → **order detail = the Purchase Management order detail** (already true; Rony agreed).
+11. Wholesaler → Customer → detail → order detail must be **exactly like** retailer → Supplier → detail → order detail.
+
+**Wholesaler panel (order detail)**
+
+12. The **requested quantity goes in brackets to the right of the approved quantity**.
+13. **No Value column.**
+
+Asked and answered: after a payment, its record shows under **Finance & Accounts → transactions**, and the bill PDF is created there. Shorno: "this can wait". Rony agreed.
+
+## 2. Agreed in the meeting but missing from the read-back
+
+| # | Item | Where it was said |
+|---|---|---|
+| A | **Estimate detail: "Unit Price" → "Rate", "Total" → "Value"**, the same as the PO detail. Shorno confirmed it out loud ("এস্টিমেট আপডেট। ইউনিট প্রাইসের পরিবর্তে রেট, আর টোটালের পরিবর্তে হচ্ছে ভ্যালু"). | Estimate detail review |
+| B | **Remove the invoice ID shown above the invoice** (the dialog title). The ID is already printed inside the invoice ("ইনভয়েস আইডি আমার ইনভয়েসের ভিতরেই আছে তো" → "সরায় দেওয়া লাগবে"). | First invoice review |
+| C | **Back button returns to the page you came from.** Supplier detail → order detail → Back must land on the **supplier detail**, not the Purchase Order list. Rony was firm ("নো, নো, ওভাবেই হবে। ওই যে সাপ্লাইয়ার ডিটেইলে চলে আসবে"). The same applies to Customer detail → order detail. | Supplier → order detail |
+| D | **Pay form rules:** Supplier filled in automatically. **Bill No generated automatically.** Payment Date filled in and editable. Payment Method and Account use their defaults. **Reference = every due invoice of that order, all selected by default**; the user can untick any of them. **One invoice selected → amount editable. Several selected → amount fixed to their sum, not editable** (so each invoice's paid amount can be tracked). The rest of the form stays as is. The form's item table stays as is for now ("আপাতত রেখে দেন"). | Pay walkthrough |
+| E | **Wholesaler order detail columns follow the PO detail once the order is accepted** (Rony corrected "after delivery" to **"after acceptance"**). While pending, the Qty cell is the **input box followed by "(requested)" on its right**. After acceptance it reads **approved (requested)**. 7 columns → 5. | Pending order review |
+| F | **Checkout problem**: Rony could not place an order from the store ("the earlier checkout problem is still there"). Shorno also saw a missing selection option and an intermittent issue, then used an estimate to make the order instead. **Not diagnosed.** | Pending order test |
+| G | **Edit Accepted / Partial on wholesaler Sales Orders**: Rony asked where they are ("পার্শিয়াল কোথায় আছে? এডিট এক্সেপ্টেড কোথায় আছে?"). The bracket change (E) partly answers it, but the filter question was left open. | Sales Orders review |
+| H | **Manual customers' payments**: Rony asked how a wholesaler records a payment from an unregistered (manual) customer. Shorno: the button exists but is disabled. At the close Rony said "customer is fine for now"; only suppliers get Pay on every order. | Customer detail |
+| I | **Offers**: Create = full page, View = modal, Edit = full page. **Already built and on main (aa75f90a, 2026-12-16).** Rony wants it "early today" so he can link offers to purchases. It needs to reach production. | End of meeting |
+| J | A supplier Payment History row opened a **deleted purchase order** and showed an error (57,000 / 58,000 rows). Shorno: the PO was deleted from the data. Minor; the row should fail gracefully. | Supplier payment history |
+
+---
+
+## 3. Implementation phases
+
+### Phase 1: Purchase Order list and detail (items 1, 2, C)
+Files: `components/features/purchases/purchase-order-list-view.tsx`, `purchase-order-detail-view.tsx`, `retailer-purchase-order-detail.tsx`, `wholesaler-purchase-order-detail.tsx`.
+- **List**: right-align the Status header and badge on desktop. It is already the last column but left-aligned. On mobile it stays a centred icon. Shared by the retailer and wholesaler PO lists.
+- **Detail, desktop rows**: Product cell = `productName - saleType`, as the phone layout and the wholesaler order detail already do. Variant cell = `variantSize` only. Today it uses `variantLabel`, which is "Brand + Variant", e.g. "ACI + 50KG". Headers unchanged.
+- **Back**: Supplier and Customer detail links add `?from=<path>`. The detail's Back goes to `from` when it is a same-portal dashboard path, otherwise to the list. Same for the order-management detail (Phase 3) and the manual purchase page.
+
+**Done 2026-12-17.** The user widened Back: **every header Back button works like the browser's Back**.
+- `components/navigation/back-link.tsx` (`BackLink`) with `lib/navigation-history.ts`. Each history entry carries an index in `history.state`. Back calls `router.back()` when there is an earlier in-app page. It uses the link's own `href` as a fallback when the page was opened directly (index 0) or when the previous page is a create / new / add / edit form.
+- `HistoryIndexTracker` is mounted in `app/providers.tsx`.
+- About 105 header Back links in all portals (shop, warehouse, sales, delivery, admin, public account pages) now use `BackLink`. The support ticket Back buttons use `canGoBackInApp()`.
+- Checked in the browser:
+  - Wholesaler: Suppliers → supplier → purchase → Back returns to the supplier. The same purchase opened directly → Back goes to its fallback.
+  - Retailer: Suppliers → Algoverse → ORD-261215-00003 → Back returns to Algoverse.
+  - Purchase Orders list: Status sits at the right edge.
+  - PO detail rows read "Bashundhara LPG Gas Cylinder - New | 12KG".
+- Seen, not changed: the manual purchase page shows product names saved at entry, e.g. "LPG Gas Cylinder - Omera + 45 KG cylinder". The brand and size are part of the stored name, not a display bug.
+
+### Phase 2: Estimates match Purchase Orders (items 3, 4, 5, A)
+Files: `components/features/estimates/warehouse-estimate-list.tsx`, `app/shop/(management)/dashboard/estimates/page.tsx`, `warehouse-estimate-detail.tsx`, `retailer-estimate-detail.tsx`.
+- **Detail headers**: "Unit Price" → **Rate**, "Total" → **Value** (wholesaler and retailer).
+- **List, mobile**: today it drops Item (4 columns) and shows the status as text. Change it to the PO list's mobile layout: 5 columns (ID · Name · Item · Amount · status **icon**), the same widths and short ID, reusing the PO status-icon style.
+- **Detail, mobile**: Estimate Info block arranged like the PO detail's information block. Item rows use the PO phone layout (Product - Type / Product ID, Variant, Rate × Qty). Totals block unchanged.
+
+### Phase 3: Wholesaler order detail columns (items 12, 13, E, 11)
+File: `app/warehouse/(management)/dashboard/order-management/[id]/page.tsx`. Customer detail → View opens this page, so item 11 follows from it.
+- Merge "Requested Qty" and "Approved Qty" into **one Qty column**:
+  - **Pending**: input box, then `(requested)` to its right.
+  - **Accepted**: `approved (requested)` when they differ, `approved` alone when they match. The PO detail does the same.
+- **Remove the Value column.** Columns become Product ID · Product Name (- Type) · Variant · Qty · Rate. The Payment Summary still shows the totals.
+- Mobile: Product (name - type, variant · rate) and Qty.
+- Check the Sales Orders status filter for Edit Accepted / Partial (item G) while here.
+
+### Phase 4: Pay on every supplier order (items 6, 9, D)
+Files: `components/features/suppliers/supplier-detail-view.tsx`, `supplier-pay-dialog.tsx`, and the API (`packages/api` purchase / payment routers).
+- **Purchase History**: a **payment icon** on every order with a balance due, for **manual and platform suppliers**. Today Pay shows only for manual suppliers, as a text button. On the retailer's Suppliers page and on the wholesaler's own Suppliers page (as a buyer).
+- **Pay form**:
+  - Supplier read-only.
+  - **Bill No auto-generated**, reusing the existing BL-number generator. Today it is a purchase picker.
+  - Date defaults to today and can be changed.
+  - Method and Account default.
+  - **Reference No → a multi-select of the order's due invoices, all ticked by default.**
+  - Amount: one invoice ticked → editable, capped at that invoice's due. Several ticked → **locked to the sum**.
+  - Item table unchanged.
+- **Backend**: one call that records the payment and **writes an allocation per invoice**, so each invoice's paid amount and balance are correct. Today payments are stored per order, `payment_allocation` is never written, and Payment History splits payments oldest-first.
+  - Manual purchases: the purchase itself is the single "invoice".
+  - Platform orders: the invoices the wholesaler generated.
+- The payment shows in Payment History (one row per invoice, as today) and in Finance & Accounts transactions. The bill PDF there is **deferred**.
+
+### Phase 5: Invoice viewer (items 7, 8, B)
+Files: `components/features/invoices/invoice-preview-dialog.tsx`, `invoice-document.tsx`.
+- **Remove the invoice number from the dialog title.** Keep the download and print buttons.
+- **No scrolling**: scale the whole invoice to fit the dialog height and width, so it reads like a picture with no scrollbar, on desktop and phone.
+- **Layout = Rony's sample no. 3** (POS-receipt style, barcode at the bottom). Rony: "this is always the basic invoice". **Needs the sample file** (see Open questions). It replaces the A4 format from bc5d8fbf everywhere that format is used: Payment History (customer and supplier), order, invoicing, sales and admin.
+
+### Phase 6: Checks and leftovers (items F, J, I)
+- **Checkout (F)**: reproduce a retailer ordering from a wholesaler store with one item (New), Self Pickup and Courier, Pay Later and Pay Now. Find the missing option and the intermittent failure. Needs Rony's exact steps or a screen recording if it doesn't reproduce.
+- **Deleted PO (J)**: a Payment History row whose purchase is gone shows "no longer available" instead of an error.
+- **Offers (I)**: confirm aa75f90a is live on production. Rony needs it today.
+
+---
+
+## 4. Open questions to settle before or while building
+
+1. **Which invoice sample?** Rony said "the second, the one with the barcode at the bottom", and Shorno settled on "the middle one, number three". We need the image or file in the repo, e.g. `docs/client-samples/`. Does it replace the A4 invoice everywhere, or only in Payment History and order views? Rony also said either the POS size or the current size works, as long as it doesn't scroll.
+2. **Retailer paying a platform wholesaler (Phase 4)**: today the wholesaler records payments received ("Record Payment" on customer detail). If the retailer can also record a payment, the same money could be entered twice. Options: (a) the retailer's Pay creates the payment and the wholesaler sees it; (b) it waits for the wholesaler to confirm; (c) the retailer's entry is a separate payable record. (a) is the simplest; it needs a decision.
+3. **Value column**: the read-back says no Value column on the wholesaler order detail, but also "the PO columns everywhere", and the PO detail has Value. The plan removes Value only on the wholesaler order detail and keeps it on the PO detail.
+4. **"Status to the right"**: the plan reads this as right-aligning the existing last column. If Rony meant the order-tracking steps inside the PO detail, Phase 1 changes.
+5. **Manual customer payments (H)**: leave the button disabled for now, as Rony said at the close?
+
+## 5. Business follow-ups (not code)
+Rony asked for answers on these; none were promised as code:
+- **SSLCommerz**: setup ~৳25,000; monthly fee unknown (Shorno to check). Documents needed: NID, bank details, TIN, trade licence. Development is API integration, redirect and server-side verification. Rony is wary of the risk and doesn't want a gateway yet.
+- **Barcode / QR code**: not in the current requirements. Rony wants a development cost estimate.
+- **Subscription system**: an earlier plan Rony wants priced.
+- **Timeline**: Rony wants progress faster overall.

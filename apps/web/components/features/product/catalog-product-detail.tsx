@@ -55,6 +55,7 @@ import {
 import { cn } from "@/lib/utils";
 import { getPublicAppBaseUrl } from "@/lib/warehouse-storefront-url";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 type ProductCode = {
   variantOptionId: number;
@@ -364,10 +365,10 @@ export function CatalogProductDetail({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <Button asChild variant="outline" size="sm">
-            <Link href={listingUrl}>
+            <BackLink href={listingUrl}>
               <ArrowLeft className="h-4 w-4" />
               Back
-            </Link>
+            </BackLink>
           </Button>
           <div className="min-w-0">
             <h1 className="truncate text-lg font-semibold tracking-tight">

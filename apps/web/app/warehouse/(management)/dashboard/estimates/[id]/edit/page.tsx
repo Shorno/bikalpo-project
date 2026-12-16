@@ -2,13 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { WarehouseEstimateEntry } from "@/components/features/estimates/warehouse-estimate-entry";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const BACK = "/warehouse/dashboard/estimates";
 
@@ -47,10 +47,10 @@ export default function EditWarehouseEstimatePage() {
     return (
       <div className="space-y-4">
         <Button asChild variant="ghost" className="gap-2">
-          <Link href={BACK}>
+          <BackLink href={BACK}>
             <ArrowLeft className="h-4 w-4" />
             Back to Estimates
-          </Link>
+          </BackLink>
         </Button>
         <div className="rounded-lg border bg-muted/30 p-8 text-center text-sm text-muted-foreground">
           {estimate && !isOwn
@@ -69,10 +69,10 @@ export default function EditWarehouseEstimatePage() {
     return (
       <div className="space-y-4">
         <Button asChild variant="ghost" className="gap-2">
-          <Link href={`${BACK}/${estimate.id}`}>
+          <BackLink href={`${BACK}/${estimate.id}`}>
             <ArrowLeft className="h-4 w-4" />
             Back to {estimate.estimateNumber}
-          </Link>
+          </BackLink>
         </Button>
         <Alert className="border-amber-200 bg-amber-50 text-amber-900">
           <AlertTriangle className="h-4 w-4" />

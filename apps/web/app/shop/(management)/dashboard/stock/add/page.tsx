@@ -40,6 +40,7 @@ import {
 } from "@/hooks/use-shop-owner-api";
 import { fileToDataUrl } from "@/lib/cloudinary";
 import { client, orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 type StockProduct = {
   id: number;
@@ -341,9 +342,9 @@ export default function AddStockPage() {
         <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Button asChild size="icon" variant="ghost">
-              <Link aria-label="Back to stock" href="/dashboard/stock">
+              <BackLink aria-label="Back to stock" href="/dashboard/stock">
                 <ArrowLeft />
-              </Link>
+              </BackLink>
             </Button>
             <div className="min-w-0">
               <h1 className="truncate text-xl font-bold">

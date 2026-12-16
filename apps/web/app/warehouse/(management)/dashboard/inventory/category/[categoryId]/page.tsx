@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Boxes, Package, Search, Tag } from "lucide-react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useDeferredValue, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const WH = "/warehouse/dashboard";
 const PAGE_SIZE = 25;
@@ -148,13 +148,13 @@ export default function InventoryCategoryDetailPage() {
 
   return (
     <div className="space-y-5">
-      <Link
+      <BackLink
         href={`${WH}/inventory`}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-950"
       >
         <ArrowLeft className="h-4 w-4" />
         Back to Inventory Management
-      </Link>
+      </BackLink>
 
       <header className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">

@@ -40,6 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const TYPE_LABELS: Record<string, string> = {
   physical: "Physical Damage",
@@ -183,12 +184,12 @@ export default function WarehouseDamageDetailPage() {
         <header className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
             <Button asChild variant="ghost" size="icon">
-              <Link
+              <BackLink
                 href="/warehouse/dashboard/damage"
                 aria-label="Back to damage management"
               >
                 <ArrowLeft className="h-5 w-5" />
-              </Link>
+              </BackLink>
             </Button>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-blue-600">
@@ -364,12 +365,12 @@ export default function WarehouseDamageDetailPage() {
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="flex items-start gap-3">
           <Button asChild variant="ghost" size="icon" className="mt-1">
-            <Link
+            <BackLink
               href="/warehouse/dashboard/damage"
               aria-label="Back to damage management"
             >
               <ArrowLeft className="h-5 w-5" />
-            </Link>
+            </BackLink>
           </Button>
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-600">

@@ -62,6 +62,7 @@ import {
 } from "@/lib/profile-document-cleanup";
 import { getPublicIdFromUrl } from "@/utils/getPublicIdFromUrl";
 import { client, orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 type ProfileForm = {
   shopLogo: string;
@@ -656,10 +657,10 @@ export function RetailerRegistrationProfileEditor() {
               variant="ghost"
               className="-ml-3 mb-2 text-gray-600"
             >
-              <Link href="/dashboard/settings/profile">
+              <BackLink href="/dashboard/settings/profile">
                 <ArrowLeft className="size-4" aria-hidden="true" />
                 Registration Profile
-              </Link>
+              </BackLink>
             </Button>
             <h1 className="text-2xl font-bold tracking-tight text-gray-950">
               Edit Registration Profile

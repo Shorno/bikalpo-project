@@ -198,7 +198,8 @@ export function PurchaseOrderListView({
               <TableHead>Name</TableHead>
               <TableHead className="text-right">Item</TableHead>
               <TableHead className="text-right">Amount</TableHead>
-              <TableHead className={isMobile ? "text-center" : undefined}>
+              {/* Status sits at the right edge (client 2026-12-17). */}
+              <TableHead className={isMobile ? "text-center" : "text-right"}>
                 {isMobile ? <span className="sr-only">Status</span> : "Status"}
               </TableHead>
             </TableRow>
@@ -271,7 +272,7 @@ export function PurchaseOrderListView({
                       ? order.amount.toLocaleString("en-IN")
                       : money(order.amount)}
                   </TableCell>
-                  <TableCell className={isMobile ? "text-center" : undefined}>
+                  <TableCell className={isMobile ? "text-center" : "text-right"}>
                     <PurchaseOrderStatusBadge
                       status={order.stage}
                       edited={order.edited}

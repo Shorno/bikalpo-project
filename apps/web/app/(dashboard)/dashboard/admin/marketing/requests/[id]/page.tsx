@@ -15,7 +15,6 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -24,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { client, orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const STATUS_STEPS = [
   { key: "pending", label: "Received", icon: Clock },
@@ -112,10 +112,10 @@ export default function RequestDetailPage() {
       <div className="p-6">
         <p className="text-muted-foreground">Request not found.</p>
         <Button asChild variant="outline" className="mt-4">
-          <Link href="/dashboard/admin/marketing">
+          <BackLink href="/dashboard/admin/marketing">
             <ArrowLeft className="mr-2 size-4" />
             Back to Marketing
-          </Link>
+          </BackLink>
         </Button>
       </div>
     );
@@ -129,9 +129,9 @@ export default function RequestDetailPage() {
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button asChild variant="ghost" size="icon">
-          <Link href="/dashboard/admin/marketing">
+          <BackLink href="/dashboard/admin/marketing">
             <ArrowLeft className="size-5" />
-          </Link>
+          </BackLink>
         </Button>
         <div className="flex-1">
           <div className="flex items-center gap-3">

@@ -53,6 +53,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import { estimateLineName } from "./estimate-line";
+import { BackLink } from "@/components/navigation/back-link";
 
 const LIST = "/warehouse/dashboard/estimates";
 
@@ -761,10 +762,10 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
 function BackButton({ received = false }: { received?: boolean }) {
   return (
     <Button asChild variant="ghost" size="icon" className="shrink-0">
-      <Link href={received ? `${LIST}/received` : LIST}>
+      <BackLink href={received ? `${LIST}/received` : LIST}>
         <ArrowLeft className="size-5" />
         <span className="sr-only">Back to Estimates</span>
-      </Link>
+      </BackLink>
     </Button>
   );
 }

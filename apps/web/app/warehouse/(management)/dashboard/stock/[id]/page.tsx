@@ -12,11 +12,11 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 // ─── Helpers ───────────────────────────────────────────────────
 
@@ -451,13 +451,13 @@ function StructuredStockDetailError({
 }) {
   return (
     <div className="max-w-6xl space-y-5">
-      <Link
+      <BackLink
         href="/warehouse/dashboard/stock/list"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
       >
         <ArrowLeft aria-hidden="true" size={15} />
         Back to Stock List
-      </Link>
+      </BackLink>
       <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-10 text-center">
         <CircleX
           aria-hidden="true"
@@ -500,13 +500,13 @@ function StructuredStockDetailView({
 
   return (
     <div className="max-w-4xl space-y-6">
-      <Link
+      <BackLink
         href="/warehouse/dashboard/stock/list"
         className="inline-flex items-center gap-1.5 text-sm text-gray-500 transition-colors hover:text-gray-900"
       >
         <ArrowLeft aria-hidden="true" size={14} />
         Back to Stock List
-      </Link>
+      </BackLink>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5">
         <div className="mb-4 flex items-start gap-4">
@@ -846,13 +846,13 @@ export default function StockDetailPage() {
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <Link
+        <BackLink
           href="/warehouse/dashboard/stock/list"
           className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
         >
           <ArrowLeft size={14} />
           Back to Stock List
-        </Link>
+        </BackLink>
         <div className="flex flex-col items-center justify-center py-20 border rounded-lg bg-gray-50/50">
           <div className="w-8 h-8 border-3 border-amber-200 border-t-amber-600 rounded-full animate-spin mb-4" />
           <p className="text-sm text-muted-foreground">
@@ -866,13 +866,13 @@ export default function StockDetailPage() {
   if (!item) {
     return (
       <div className="space-y-4">
-        <Link
+        <BackLink
           href="/warehouse/dashboard/stock/list"
           className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
         >
           <ArrowLeft size={14} />
           Back to Stock List
-        </Link>
+        </BackLink>
         <div className="flex flex-col items-center justify-center py-20 border border-dashed rounded-lg bg-gray-50/50">
           <Package className="text-gray-300 mb-3" size={48} />
           <p className="text-gray-500 text-lg font-medium">Stock not found</p>
@@ -1130,13 +1130,13 @@ export default function StockDetailPage() {
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Back link */}
-      <Link
+      <BackLink
         href="/warehouse/dashboard/stock/list"
         className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
       >
         <ArrowLeft size={14} />
         Back to Stock List
-      </Link>
+      </BackLink>
 
       {/* ══════════════════════════════════════════════════════════════
           🧾 CORE IDENTITY SUMMARY

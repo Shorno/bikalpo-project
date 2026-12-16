@@ -3,7 +3,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Minus, Package, Plus, Save } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -20,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 function formatPrice(price: string | number) {
   return new Intl.NumberFormat("en-BD", {
@@ -219,10 +219,10 @@ export default function CreatePartialInvoicePage() {
             The invoice you are looking for does not exist or has been deleted.
           </p>
           <Button variant="outline" asChild>
-            <Link href="/dashboard/admin/invoices">
+            <BackLink href="/dashboard/admin/invoices">
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back to Invoices
-            </Link>
+            </BackLink>
           </Button>
         </div>
       </div>
@@ -238,9 +238,9 @@ export default function CreatePartialInvoicePage() {
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="icon" asChild>
-          <Link href={`/dashboard/admin/invoices/${invoice.id}`}>
+          <BackLink href={`/dashboard/admin/invoices/${invoice.id}`}>
             <ArrowLeft className="size-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div className="flex-1">
           <h1 className="text-2xl font-bold tracking-tight">
@@ -286,10 +286,10 @@ export default function CreatePartialInvoicePage() {
                 There are no remaining items to create a partial invoice
               </p>
               <Button variant="outline" asChild>
-                <Link href={`/dashboard/admin/invoices/${invoice.id}`}>
+                <BackLink href={`/dashboard/admin/invoices/${invoice.id}`}>
                   <ArrowLeft className="h-4 w-4 mr-2" />
                   Back to Invoice
-                </Link>
+                </BackLink>
               </Button>
             </div>
           </CardContent>

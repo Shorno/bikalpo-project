@@ -2,13 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ADMIN_BASE } from "@/lib/routes";
 import { orpc } from "@/utils/orpc";
 import { SalesmanDetailClient } from "./salesman-detail-client";
+import { BackLink } from "@/components/navigation/back-link";
 
 export default function SalesmanDetailPage() {
   const params = useParams<{ id: string }>();
@@ -42,11 +42,11 @@ export default function SalesmanDetailPage() {
     return (
       <div className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
         <div className="flex items-center gap-4 mb-4">
-          <Link href={`${ADMIN_BASE}/salesmen`}>
+          <BackLink href={`${ADMIN_BASE}/salesmen`}>
             <Button variant="ghost" size="icon">
               <ArrowLeft className="h-5 w-5" />
             </Button>
-          </Link>
+          </BackLink>
           <h1 className="text-xl font-bold">Salesman Not Found</h1>
         </div>
         <div className="flex items-center justify-center h-40 border rounded-lg bg-muted/30">

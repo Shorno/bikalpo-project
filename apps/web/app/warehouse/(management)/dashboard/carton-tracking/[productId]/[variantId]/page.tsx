@@ -14,6 +14,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 function StatusBadge({ status }: { status: string }) {
   const config: Record<string, string> = {
@@ -92,7 +93,7 @@ export default function CartonListPage() {
     <div className="space-y-6">
       {/* ── Breadcrumb ── */}
       <div className="flex items-center gap-3">
-        <Link href={`/warehouse/dashboard/carton-tracking/${productId}`}>
+        <BackLink href={`/warehouse/dashboard/carton-tracking/${productId}`}>
           <Button
             variant="ghost"
             size="icon"
@@ -100,7 +101,7 @@ export default function CartonListPage() {
           >
             <ArrowLeft size={18} />
           </Button>
-        </Link>
+        </BackLink>
         <div className="flex items-center gap-2 text-sm text-gray-500 flex-wrap">
           <Link
             href="/warehouse/dashboard/carton-tracking"

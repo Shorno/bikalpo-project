@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getToLetById } from "@/lib/public-data";
 import { checkAuth } from "@/utils/auth";
+import { BackLink } from "@/components/navigation/back-link";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
@@ -56,12 +57,12 @@ export default async function ToLetDetailsPage({
         </div>
 
         <div className="mb-6">
-          <Link
+          <BackLink
             href="/to-let"
             className="inline-flex items-center gap-2 text-sm text-primary hover:text-primary"
           >
             <ArrowLeft className="h-4 w-4" /> Back to listings
-          </Link>
+          </BackLink>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

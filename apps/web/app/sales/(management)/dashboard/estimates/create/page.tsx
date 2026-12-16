@@ -1,11 +1,11 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { SalesmanEstimateForm } from "@/components/features/estimates/salesman-estimate-form";
 import { Button } from "@/components/ui/button";
 import { SALES_PORTAL_BASE } from "@/lib/sales-routing";
+import { BackLink } from "@/components/navigation/back-link";
 
 export default function CreateSalesmanEstimatePage() {
   const searchParams = useSearchParams();
@@ -15,10 +15,10 @@ export default function CreateSalesmanEstimatePage() {
     <div className="space-y-6">
       <div className="flex items-start gap-3">
         <Button asChild variant="ghost" size="icon" className="shrink-0">
-          <Link href={`${SALES_PORTAL_BASE}/estimates`}>
+          <BackLink href={`${SALES_PORTAL_BASE}/estimates`}>
             <ArrowLeft className="h-5 w-5" />
             <span className="sr-only">Back</span>
-          </Link>
+          </BackLink>
         </Button>
         <div>
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">

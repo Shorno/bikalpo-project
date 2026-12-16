@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { BackLink } from "@/components/navigation/back-link";
 
 // ─── Types ─────────────────────────────────────────────────────
 
@@ -237,12 +238,12 @@ export default function CreateStockAdjustmentPage() {
     <div className="space-y-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Link href="/warehouse/dashboard/stock-adjustment">
+        <BackLink href="/warehouse/dashboard/stock-adjustment">
           <Button variant="ghost" size="sm" className="gap-1">
             <ArrowLeftIcon size={16} />
             Back
           </Button>
-        </Link>
+        </BackLink>
         <div>
           <h1 className="text-xl font-bold text-gray-900">
             ➕ Create Stock Adjustment

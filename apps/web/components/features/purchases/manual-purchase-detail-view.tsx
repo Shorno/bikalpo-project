@@ -43,6 +43,7 @@ import {
   PurchaseOrderDetailSkeleton,
   SUMMARY_GRID,
 } from "./purchase-order-detail-view";
+import { BackLink } from "@/components/navigation/back-link";
 
 export type ManualPurchasePortal = "shop" | "warehouse";
 
@@ -173,10 +174,10 @@ export function ManualPurchaseDetailView({
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <header className="flex items-center gap-2">
         <Button asChild variant="outline" size="sm">
-          <Link href={backHref}>
+          <BackLink href={backHref}>
             <ArrowLeft className="size-4" />
             Back
-          </Link>
+          </BackLink>
         </Button>
         <h1 className="min-w-0 truncate text-base font-semibold sm:text-lg">
           Purchase #{purchase.purchaseNumber}

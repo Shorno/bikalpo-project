@@ -3,12 +3,12 @@
 import type { OwnerProductDetail } from "@bikalpo-project/api/routers/helpers/owner-product-detail";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import type { FetchPrintLabels } from "@/components/features/labels/print-labels-dialog";
 import { CatalogProductDetail } from "@/components/features/product/catalog-product-detail";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 /**
  * A seller's own product, opened from their product list (client, 2026-12):
@@ -63,10 +63,10 @@ export function OwnerProductView({
           This product is not in your products.
         </p>
         <Button asChild variant="outline" size="sm">
-          <Link href={listUrl}>
+          <BackLink href={listUrl}>
             <ArrowLeft className="size-4" />
             Back to Products
-          </Link>
+          </BackLink>
         </Button>
       </div>
     );

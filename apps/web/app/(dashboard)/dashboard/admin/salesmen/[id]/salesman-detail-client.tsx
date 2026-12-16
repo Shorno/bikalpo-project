@@ -21,7 +21,6 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -50,6 +49,7 @@ import {
 import { ADMIN_BASE } from "@/lib/routes";
 import { orpc } from "@/utils/orpc";
 import { AssignCustomersDialog } from "./assign-customers-dialog";
+import { BackLink } from "@/components/navigation/back-link";
 
 // Types for assigned customers (matching ORPC response)
 interface AssignedCustomer {
@@ -185,11 +185,11 @@ export function SalesmanDetailClient({
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center gap-4">
-        <Link href={`${ADMIN_BASE}/salesmen`}>
+        <BackLink href={`${ADMIN_BASE}/salesmen`}>
           <Button variant="ghost" size="icon">
             <ArrowLeft className="h-5 w-5" />
           </Button>
-        </Link>
+        </BackLink>
         <div className="flex-1">
           <h1 className="text-xl sm:text-2xl font-bold">{salesman.name}</h1>
           <p className="text-sm text-muted-foreground">Salesman Details</p>

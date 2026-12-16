@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SALES_BASE } from "@/lib/routes";
 import { formatPrice } from "@/utils/currency";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 function LoadingSkeleton() {
   return (
@@ -92,9 +93,9 @@ export function SalesOrderDetails({ orderId }: { orderId: number }) {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" className="h-9 w-9" asChild>
-          <Link href={`${SALES_BASE}/customers`}>
+          <BackLink href={`${SALES_BASE}/customers`}>
             <ArrowLeft className="h-4 w-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div>
           <h1 className="text-lg sm:text-xl font-bold">

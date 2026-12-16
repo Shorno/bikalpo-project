@@ -17,7 +17,6 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
@@ -40,6 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ADMIN_BASE } from "@/lib/routes";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 interface EditableItem {
   itemId: number;
@@ -245,9 +245,9 @@ export default function AdminOrderDetailsClient({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" className="shrink-0" asChild>
-            <Link href={`${ADMIN_BASE}/orders`}>
+            <BackLink href={`${ADMIN_BASE}/orders`}>
               <ArrowLeft className="size-4" />
-            </Link>
+            </BackLink>
           </Button>
           <div>
             <h1 className="text-xl font-semibold">{order.orderNumber}</h1>

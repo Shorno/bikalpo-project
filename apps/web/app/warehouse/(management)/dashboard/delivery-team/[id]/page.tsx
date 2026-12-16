@@ -20,7 +20,6 @@ import {
   Phone,
   Truck,
 } from "lucide-react";
-import Link from "next/link";
 import { use, useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const WH = "/warehouse/dashboard";
 
@@ -161,11 +161,11 @@ export default function DeliverymanDetailPage({
   if (error || !deliveryman) {
     return (
       <div className="space-y-6">
-        <Link href={`${WH}/delivery-team`}>
+        <BackLink href={`${WH}/delivery-team`}>
           <Button variant="ghost" size="icon">
             <ArrowLeft className="h-5 w-5" />
           </Button>
-        </Link>
+        </BackLink>
         <div className="flex items-center justify-center h-40">
           <p className="text-muted-foreground">Deliveryman not found</p>
         </div>
@@ -177,11 +177,11 @@ export default function DeliverymanDetailPage({
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center gap-4">
-        <Link href={`${WH}/delivery-team`}>
+        <BackLink href={`${WH}/delivery-team`}>
           <Button variant="ghost" size="icon">
             <ArrowLeft className="h-5 w-5" />
           </Button>
-        </Link>
+        </BackLink>
         <div className="flex-1">
           <h1 className="text-xl sm:text-2xl font-bold">{deliveryman.name}</h1>
           <p className="text-sm text-muted-foreground">Deliveryman Details</p>

@@ -108,6 +108,7 @@ import {
   ProductIdentityFields,
   ProductEditorSection,
 } from "./product-editor-ui";
+import { BackLink } from "@/components/navigation/back-link";
 
 const PRODUCTS_BASE = "/dashboard/admin/products";
 const SHORT_DESCRIPTION_LIMIT = 160;
@@ -1103,9 +1104,9 @@ export default function CoreProductConfigForm({
                     size="icon"
                     className="h-8 w-8 shrink-0"
                   >
-                    <Link href={listHref} aria-label="Back to products">
+                    <BackLink href={listHref} aria-label="Back to products">
                       <ArrowLeft className="h-4 w-4" />
-                    </Link>
+                    </BackLink>
                   </Button>
                   <div className="min-w-0">
                     <p className="text-xs text-muted-foreground">

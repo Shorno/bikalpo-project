@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { storeTrackingOrderHref } from "@/lib/store-tracking-links";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 export function StoreOrderTracking({
   shopId,
@@ -64,13 +65,13 @@ export function StoreOrderTracking({
       className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14"
       aria-labelledby="store-tracking-title"
     >
-      <Link
+      <BackLink
         href={storeHref}
         className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-4"
       >
         <ArrowLeft size={16} aria-hidden="true" />
         Back to {name}
-      </Link>
+      </BackLink>
       <h1
         id="store-tracking-title"
         className="mt-6 text-3xl font-semibold tracking-tight"

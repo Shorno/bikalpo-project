@@ -48,6 +48,7 @@ import {
   returnProcessingFormSchema,
 } from "@/schema/return.schema";
 import { client, orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 interface ReturnProcessingFormProps {
   orderId: number;
@@ -261,9 +262,9 @@ export function ReturnProcessingForm({ orderId }: ReturnProcessingFormProps) {
           className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 mt-0.5"
           asChild
         >
-          <Link href={`${DELIVERY_PORTAL_BASE}/returns`}>
+          <BackLink href={`${DELIVERY_PORTAL_BASE}/returns`}>
             <ArrowLeft className="h-4 w-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div className="min-w-0 flex-1">
           <h1 className="text-lg sm:text-2xl font-bold tracking-tight">

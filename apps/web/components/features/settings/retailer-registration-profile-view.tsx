@@ -31,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { drainProfileDocumentCleanup } from "@/lib/profile-document-cleanup";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const APPLICATION_STATUS = {
   approved: "Approved",
@@ -133,10 +134,10 @@ export function RetailerRegistrationProfileView() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <Button asChild variant="ghost" className="-ml-3 mb-2 text-gray-600">
-            <Link href="/dashboard/settings">
+            <BackLink href="/dashboard/settings">
               <ArrowLeft className="size-4" aria-hidden="true" />
               General Settings
-            </Link>
+            </BackLink>
           </Button>
           <h1 className="text-2xl font-bold tracking-tight text-gray-950">
             Registration Profile

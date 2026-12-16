@@ -20,7 +20,6 @@ import {
     User,
     XCircle,
 } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -55,6 +54,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { client, orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -206,10 +206,10 @@ export function AdminTicketDetails({ ticketId }: { ticketId: number }) {
         return (
             <div className="flex flex-col gap-6">
                 <Button variant="ghost" size="sm" asChild className="mb-3 -ml-2 text-xs w-fit">
-                    <Link href="/dashboard/admin/tickets">
+                    <BackLink href="/dashboard/admin/tickets">
                         <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
                         Back to Tickets
-                    </Link>
+                    </BackLink>
                 </Button>
                 <Skeleton className="h-48 w-full rounded-xl" />
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -231,10 +231,10 @@ export function AdminTicketDetails({ ticketId }: { ticketId: number }) {
         return (
             <div className="flex flex-col gap-6">
                 <Button variant="ghost" size="sm" asChild className="mb-3 -ml-2 text-xs w-fit">
-                    <Link href="/dashboard/admin/tickets">
+                    <BackLink href="/dashboard/admin/tickets">
                         <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
                         Back to Tickets
-                    </Link>
+                    </BackLink>
                 </Button>
                 <div className="flex flex-col items-center justify-center py-16 border rounded-lg bg-muted/30">
                     <ShieldAlert className="w-10 h-10 text-destructive/40 mb-3" />
@@ -273,10 +273,10 @@ export function AdminTicketDetails({ ticketId }: { ticketId: number }) {
             {/* ── Header ───────────────────────────────────────────────────── */}
             <div>
                 <Button variant="ghost" size="sm" asChild className="mb-3 -ml-2 text-xs">
-                    <Link href="/dashboard/admin/tickets">
+                    <BackLink href="/dashboard/admin/tickets">
                         <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
                         Back to Tickets
-                    </Link>
+                    </BackLink>
                 </Button>
 
                 {/* Gradient header card */}

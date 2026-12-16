@@ -1,9 +1,9 @@
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Table } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { BackLink } from "@/components/navigation/back-link";
 
 export function SetupDetailHeader({
   backHref,
@@ -25,10 +25,10 @@ export function SetupDetailHeader({
   return (
     <header className="space-y-4 border-b pb-5">
       <Button asChild className="-ml-3 h-11 sm:h-9" variant="ghost">
-        <Link href={backHref}>
+        <BackLink href={backHref}>
           <ArrowLeft aria-hidden="true" className="size-4" />
           {backLabel}
-        </Link>
+        </BackLink>
       </Button>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 space-y-1.5">

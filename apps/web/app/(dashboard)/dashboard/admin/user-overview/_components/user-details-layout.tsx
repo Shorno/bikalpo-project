@@ -1,7 +1,6 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ApplicationDetailData } from "@/components/features/admin/application-detail-sections";
 import { Button } from "@/components/ui/button";
@@ -14,6 +13,7 @@ import {
   PlanContent,
   type UserDetailData,
 } from "./user-detail-content";
+import { BackLink } from "@/components/navigation/back-link";
 
 /** Profile and approval views share the exact same information hierarchy. */
 export function UserDetailsLayout({
@@ -47,10 +47,10 @@ export function UserDetailsLayout({
           {headingAside}
         </div>
         <Button variant="ghost" size="sm" asChild>
-          <Link href={backHref}>
+          <BackLink href={backHref}>
             <ArrowLeft className="size-4" aria-hidden />
             {backLabel}
-          </Link>
+          </BackLink>
         </Button>
       </div>
       {hero}

@@ -49,6 +49,7 @@ import {
 } from "@/lib/consumer-order-presentation";
 import { cn } from "@/lib/utils";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 interface OrderDetailClientProps {
   orderNumber: string;
@@ -174,13 +175,13 @@ export function OrderDetailClient({
   return (
     <div className="mx-auto max-w-6xl space-y-7 pb-12">
       <header>
-        <Link
+        <BackLink
           href={store?.backHref ?? "/account/orders"}
           className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-slate-600 outline-none transition-colors hover:text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
         >
           <ArrowLeft className="h-4 w-4" />
           {store ? `Back to ${store.name}` : "All orders"}
-        </Link>
+        </BackLink>
         <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-sm text-slate-500">

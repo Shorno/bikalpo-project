@@ -16,6 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 export default async function DeliveryGroupDetailsPage({
   params,
@@ -41,10 +42,10 @@ export default async function DeliveryGroupDetailsPage({
       <div className="flex flex-col gap-4">
         <div className="flex items-center gap-4">
           <Button variant="outline" size="icon" asChild className="h-9 w-9">
-            <Link href="/dashboard/admin/delivery">
+            <BackLink href="/dashboard/admin/delivery">
               <ArrowLeft className="h-4 w-4" />
               <span className="sr-only">Back</span>
-            </Link>
+            </BackLink>
           </Button>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Link

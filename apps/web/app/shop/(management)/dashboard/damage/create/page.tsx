@@ -23,6 +23,7 @@ import {
   useCreateDamageEntry,
   useSearchShopVariantsForAdjustment,
 } from "@/hooks/use-shop-owner-api";
+import { BackLink } from "@/components/navigation/back-link";
 
 type ShopVariant = {
   inventoryId: number;
@@ -200,10 +201,10 @@ export default function CreateDamageEntryPage() {
     <div className="max-w-4xl space-y-5">
       <div className="flex items-center gap-3">
         <Button asChild variant="ghost" size="sm" className="gap-1">
-          <Link href="/dashboard/damage">
+          <BackLink href="/dashboard/damage">
             <ArrowLeftIcon size={16} />
             Back
-          </Link>
+          </BackLink>
         </Button>
         <div>
           <h1 className="text-xl font-bold">Add Damage Entry</h1>

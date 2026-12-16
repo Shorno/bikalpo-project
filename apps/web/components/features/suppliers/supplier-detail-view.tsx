@@ -37,6 +37,7 @@ import { getWarehouseStorefrontUrl } from "@/lib/warehouse-storefront-url";
 import type { orpc } from "@/utils/orpc";
 import { type PayablePurchase, SupplierPayDialog } from "./supplier-pay-dialog";
 import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
+import { BackLink } from "@/components/navigation/back-link";
 
 const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
 
@@ -98,10 +99,10 @@ export function SupplierDetailView({
 
   const back = (
     <Button asChild size="sm" variant="outline" className="w-fit shrink-0">
-      <Link href={backHref}>
+      <BackLink href={backHref}>
         <ArrowLeft className="size-4" />
         Back
-      </Link>
+      </BackLink>
     </Button>
   );
 

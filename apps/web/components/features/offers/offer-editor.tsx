@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, Eye, Loader2, Tag } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -23,6 +22,7 @@ import {
   offerPayload,
   useOfferCustomers,
 } from "./offer-shared";
+import { BackLink } from "@/components/navigation/back-link";
 
 /**
  * Creating an offer, or editing one (`offerId`), on its own page (user,
@@ -115,9 +115,9 @@ export function OfferEditor({
             </div>
           </div>
           <Button asChild variant="outline" className="shrink-0 gap-2">
-            <Link href={basePath}>
+            <BackLink href={basePath}>
               <ArrowLeft className="size-4" /> Back to offers
-            </Link>
+            </BackLink>
           </Button>
         </div>
       </header>

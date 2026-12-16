@@ -11,7 +11,6 @@ import {
   Trash2Icon,
   UsersIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -43,6 +42,7 @@ import {
   useShopRoles,
   useUpdateShopRole,
 } from "@/hooks/use-shop-staff-api";
+import { BackLink } from "@/components/navigation/back-link";
 
 type PermissionRow = {
   resource: string;
@@ -179,9 +179,9 @@ export default function UserRolesPage() {
         </div>
         <div className="flex gap-2">
           <Button asChild variant="outline">
-            <Link href="/dashboard/user-roles">
+            <BackLink href="/dashboard/user-roles">
               <ArrowLeftIcon className="mr-2 size-4" /> User management
-            </Link>
+            </BackLink>
           </Button>
           <Button
             className="bg-blue-700 hover:bg-blue-800"

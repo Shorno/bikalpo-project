@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import ActivityDetailsModal from "@/components/admin/audit/activity-details-modal";
@@ -34,6 +33,7 @@ import type {
   UserRole,
 } from "@/types/audit";
 import { client, orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 export default function AuditLogPage() {
   const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
@@ -146,11 +146,11 @@ export default function AuditLogPage() {
       {/* Page Header */}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
-          <Link href="/dashboard/admin">
+          <BackLink href="/dashboard/admin">
             <Button variant="ghost" size="icon">
               <ArrowLeft className="h-5 w-5" />
             </Button>
-          </Link>
+          </BackLink>
           <div>
             <h1 className="text-3xl font-bold">Audit Log / System Activity</h1>
             <p className="text-muted-foreground mt-1">

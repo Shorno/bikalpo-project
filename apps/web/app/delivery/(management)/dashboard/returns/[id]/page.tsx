@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table";
 import { DELIVERY_PORTAL_BASE } from "@/lib/delivery-routing";
 import { type client, orpc, queryClient } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 function getStatusBadge(status: string) {
   const variant =
@@ -95,9 +96,9 @@ export default async function ReturnDetailsPage({
           className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 mt-0.5"
           asChild
         >
-          <Link href={`${DELIVERY_PORTAL_BASE}/returns`}>
+          <BackLink href={`${DELIVERY_PORTAL_BASE}/returns`}>
             <ArrowLeft className="h-4 w-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">

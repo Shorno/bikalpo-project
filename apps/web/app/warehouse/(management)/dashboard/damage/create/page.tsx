@@ -36,6 +36,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 type DamageType = "physical" | "expired" | "lost";
 type DamageMode = "loose" | "pack" | "carton" | "direct";
@@ -492,12 +493,12 @@ export default function CreateWarehouseDamagePage() {
       <header className="flex flex-col justify-between gap-4 border-b pb-5 sm:flex-row sm:items-end">
         <div className="flex items-start gap-3">
           <Button asChild variant="ghost" size="icon" className="mt-0.5">
-            <Link
+            <BackLink
               href="/warehouse/dashboard/damage"
               aria-label="Back to damage management"
             >
               <ArrowLeft className="h-5 w-5" />
-            </Link>
+            </BackLink>
           </Button>
           <div>
             <h1 className="text-xl font-semibold tracking-tight">

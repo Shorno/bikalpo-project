@@ -42,6 +42,7 @@ import { fileToDataUrl } from "@/lib/cloudinary";
 import { cn } from "@/lib/utils";
 import { client, orpc } from "@/utils/orpc";
 import { ORDER_TYPE_LABELS } from "../../order-management/_components/order-columns";
+import { BackLink } from "@/components/navigation/back-link";
 
 const LIST_HREF = "/warehouse/dashboard/invoicing";
 const MAX_PROOFS = 5;
@@ -473,10 +474,10 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <header className="grid grid-cols-[auto_1fr_auto] items-center gap-2">
         <Button asChild variant="outline" size="sm">
-          <Link href={LIST_HREF}>
+          <BackLink href={LIST_HREF}>
             <ArrowLeft className="size-4" />
             Back
-          </Link>
+          </BackLink>
         </Button>
         <h1 className="truncate text-center text-base font-semibold sm:text-lg">
           ORDER #{order.orderNumber}

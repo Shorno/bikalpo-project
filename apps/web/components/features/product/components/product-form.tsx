@@ -34,7 +34,6 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type ReactNode,
@@ -125,6 +124,7 @@ import {
   ProductEditorSection as FormSection,
   ProductIdentityFields,
 } from "./product-editor-ui";
+import { BackLink } from "@/components/navigation/back-link";
 
 // ============================================================
 // Types
@@ -1412,9 +1412,9 @@ export default function ProductForm({
               size="icon"
               className="h-8 w-8 shrink-0"
             >
-              <Link href={listHref}>
+              <BackLink href={listHref}>
                 <ArrowLeft className="h-4 w-4" />
-              </Link>
+              </BackLink>
             </Button>
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground">

@@ -1,7 +1,6 @@
 "use client";
 
 import { ArrowLeft, Check, MapPin, Package, Phone, X } from "lucide-react";
-import Link from "next/link";
 import { use, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -37,6 +36,7 @@ import {
   useCancelIncomingOrder,
   useIncomingOrderDetail,
 } from "@/hooks/use-shop-owner-api";
+import { BackLink } from "@/components/navigation/back-link";
 
 const money = new Intl.NumberFormat("en-BD", {
   style: "currency",
@@ -90,10 +90,10 @@ export default function IncomingOrderDetailPage({
       actions={
         <>
           <Button asChild variant="outline">
-            <Link href="/dashboard/incoming-orders">
+            <BackLink href="/dashboard/incoming-orders">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back
-            </Link>
+            </BackLink>
           </Button>
           {order?.status === "pending" ? (
             <>

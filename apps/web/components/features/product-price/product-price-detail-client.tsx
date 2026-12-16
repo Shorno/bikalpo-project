@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import styles from "./product-price.module.css";
 import { formatBdt } from "./product-price-table";
+import { BackLink } from "@/components/navigation/back-link";
 
 const ROUTE = `${ADMIN_BASE}/product-price`;
 const dateLabel = (value: string | Date) =>
@@ -159,10 +160,10 @@ export function ProductPriceDetailClient({ productId }: { productId: number }) {
     <div className={cn(styles.console, styles.panel)}>
       <div className={styles.panelHead}>
         <Button asChild variant="outline" size="sm">
-          <Link href={returnTo}>
+          <BackLink href={returnTo}>
             <ArrowLeft aria-hidden="true" className="size-4" />
             Back
-          </Link>
+          </BackLink>
         </Button>
         <h1 className="min-w-0 flex-1 text-sm font-bold sm:text-base">
           {product.name}{" "}

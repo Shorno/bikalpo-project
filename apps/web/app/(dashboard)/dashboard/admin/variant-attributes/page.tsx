@@ -3,7 +3,6 @@
 import { CLIENT_DOC_VARIANT_ATTRIBUTES } from "@bikalpo-project/db/inventory-rules";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CatalogPageHeader } from "@/components/features/product/components/catalog-layout";
@@ -21,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ADMIN_BASE } from "@/lib/routes";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 type Attribute = { id: number; name: string; options: string[] };
 /** The name dialog: a new variant (id null) or a rename. */
@@ -154,13 +154,13 @@ export default function VariantAttributesPage() {
   return (
     <div className="space-y-5 max-md:min-w-0 max-md:space-y-4">
       <div className="space-y-2">
-        <Link
+        <BackLink
           href={`${ADMIN_BASE}/product-rule-settings`}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" />
           Inventory Rules
-        </Link>
+        </BackLink>
         <CatalogPageHeader
           title="Variant Attributes"
           description="Each variant and its attributes. Inventory Rules picks the variants a product type uses."

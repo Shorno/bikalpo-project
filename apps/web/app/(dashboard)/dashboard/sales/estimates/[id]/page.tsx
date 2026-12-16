@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SALES_BASE } from "@/lib/routes";
 import { formatPrice } from "@/utils/currency";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const statusConfig: Record<string, { color: string; label: string }> = {
   draft: { color: "bg-gray-100 text-gray-700", label: "Draft" },
@@ -76,9 +77,9 @@ export default function EstimateDetailsPage() {
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="icon" className="h-9 w-9" asChild>
-            <Link href={`${SALES_BASE}/estimates`}>
+            <BackLink href={`${SALES_BASE}/estimates`}>
               <ArrowLeft className="h-4 w-4" />
-            </Link>
+            </BackLink>
           </Button>
           <h1 className="text-lg sm:text-xl font-bold">Estimate Not Found</h1>
         </div>
@@ -100,9 +101,9 @@ export default function EstimateDetailsPage() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" className="h-9 w-9" asChild>
-          <Link href={`${SALES_BASE}/estimates`}>
+          <BackLink href={`${SALES_BASE}/estimates`}>
             <ArrowLeft className="h-4 w-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div className="flex-1 min-w-0">
           <h1 className="text-lg sm:text-xl font-bold truncate">

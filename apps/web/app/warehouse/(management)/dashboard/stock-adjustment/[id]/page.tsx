@@ -13,11 +13,11 @@ import {
   XCircleIcon,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import { orpc } from "@/utils/orpc";
 import { Button } from "@/components/ui/button";
+import { BackLink } from "@/components/navigation/back-link";
 
 // ─── Constants ────────────────────────────────────────────────
 
@@ -185,12 +185,12 @@ export default function StockAdjustmentDetailPage() {
         <p className="text-gray-500 text-lg font-medium">
           Adjustment not found
         </p>
-        <Link href="/warehouse/dashboard/stock-adjustment" className="mt-4">
+        <BackLink href="/warehouse/dashboard/stock-adjustment" className="mt-4">
           <Button variant="outline" size="sm" className="gap-1.5">
             <ArrowLeftIcon size={14} />
             Back to list
           </Button>
-        </Link>
+        </BackLink>
       </div>
     );
   }
@@ -215,12 +215,12 @@ export default function StockAdjustmentDetailPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Link href="/warehouse/dashboard/stock-adjustment">
+          <BackLink href="/warehouse/dashboard/stock-adjustment">
             <Button variant="ghost" size="sm" className="gap-1">
               <ArrowLeftIcon size={16} />
               Back
             </Button>
-          </Link>
+          </BackLink>
           <div>
             <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
               📋 Adjustment{" "}

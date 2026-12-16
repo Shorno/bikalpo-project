@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import { ORDER_TYPE_LABELS } from "../_components/order-columns";
 import { OrderChargesEditor } from "./_components/order-charges-editor";
+import { BackLink } from "@/components/navigation/back-link";
 
 const LIST_HREF = "/warehouse/dashboard/order-management";
 
@@ -306,10 +307,10 @@ export default function OrderManagementDetailPage() {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <header className="flex items-center gap-2">
         <Button asChild variant="outline" size="sm">
-          <Link href={LIST_HREF}>
+          <BackLink href={LIST_HREF}>
             <ArrowLeft className="size-4" />
             Back
-          </Link>
+          </BackLink>
         </Button>
         <h1 className="min-w-0 truncate text-base font-semibold sm:text-lg">
           Order #{order.orderNumber}

@@ -44,6 +44,7 @@ import {
   type PurchaseOrderProof,
 } from "./purchase-order-notes";
 import { PurchaseOrderStatusBadge } from "./purchase-order-status";
+import { BackLink } from "@/components/navigation/back-link";
 
 /** The same for a retailer and a wholesaler (one server helper builds it). */
 export type PurchaseOrderSummary = Awaited<
@@ -171,10 +172,10 @@ export function PurchaseOrderDetailView({
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <header className="flex items-center gap-2">
         <Button asChild variant="outline" size="sm">
-          <Link href={backHref}>
+          <BackLink href={backHref}>
             <ArrowLeft className="size-4" />
             Back
-          </Link>
+          </BackLink>
         </Button>
         <h1 className="min-w-0 truncate text-base font-semibold sm:text-lg">
           Order #{order.orderNumber}
@@ -290,9 +291,9 @@ export function PurchaseOrderDetailView({
                 Number(item.modifiedUnitPrice ?? item.unitPrice) || 0;
               // 13-digit code of the size and Type bought: what its barcode carries.
               const productCode = item.productCode || "—";
-              // "Brand + Variant", e.g. "ACI + 50KG".
+              // The variant alone, e.g. "50KG": no brand (client 2026-12-17).
               const variant =
-                item.variantLabel ||
+                item.variantSize ||
                 item.productSize ||
                 item.variant?.unitLabel ||
                 "—";
@@ -342,8 +343,10 @@ export function PurchaseOrderDetailView({
                   <TableCell className="tabular-nums text-muted-foreground">
                     {productCode}
                   </TableCell>
+                  {/* "Product - New/Exchange", as on a phone (client 2026-12-17). */}
                   <TableCell className="font-medium">
                     {item.productName}
+                    {item.saleType ? ` - ${item.saleType}` : ""}
                   </TableCell>
                   <TableCell>{variant}</TableCell>
                   <TableCell className="whitespace-nowrap text-right tabular-nums">

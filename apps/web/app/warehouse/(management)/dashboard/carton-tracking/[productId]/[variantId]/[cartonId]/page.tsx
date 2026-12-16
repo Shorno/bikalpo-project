@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/select";
 import { orpc } from "@/utils/orpc";
 import { toast } from "sonner";
+import { BackLink } from "@/components/navigation/back-link";
 
 function StatusBadge({ status }: { status: string }) {
   const config: Record<string, { bg: string; label: string }> = {
@@ -209,7 +210,7 @@ export default function CartonDetailPage() {
     <div className="space-y-6 max-w-3xl">
       {/* ── Breadcrumb ── */}
       <div className="flex items-center gap-3">
-        <Link
+        <BackLink
           href={`/warehouse/dashboard/carton-tracking/${productId}/${variantId}`}
         >
           <Button
@@ -219,7 +220,7 @@ export default function CartonDetailPage() {
           >
             <ArrowLeft size={18} />
           </Button>
-        </Link>
+        </BackLink>
         <div className="flex items-center gap-2 text-sm text-gray-500 flex-wrap">
           <Link
             href="/warehouse/dashboard/carton-tracking"

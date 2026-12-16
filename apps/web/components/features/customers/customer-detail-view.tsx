@@ -51,6 +51,7 @@ import {
   CUSTOMER_QUERY_ROOT,
   type CustomerPortal,
 } from "./customer-portal";
+import { BackLink } from "@/components/navigation/back-link";
 
 type CustomerDetailData = Awaited<
   ReturnType<typeof orpc.customerPage.detail.call>
@@ -99,10 +100,10 @@ export function CustomerDetailView({
 
   const back = (
     <Button asChild size="sm" variant="outline" className="w-fit shrink-0">
-      <Link href={config.listHref}>
+      <BackLink href={config.listHref}>
         <ArrowLeft className="size-4" />
         Back
-      </Link>
+      </BackLink>
     </Button>
   );
 

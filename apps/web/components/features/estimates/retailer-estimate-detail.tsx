@@ -37,6 +37,7 @@ import {
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import { estimateLineName } from "./estimate-line";
+import { BackLink } from "@/components/navigation/back-link";
 
 const LIST = "/dashboard/estimates";
 
@@ -356,10 +357,10 @@ export function RetailerEstimateDetail({ id }: { id: number }) {
 function BackButton() {
   return (
     <Button asChild variant="ghost" size="icon" className="shrink-0">
-      <Link href={LIST}>
+      <BackLink href={LIST}>
         <ArrowLeft className="size-5" />
         <span className="sr-only">Back to Estimates</span>
-      </Link>
+      </BackLink>
     </Button>
   );
 }

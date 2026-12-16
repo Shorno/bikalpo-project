@@ -49,6 +49,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { usePlaceReorder, useReorderItems } from "@/hooks/use-customer-api";
 import { authClient } from "@/lib/auth-client";
+import { BackLink } from "@/components/navigation/back-link";
 
 const CITIES = [
   "Dhaka",
@@ -319,13 +320,13 @@ export default function ReorderPage({
       <div className="max-w-4xl mx-auto px-4 py-6 md:py-8">
         {/* Header */}
         <div className="mb-6">
-          <Link
+          <BackLink
             href="/account/orders"
             className="inline-flex items-center text-sm text-gray-500 hover:text-emerald-600 mb-3 transition-colors"
           >
             <ArrowLeft className="h-4 w-4 mr-1.5" />
             Back to Orders
-          </Link>
+          </BackLink>
           <div className="flex items-center gap-2 mb-1">
             <RotateCcw className="h-6 w-6 text-blue-600" />
             <h1 className="text-2xl md:text-3xl font-bold text-gray-900">

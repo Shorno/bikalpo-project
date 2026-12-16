@@ -1,6 +1,5 @@
 import { format } from "date-fns";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ComponentProps } from "react";
 import { DeliveryExecution } from "@/components/features/delivery/delivery-execution";
@@ -9,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DELIVERY_PORTAL_BASE } from "@/lib/delivery-routing";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 export const dynamic = "force-dynamic";
 
@@ -125,7 +125,7 @@ export default async function DeliveryRunPage({
     <div className="flex flex-col gap-3 sm:gap-6">
       {/* Compact Header */}
       <div className="flex items-center gap-2 sm:gap-4">
-        <Link href={`${DELIVERY_PORTAL_BASE}/deliveries`}>
+        <BackLink href={`${DELIVERY_PORTAL_BASE}/deliveries`}>
           <Button
             variant="ghost"
             size="icon"
@@ -133,7 +133,7 @@ export default async function DeliveryRunPage({
           >
             <ArrowLeft className="h-4 w-4" />
           </Button>
-        </Link>
+        </BackLink>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg sm:text-2xl font-bold tracking-tight truncate">

@@ -16,7 +16,6 @@ import {
   Weight,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -53,6 +52,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 // ============================================================
 // Types
@@ -861,9 +861,9 @@ export default function AddStockPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <Button asChild variant="ghost" size="icon">
-                <Link href="/warehouse/dashboard/stock">
+                <BackLink href="/warehouse/dashboard/stock">
                   <ArrowLeft className="h-4 w-4" />
-                </Link>
+                </BackLink>
               </Button>
               <div>
                 <h1 className="text-lg font-semibold">Add Stock</h1>

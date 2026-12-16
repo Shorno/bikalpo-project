@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SALES_BASE } from "@/lib/routes";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 function CustomerDetailsSkeleton() {
   return (
@@ -58,9 +59,9 @@ export default function CustomerDetailsPage() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" className="h-9 w-9" asChild>
-          <Link href={`${SALES_BASE}/customers`}>
+          <BackLink href={`${SALES_BASE}/customers`}>
             <ArrowLeft className="h-4 w-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div>
           <h1 className="text-lg sm:text-xl font-bold">Customer Details</h1>

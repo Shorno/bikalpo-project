@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatDistanceToNow } from "date-fns";
 import { ArrowLeft, Loader2, Send, User } from "lucide-react";
-import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +20,7 @@ import {
   type AddReplyFormValues,
   addReplySchema,
 } from "@/schema/support.schema";
+import { BackLink } from "@/components/navigation/back-link";
 
 interface TicketDetailsProps {
   ticket: {
@@ -87,10 +87,10 @@ export function TicketDetails({ ticket }: TicketDetailsProps) {
       <div className="flex items-start justify-between">
         <div>
           <Button variant="ghost" size="sm" asChild className="mb-2 -ml-2">
-            <Link href="/account/support">
+            <BackLink href="/account/support">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Tickets
-            </Link>
+            </BackLink>
           </Button>
           <h2 className="text-xl font-bold text-gray-900">{ticket.subject}</h2>
           <div className="flex items-center gap-2 mt-1">

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 export type SellerCatalogView = NonNullable<
   Awaited<ReturnType<typeof getSellerCatalogProductView>>
@@ -99,10 +100,10 @@ export function SellerCatalogProductView({
           This product is not available in the catalog.
         </p>
         <Button asChild variant="outline" size="sm">
-          <Link href={catalogUrl}>
+          <BackLink href={catalogUrl}>
             <ArrowLeft className="size-4" />
             Back to Product Catalog
-          </Link>
+          </BackLink>
         </Button>
       </div>
     );

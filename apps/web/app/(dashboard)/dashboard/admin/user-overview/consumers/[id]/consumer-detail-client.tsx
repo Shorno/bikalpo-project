@@ -35,6 +35,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ADMIN_BASE } from "@/lib/routes";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 const backHref = `${ADMIN_BASE}/user-overview/consumers`;
 const dateFormat = new Intl.DateTimeFormat("en-US", {
@@ -164,9 +165,9 @@ export function ConsumerDetailClient({ userId }: { userId: string }) {
   return (
     <div className="min-w-0 space-y-6">
       <Button asChild variant="ghost" size="sm" className="-ml-2 gap-2">
-        <Link href={backHref}>
+        <BackLink href={backHref}>
           <ArrowLeft className="size-4" aria-hidden /> Back to Consumers
-        </Link>
+        </BackLink>
       </Button>
 
       <Section title="Consumer Details">

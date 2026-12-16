@@ -7,7 +7,6 @@ import {
   PencilIcon,
   Trash2Icon,
 } from "lucide-react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -39,6 +38,7 @@ import {
   useUpdateShopStaff,
 } from "@/hooks/use-shop-staff-api";
 import { authClient } from "@/lib/auth-client";
+import { BackLink } from "@/components/navigation/back-link";
 
 function shortUserId(id: string) {
   return `USR-${id.slice(-8).toUpperCase()}`;
@@ -69,13 +69,13 @@ export default function UserRoleProfilePage() {
   if (query.isError || !query.data) {
     return (
       <div className="space-y-4">
-        <Link
+        <BackLink
           href="/dashboard/user-roles"
           className="inline-flex items-center gap-1 text-sm text-emerald-700 hover:underline"
         >
           <ArrowLeft className="size-4" />
           Back to user roles
-        </Link>
+        </BackLink>
         <p className="text-sm text-red-600">Staff profile was not found.</p>
       </div>
     );
@@ -88,13 +88,13 @@ export default function UserRoleProfilePage() {
 
   return (
     <div className="space-y-6">
-      <Link
+      <BackLink
         href="/dashboard/user-roles"
         className="inline-flex items-center gap-1 text-sm text-emerald-700 hover:underline"
       >
         <ArrowLeft className="size-4" />
         Back to user roles
-      </Link>
+      </BackLink>
       <div>
         <h1 className="text-2xl font-bold text-gray-900">{member.name}</h1>
         <p className="text-sm text-gray-500">User profile</p>

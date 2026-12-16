@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { canGoBackInApp } from "@/lib/navigation-history";
 import { cn } from "@/lib/utils";
 import { client, orpc } from "@/utils/orpc";
 
@@ -111,6 +112,8 @@ export function ManagementTicketDetail({ ticketId, backHref, perspective }: Mana
     const [replyMsg, setReplyMsg] = useState("");
     const queryClient = useQueryClient();
     const router = useRouter();
+    // Back to the page the user came from, like the browser (client 2026-12-17).
+    const goBack = () => (canGoBackInApp() ? router.back() : router.push(backHref));
 
     // ── Fetch ticket detail ──
     const { data: ticket, isLoading, error } = useQuery(
@@ -168,7 +171,7 @@ export function ManagementTicketDetail({ ticketId, backHref, perspective }: Mana
     if (isLoading) {
         return (
             <div className="space-y-5">
-                <Button variant="ghost" size="sm" onClick={() => router.push(backHref)} className="-ml-2 text-xs">
+                <Button variant="ghost" size="sm" onClick={goBack} className="-ml-2 text-xs">
                     <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
                     Back to Tickets
                 </Button>
@@ -184,7 +187,7 @@ export function ManagementTicketDetail({ ticketId, backHref, perspective }: Mana
     if (error || !ticket) {
         return (
             <div className="space-y-5">
-                <Button variant="ghost" size="sm" onClick={() => router.push(backHref)} className="-ml-2 text-xs">
+                <Button variant="ghost" size="sm" onClick={goBack} className="-ml-2 text-xs">
                     <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
                     Back to Tickets
                 </Button>
@@ -215,7 +218,7 @@ export function ManagementTicketDetail({ ticketId, backHref, perspective }: Mana
     return (
         <div className="space-y-5">
             {/* Back button */}
-            <Button variant="ghost" size="sm" onClick={() => router.push(backHref)} className="-ml-2 text-xs">
+            <Button variant="ghost" size="sm" onClick={goBack} className="-ml-2 text-xs">
                 <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
                 Back to Tickets
             </Button>

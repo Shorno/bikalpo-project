@@ -10,7 +10,6 @@ import {
   Tag,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 type StockStatus = "in_stock" | "low_stock" | "out_of_stock";
 type AggregateStockStatus = "in_stock" | "attention" | "out_of_stock";
@@ -287,13 +287,13 @@ export default function BrandStockDetailPage() {
   if (invalidBrandId || isError || !detail) {
     return (
       <div className="max-w-5xl space-y-4">
-        <Link
+        <BackLink
           href="/warehouse/dashboard/stock/brands"
           className="inline-flex items-center gap-1.5 text-sm text-gray-500 transition-colors hover:text-gray-900"
         >
           <ArrowLeft size={14} />
           Back to Brands
-        </Link>
+        </BackLink>
         <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-gray-50/50 py-16">
           <Tag className="mb-3 text-gray-300" size={48} />
           <p className="text-lg font-medium text-gray-500">
@@ -319,13 +319,13 @@ export default function BrandStockDetailPage() {
 
   return (
     <div className="max-w-5xl space-y-6">
-      <Link
+      <BackLink
         href="/warehouse/dashboard/stock/brands"
         className="inline-flex items-center gap-1.5 text-sm text-gray-500 transition-colors hover:text-gray-900"
       >
         <ArrowLeft size={14} />
         Back to Brands
-      </Link>
+      </BackLink>
 
       <div className="rounded-xl border border-slate-200 bg-gradient-to-r from-slate-50 to-white p-5">
         <div className="mb-4 flex items-start gap-4">

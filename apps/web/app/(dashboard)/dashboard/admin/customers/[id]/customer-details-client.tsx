@@ -32,6 +32,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { orpc } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 interface CustomerDetailsClientProps {
   customerId: string;
@@ -150,9 +151,9 @@ export function CustomerDetailsClient({
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="icon" asChild>
-          <Link href="/dashboard/admin/customers">
+          <BackLink href="/dashboard/admin/customers">
             <ArrowLeft className="size-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div className="flex-1">
           <h1 className="text-2xl font-bold tracking-tight">{customer.name}</h1>

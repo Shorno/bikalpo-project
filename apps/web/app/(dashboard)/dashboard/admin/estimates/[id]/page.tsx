@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { client } from "@/utils/orpc";
+import { BackLink } from "@/components/navigation/back-link";
 
 export default async function AdminEstimateDetailsPage({
   params,
@@ -44,9 +45,9 @@ export default async function AdminEstimateDetailsPage({
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="icon" asChild>
-          <Link href="/dashboard/admin/estimates">
+          <BackLink href="/dashboard/admin/estimates">
             <ArrowLeft className="size-4" />
-          </Link>
+          </BackLink>
         </Button>
         <div className="flex-1">
           <div className="flex items-center gap-3">

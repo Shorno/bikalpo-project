@@ -29,6 +29,7 @@ import {
   useSearchShopVariantsForAdjustment,
   useCreateShopAdjustment,
 } from "@/hooks/use-shop-owner-api";
+import { BackLink } from "@/components/navigation/back-link";
 
 // ─── Types ─────────────────────────────────────────────────────
 
@@ -252,12 +253,12 @@ export default function CreateShopAdjustmentPage() {
     <div className="space-y-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Link href="/dashboard/stock-adjustment">
+        <BackLink href="/dashboard/stock-adjustment">
           <Button variant="ghost" size="sm" className="gap-1">
             <ArrowLeftIcon size={16} />
             Back
           </Button>
-        </Link>
+        </BackLink>
         <div>
           <h1 className="text-xl font-bold text-gray-900">
             ➕ Create Stock Adjustment
