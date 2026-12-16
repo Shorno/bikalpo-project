@@ -154,6 +154,8 @@ Files: `components/features/invoices/invoice-preview-dialog.tsx`, `invoice-docum
 - **No scrolling**: scale the whole invoice to fit the dialog height and width, so it reads like a picture with no scrollbar, on desktop and phone.
 - **Layout = Rony's sample no. 3** (POS-receipt style, barcode at the bottom). Rony: "this is always the basic invoice". **Needs the sample file** (see Open questions). It replaces the A4 format from bc5d8fbf everywhere that format is used: Payment History (customer and supplier), order, invoicing, sales and admin.
 
+**Done 2026-12-17 (not yet committed).** Sample saved as `docs/client-samples/invoice-pos-sample-3.webp`. `invoice-document.tsx` is now the 380px receipt (no QR; Code 128 barcode of the invoice ID at the bottom; note beside the totals). The dialog title is just "Invoice" / "Bill", and the receipt scales to fit width and height (up to 1.25×) with no scrollbar. PDF = one 80 mm-wide page as tall as the receipt (`lib/receipt-pdf.ts`), used for Download and Print; Image unchanged. Checked: an invoice on desktop, a purchase bill on a phone, and that the PDF builds.
+
 ### Phase 6: Checks and leftovers (items F, J, I)
 - **Checkout (F)**: reproduce a retailer ordering from a wholesaler store with one item (New), Self Pickup and Courier, Pay Later and Pay Now. Find the missing option and the intermittent failure. Needs Rony's exact steps or a screen recording if it doesn't reproduce.
 - **Deleted PO (J)**: a Payment History row whose purchase is gone shows "no longer available" instead of an error.

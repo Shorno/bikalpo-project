@@ -22,8 +22,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { createReceiptPdf } from "@/lib/receipt-pdf";
 import {
-  createWarehousePosInvoicePdf,
   downloadBlob,
   printWarehousePosInvoice,
 } from "@/lib/warehouse-pos-invoice";
@@ -37,9 +37,11 @@ import {
 type Busy = "pdf" | "image" | "print" | null;
 
 /**
- * Opens one invoice as a picture of the printed page (client review
+ * Opens one invoice as a picture of the printed receipt (client review
  * 2026-12-12), with Download PDF, Download Image and Print. Used by the
- * retailer, the wholesaler and admin alike.
+ * retailer, the wholesaler and admin alike. The 2026-12-17 meeting: no
+ * invoice number in the title (it is on the invoice), and the whole
+ * invoice fits the dialog with no scrolling.
  */
 export function InvoicePreviewDialog({
   invoiceId,
@@ -106,7 +108,7 @@ export function InvoicePreviewDialog({
         if (!blob) throw new Error("The image could not be made");
         downloadBlob(blob, `${fileName}.png`);
       } else {
-        const pdf = await createWarehousePosInvoicePdf(element);
+        const pdf = await createReceiptPdf(element);
         if (kind === "pdf") downloadBlob(pdf, `${fileName}.pdf`);
         else printWarehousePosInvoice(pdf);
       }
@@ -123,20 +125,18 @@ export function InvoicePreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="flex max-h-[92vh] w-[calc(100vw-1.5rem)] flex-col gap-3 p-3 sm:max-w-[880px] sm:p-5">
+      <DialogContent className="flex h-[92dvh] w-[calc(100vw-1.5rem)] flex-col gap-3 p-3 sm:max-w-[560px] sm:p-5">
         <DialogHeader className="pr-8">
-          <DialogTitle className="tabular-nums">
-            {label} {data?.invoiceNumber ?? ""}
-          </DialogTitle>
+          <DialogTitle>{label}</DialogTitle>
           <DialogDescription className="sr-only">
             Preview of the printed invoice with download and print options.
           </DialogDescription>
         </DialogHeader>
         {switcher}
 
-        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg bg-muted/60 p-2 sm:p-4">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-lg bg-muted/60 p-2 sm:p-4">
           {open && invoice.isLoading ? (
-            <Skeleton className="mx-auto aspect-[210/297] w-full max-w-[794px]" />
+            <Skeleton className="mx-auto h-full w-full max-w-[380px]" />
           ) : (open && invoice.isError) || !data ? (
             <p className="p-10 text-center text-sm text-muted-foreground">
               This {label.toLowerCase()} could not be loaded.
@@ -195,19 +195,30 @@ export function InvoicePreviewDialog({
   );
 }
 
-/** Shrinks the A4-width page to fit the dialog, like looking at a picture. */
+/** Receipts are small; a short one may grow up to this much to be read. */
+const MAX_SCALE = 1.25;
+
+/**
+ * Fits the whole receipt in the dialog, by width and by height, so it reads
+ * like a picture with no scrollbar (2026-12-17 meeting).
+ */
 function ScaledPage({ children }: { children: ReactNode }) {
   const outer = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
-  const [height, setHeight] = useState<number | null>(null);
+  const [fit, setFit] = useState<{ scale: number; left: number } | null>(null);
 
   useLayoutEffect(() => {
     const measure = () => {
       if (!outer.current || !inner.current) return;
-      const next = Math.min(1, outer.current.clientWidth / INVOICE_PAGE_WIDTH);
-      setScale(next);
-      setHeight(inner.current.offsetHeight * next);
+      const width = outer.current.clientWidth;
+      const height = outer.current.clientHeight;
+      const pageHeight = inner.current.offsetHeight || 1;
+      const scale = Math.min(
+        MAX_SCALE,
+        width / INVOICE_PAGE_WIDTH,
+        height / pageHeight,
+      );
+      setFit({ scale, left: (width - INVOICE_PAGE_WIDTH * scale) / 2 });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -217,17 +228,15 @@ function ScaledPage({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <div
-      ref={outer}
-      className="w-full overflow-hidden"
-      style={{ height: height ?? undefined }}
-    >
+    <div ref={outer} className="relative h-full w-full overflow-hidden">
       <div
         ref={inner}
-        className="mx-auto origin-top-left shadow-md"
+        className="absolute top-0 origin-top-left shadow-md"
         style={{
           width: INVOICE_PAGE_WIDTH,
-          transform: `scale(${scale})`,
+          left: fit?.left ?? 0,
+          transform: `scale(${fit?.scale ?? 1})`,
+          visibility: fit ? "visible" : "hidden",
         }}
       >
         {children}
