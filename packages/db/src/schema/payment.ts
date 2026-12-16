@@ -70,6 +70,8 @@ export const payment = pgTable(
         purchasePurpose: purchasePaymentPurposeEnum("purchase_purpose"),
         purchaseTiming: purchasePaymentTimingEnum("purchase_timing"),
         referenceNo: varchar("reference_no", { length: 180 }),
+        /** Automatic bill number of a supplier payment, BL-YYMMDD-Serial (client 2026-12-17). */
+        billNo: varchar("bill_no", { length: 40 }),
         relatedPaymentId: integer("related_payment_id").references(
             (): AnyPgColumn => payment.id,
             { onDelete: "set null" },
@@ -98,6 +100,7 @@ export const payment = pgTable(
         index("payment_purchaseId_idx").on(table.purchaseId),
         index("payment_purchasePurpose_idx").on(table.purchasePurpose),
         index("payment_paymentAccount_idx").on(table.paymentAccountId),
+        index("payment_billNo_idx").on(table.billNo),
         uniqueIndex("payment_idempotencyKey_unique").on(table.idempotencyKey),
     ],
 );

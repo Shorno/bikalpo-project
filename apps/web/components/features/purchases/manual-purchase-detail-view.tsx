@@ -331,6 +331,7 @@ export function ManualPurchaseDetailView({
       />
 
       <SupplierPayDialog
+        supplierKind="manual"
         supplierName={purchase.supplier?.name ?? "supplier"}
         purchases={[
           {

@@ -118,6 +118,36 @@ Files: `components/features/suppliers/supplier-detail-view.tsx`, `supplier-pay-d
   - Platform orders: the invoices the wholesaler generated.
 - The payment shows in Payment History (one row per invoice, as today) and in Finance & Accounts transactions. The bill PDF there is **deferred**.
 
+**Findings (checked 2026-12-17, before building):**
+- Payments on a platform order are already **buyer-side** records: `services/purchase-payment.ts` → `recordPurchaseSettlement` inserts a `payment` on the order with the buyer's account and posts the buyer's purchase journal (used today for cash on delivery). The wholesaler's "Record Payment" button is disabled. So a retailer's Pay can't double-count against a wholesaler entry, which answers open question 2: the retailer's Pay records the payment and the wholesaler sees it in the customer's Payment History.
+- `payment_allocation` (payment → invoice, amount) exists but nothing writes it. `invoice.paid_amount` stays 0, and Payment History splits order payments over invoices oldest-first (`helpers/payment-invoice-split.ts`).
+- `payment` has **no bill number column**, so an auto Bill No needs a migration (0112). The BL-YYMMDD-NNNNN format already numbers purchase bills (manual purchases, Add Stock). A payment bill would use the same format with its own serial counted over payments, per owner and day.
+- Manual purchases have no invoice rows. Their single reference is the purchase itself, so the amount stays editable.
+
+**Build steps:**
+1. Migration 0112: `payment.bill_no` (varchar, indexed per owner). Helper `nextPaymentBillNo`.
+2. API `purchase.payOrderInvoices`: { orderId, invoiceIds[], amount, date, method, accountId, idempotencyKey }.
+   - Checks: the order belongs to the buyer; every invoice belongs to the order and has a due balance. One invoice: amount ≤ its due. Several: amount = the sum of their dues.
+   - In one transaction: insert the `payment` with bill_no and referenceNo = the invoice numbers; one `payment_allocation` row per invoice; update `invoice.paid_amount` and the order's paid/due; post the buyer's purchase journal (Finance & Accounts).
+3. API: the order's due invoices for the form (number, total, paid, due).
+   - Due = total − allocations − older unallocated order payments applied oldest-first, so old orders stay right.
+   - `payment-invoice-split.ts` uses allocations first, then that oldest-first rule.
+4. Manual purchases: `addManualPayment` also gets `paymentDate` and a generated bill_no.
+5. UI `supplier-detail-view.tsx`: a payment icon (Wallet) on every Purchase History row with a due balance, for manual and platform suppliers, on the retailer and wholesaler Suppliers pages.
+6. UI `supplier-pay-dialog.tsx`, the same Bill layout:
+   - Supplier read-only. Bill No shows the next number, read-only. Payment Date defaults to today and can be changed. Method and Account default.
+   - **Reference** = a checkbox list of the order's due invoices, all ticked. One ticked → Amount editable up to its due. Several ticked → Amount locked to their sum.
+   - Item table unchanged.
+7. Check in the browser on a manual purchase and on a platform order with 2+ invoices. Payments go into the shared production DB, so test payments are made only with the user's OK, using small amounts that can be removed.
+
+**Still to decide:** an accepted platform order with **no invoice yet** has nothing to reference. Default: no Pay icon until it is invoiced.
+
+**Done 2026-12-17 (not yet committed).** Migration 0112 applied to the shared DB. New: `services/supplier-order-pay.ts` (invoice dues, next bill no, `payOrderInvoices`), API `purchase.payOptions` and `purchase.payOrderInvoices`; `addManualPayment` takes `paymentDate` and saves a bill no. The supplier page's per-order Due now uses the same per-invoice balance as the form. The Pay form: Bill No shown read-only, an editable date (no future), Reference = invoice checkboxes (manual: the purchase), one ticked = editable amount, several = their total. Also: the wholesaler Orders list's Status sits on the right on desktop (user, 2026-12-17).
+- Checked in the browser (retailer): Pay icons only on orders with a due, the form on a platform order and on a manual purchase, the phone layout. The server refused an amount over the due, an invoice from another order and a future date.
+- Saved-payment test (user OK, 2026-12-17): ৳10 on ORD-261211-00002 gave bill BL-261217-00001, one allocation on INV-261211-1-00002, invoice and order due 5,840, Payment History row, journal Supplier Payable Dr / Cash on Hand Cr, Cash on Hand balance down ৳10. Then removed: payment, journal, event, and the three stored balances and order/invoice fields restored.
+- **Not yet tested:** the several-invoice case (no order has 2+ due invoices); the wholesaler's view of the payment.
+- The wholesaler's own accounts are not touched by the retailer's payment. It shows in that customer's Payment History.
+
 ### Phase 5: Invoice viewer (items 7, 8, B)
 Files: `components/features/invoices/invoice-preview-dialog.tsx`, `invoice-document.tsx`.
 - **Remove the invoice number from the dialog title.** Keep the download and print buttons.

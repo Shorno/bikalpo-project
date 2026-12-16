@@ -12,6 +12,11 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { localDateStamp, localDateString } from "../utils/date";
 import { billIdPrefix, formatBillId, maxBillSerial } from "./bill-id";
 import {
+  lockPaymentBillNo,
+  nextPaymentBillNo,
+  paymentDateTime,
+} from "./supplier-order-pay";
+import {
   type ManualPurchaseLine,
   verifyManualPurchaseInput,
 } from "./manual-purchase-domain";
@@ -531,6 +536,8 @@ export async function recordManualPurchasePayment(
     idempotencyKey: string;
     paymentAccountId: number;
     paymentMethod: string;
+    /** YYYY-MM-DD from the Pay form (client 2026-12-17); today when absent. */
+    paymentDate?: string | null;
     purchaseId: number;
     referenceNo?: string | null;
     transactionId?: string | null;
@@ -575,7 +582,10 @@ export async function recordManualPurchasePayment(
   });
   if (!account) throw new Error("Payment account was not found");
 
-  const completedAt = new Date();
+  const completedAt = paymentDateTime(input.paymentDate);
+  // Every supplier payment gets a bill number (client 2026-12-17).
+  await lockPaymentBillNo(tx, scope.ownerId);
+  const billNo = await nextPaymentBillNo(tx, scope.ownerId);
   const isAdvance = purchaseRecord.status === "draft";
   const paidAmount = Math.min(total, currentPaid + input.amount);
   const dueAmount = Math.max(0, total - paidAmount);
@@ -584,6 +594,7 @@ export async function recordManualPurchasePayment(
     .insert(payment)
     .values({
       amount: input.amount.toFixed(2),
+      billNo,
       completedAt,
       idempotencyKey: input.idempotencyKey,
       orderId: null,
@@ -622,7 +633,7 @@ export async function recordManualPurchasePayment(
       .update(supplier)
       .set({
         currentPayable: sql`greatest(0, ${supplier.currentPayable}::numeric - ${input.amount})`,
-        updatedAt: completedAt,
+        updatedAt: new Date(),
       })
       .where(eq(supplier.id, purchaseRecord.supplierId));
   }
@@ -635,7 +646,7 @@ export async function recordManualPurchasePayment(
       paymentMethod: input.paymentMethod,
       paymentStatus,
       paymentType: dueAmount <= 0 ? "cash" : "credit",
-      updatedAt: completedAt,
+      updatedAt: new Date(),
     })
     .where(eq(purchase.id, input.purchaseId));
 

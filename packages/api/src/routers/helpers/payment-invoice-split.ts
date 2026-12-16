@@ -33,6 +33,28 @@ export function splitPaymentsByInvoice(
   /** Recorded allocations by payment id, if any. */
   allocations: Map<number, PaymentPiece[]> = new Map(),
 ): Map<number, PaymentPiece[]> {
+  return runSplit(payments, invoicesByOrder, allocations).pieces;
+}
+
+/**
+ * What is still unpaid on each invoice, in taka, by the same rule as
+ * Payment History: recorded allocations first, then each order's other
+ * payments oldest first. Supplier Pay (client 2026-12-17) offers these dues.
+ */
+export function openInvoiceBalances(
+  payments: SplitPayment[],
+  invoicesByOrder: Map<number, SplitInvoice[]>,
+  allocations: Map<number, PaymentPiece[]> = new Map(),
+): Map<number, number> {
+  const { open } = runSplit(payments, invoicesByOrder, allocations);
+  return new Map([...open].map(([id, paisa]) => [id, toTaka(paisa)]));
+}
+
+function runSplit(
+  payments: SplitPayment[],
+  invoicesByOrder: Map<number, SplitInvoice[]>,
+  allocations: Map<number, PaymentPiece[]>,
+) {
   const pieces = new Map<number, PaymentPiece[]>();
   // What is still unpaid on each invoice, in paisa.
   const open = new Map<number, number>();
@@ -80,5 +102,5 @@ export function splitPaymentsByInvoice(
     if (list.length === 0) list.push({ invoiceId: null, amount: row.amount });
     pieces.set(row.id, list);
   }
-  return pieces;
+  return { pieces, open };
 }

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { splitPaymentsByInvoice } from "./payment-invoice-split";
+import {
+  openInvoiceBalances,
+  splitPaymentsByInvoice,
+} from "./payment-invoice-split";
 
 const day = (n: number) => new Date(2026, 11, n);
 const invoices = new Map([
@@ -63,4 +66,20 @@ test("recorded allocations are used as they are", () => {
   );
   assert.deepEqual(pieces.get(14), [{ invoiceId: 8, amount: 10_160 }]);
   assert.deepEqual(pieces.get(15), [{ invoiceId: 6, amount: 12_000 }]);
+});
+
+test("open balances: allocations first, then older payments oldest first", () => {
+  const open = openInvoiceBalances(
+    [
+      // Supplier Pay put 5,000 on the newest invoice.
+      { id: 16, orderId: 1, amount: 5_000, date: day(5) },
+      // An older payment with no allocation fills the oldest first.
+      { id: 17, orderId: 1, amount: 20_000, date: day(3) },
+    ],
+    invoices,
+    new Map([[16, [{ invoiceId: 8, amount: 5_000 }]]]),
+  );
+  assert.equal(open.get(6), 0);
+  assert.equal(open.get(7), 3_890);
+  assert.equal(open.get(8), 5_160);
 });

@@ -1,10 +1,11 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CalendarIcon, FileTextIcon, Loader2, SaveIcon } from "lucide-react";
+import { ChevronDownIcon, FileTextIcon, Loader2, SaveIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -15,15 +16,29 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
 export type PayablePurchase = {
+  id: number;
+  number: string;
+  date: string | Date | null;
+  due: number;
+};
+
+/** One line the payment can go to: an invoice, or a manual purchase. */
+type PayReference = {
   id: number;
   number: string;
   date: string | Date | null;
@@ -49,28 +64,34 @@ const today = () => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 };
 
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
 /**
- * Pays a manual supplier against one purchase, in the Day Book Bill layout
- * (client review 2026-12-14: Pay opens "the Bill interface"). Payments still
- * go per purchase, never as a lump sum, through the manual purchase payment,
- * so the purchase due, the supplier balance and Payment History move
- * together. How payments split across orders is for a later review.
+ * Pays a supplier order in the Day Book Bill layout (client 2026-12-17):
+ * the supplier is filled in, the bill number is automatic, and Reference
+ * lists the order's due invoices, all ticked. With one invoice ticked the
+ * amount can be changed up to its due; with several, each is paid in full,
+ * so the amount is their total and every invoice's paid amount is known.
+ * A manual supplier's purchase is its own single reference.
  */
 export function SupplierPayDialog({
+  supplierKind,
   supplierName,
   purchases,
   purchaseId,
   onClose,
   onPaid,
 }: {
+  supplierKind: "manual" | "connected";
   supplierName: string;
-  /** Purchases that still owe money, oldest first. */
+  /** Orders that still owe money, oldest first. */
   purchases: PayablePurchase[];
-  /** The purchase to pay; null keeps the dialog closed. */
+  /** The order to pay; null keeps the dialog closed. */
   purchaseId: number | null;
   onClose: () => void;
   onPaid: () => void;
 }) {
+  const target = purchases.find((row) => row.id === purchaseId) ?? null;
   return (
     <Dialog
       open={purchaseId !== null}
@@ -90,16 +111,17 @@ export function SupplierPayDialog({
             Bill
           </DialogTitle>
           <DialogDescription>
-            Pay {supplierName} against one purchase.
+            Pay {supplierName}
+            {target ? ` for ${target.number}` : ""}.
           </DialogDescription>
         </DialogHeader>
-        {purchaseId !== null ? (
+        {target ? (
           // A fresh form each time the dialog opens.
           <PayForm
-            key={purchaseId}
+            key={target.id}
+            supplierKind={supplierKind}
             supplierName={supplierName}
-            purchases={purchases}
-            purchaseId={purchaseId}
+            target={target}
             onClose={onClose}
             onPaid={onPaid}
           />
@@ -110,31 +132,35 @@ export function SupplierPayDialog({
 }
 
 function PayForm({
+  supplierKind,
   supplierName,
-  purchases,
-  purchaseId,
+  target,
   onClose,
   onPaid,
 }: {
+  supplierKind: "manual" | "connected";
   supplierName: string;
-  purchases: PayablePurchase[];
-  purchaseId: number;
+  target: PayablePurchase;
   onClose: () => void;
   onPaid: () => void;
 }) {
-  const [selectedId, setSelectedId] = useState(String(purchaseId));
-  const [amount, setAmount] = useState(() => {
-    const row = purchases.find((item) => item.id === purchaseId);
-    return row ? String(row.due) : "";
-  });
+  const isOrder = supplierKind === "connected";
   const [method, setMethod] = useState<Method>("cash");
   const [accountId, setAccountId] = useState("");
-  const [reference, setReference] = useState("");
+  const [paymentDate, setPaymentDate] = useState(today);
+  /** Invoices the buyer unticked; all are ticked to begin with. */
+  const [unticked, setUnticked] = useState<Set<number>>(() => new Set());
+  const [amount, setAmount] = useState("");
   // One key per opening, so a double click can't pay twice.
   const [idempotencyKey] = useState(
     () => `supplier-pay-${crypto.randomUUID()}`,
   );
 
+  const options = useQuery(
+    orpc.purchase.payOptions.queryOptions({
+      input: { orderId: isOrder ? target.id : undefined },
+    }),
+  );
   const accounts = useQuery(
     orpc.finance.getPaymentAccounts.queryOptions({ input: {} }),
   );
@@ -145,7 +171,40 @@ function PayForm({
       ),
     [accounts.data, method],
   );
-  const selected = purchases.find((row) => String(row.id) === selectedId);
+
+  const references: PayReference[] = useMemo(
+    () =>
+      isOrder
+        ? (options.data?.invoices ?? [])
+            .filter((item) => item.due > 0)
+            .map((item) => ({
+              id: item.id,
+              number: item.number,
+              date: item.date,
+              due: item.due,
+            }))
+        : [
+            {
+              id: target.id,
+              number: target.number,
+              date: target.date,
+              due: target.due,
+            },
+          ],
+    [isOrder, options.data, target],
+  );
+  const picked = references.filter((item) => !unticked.has(item.id));
+  const single = picked.length === 1 ? picked[0] : null;
+  const totalDue = round2(picked.reduce((sum, item) => sum + item.due, 0));
+
+  // With one reference ticked, its due is the starting amount.
+  const singleId = single?.id;
+  const singleDue = single?.due;
+  useEffect(() => {
+    if (singleId !== undefined && singleDue !== undefined) {
+      setAmount(String(singleDue));
+    }
+  }, [singleId, singleDue]);
 
   // Pick the default (or only) account for the chosen method.
   useEffect(() => {
@@ -155,30 +214,52 @@ function PayForm({
     setAccountId(preferred?.id ?? "");
   }, [methodAccounts, accountId]);
 
-  const value = Number(amount) || 0;
-  const billDue = selected?.due ?? 0;
-  const tooMuch = selected ? value > billDue + 0.001 : false;
-  const valid = !!selected && value > 0 && !tooMuch && !!accountId;
+  const value = single ? Number(amount) || 0 : totalDue;
+  const tooMuch = single ? value > single.due + 0.001 : false;
+  const badDate = !paymentDate || paymentDate > today();
+  const valid =
+    picked.length > 0 && value > 0 && !tooMuch && !badDate && !!accountId;
+
+  const toggle = (id: number) =>
+    setUnticked((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const pay = useMutation({
     mutationFn: () =>
-      orpc.purchase.addManualPayment.call({
-        purchaseId: Number(selectedId),
-        amount: value,
-        paymentMethod: method,
-        paymentAccountId: Number(accountId),
-        referenceNo: reference.trim() || null,
-        idempotencyKey,
-      }),
-    onSuccess: () => {
+      isOrder
+        ? orpc.purchase.payOrderInvoices.call({
+            orderId: target.id,
+            invoiceIds: picked.map((item) => item.id),
+            amount: value,
+            paymentDate,
+            paymentMethod: method,
+            paymentAccountId: Number(accountId),
+            idempotencyKey,
+          })
+        : orpc.purchase.addManualPayment.call({
+            purchaseId: target.id,
+            amount: value,
+            paymentDate,
+            paymentMethod: method,
+            paymentAccountId: Number(accountId),
+            idempotencyKey,
+          }),
+    onSuccess: (result) => {
+      const billNo = result.payment?.billNo;
       toast.success(
-        `Paid ${money(value)} to ${supplierName} for ${selected?.number ?? "the purchase"}`,
+        `Paid ${money(value)} to ${supplierName}${billNo ? ` (${billNo})` : ""}`,
       );
       onPaid();
       onClose();
     },
     onError: (error) => toast.error(error.message),
   });
+
+  const loadingReferences = isOrder && options.isLoading;
 
   return (
     <form
@@ -196,51 +277,50 @@ function PayForm({
           </div>
 
           <div className="grid min-w-0 gap-2">
-            <Label htmlFor="pay-purchase">Bill No</Label>
-            <Select
-              value={selectedId}
-              onValueChange={(next) => {
-                setSelectedId(next);
-                const row = purchases.find((item) => String(item.id) === next);
-                if (row) setAmount(String(row.due));
-              }}
-            >
-              <SelectTrigger id="pay-purchase" className="w-full min-w-0">
-                <SelectValue placeholder="Choose a purchase" />
-              </SelectTrigger>
-              <SelectContent>
-                {purchases.map((row) => (
-                  <SelectItem key={row.id} value={String(row.id)}>
-                    <span className="truncate tabular-nums">{row.number}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="pay-bill">Bill No</Label>
+            <Input
+              id="pay-bill"
+              readOnly
+              className="tabular-nums"
+              value={options.data?.nextBillNo ?? "…"}
+              title="Given automatically when you save"
+            />
           </div>
 
           <div className="grid min-w-0 gap-2">
             <Label htmlFor="pay-date">Payment Date</Label>
-            <div className="relative">
-              <Input
-                id="pay-date"
-                type="date"
-                value={today()}
-                readOnly
-                title="Payments are recorded today"
-              />
-              <CalendarIcon className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            </div>
+            <Input
+              id="pay-date"
+              type="date"
+              value={paymentDate}
+              max={today()}
+              onChange={(event) => setPaymentDate(event.target.value)}
+              aria-invalid={badDate || undefined}
+            />
           </div>
 
           <div className="grid min-w-0 gap-2">
-            <Label htmlFor="pay-reference">Reference No</Label>
-            <Input
-              id="pay-reference"
-              maxLength={180}
-              placeholder="Cheque or transfer no."
-              value={reference}
-              onChange={(event) => setReference(event.target.value)}
-            />
+            <Label htmlFor="pay-reference">Reference</Label>
+            {isOrder ? (
+              <ReferencePicker
+                references={references}
+                unticked={unticked}
+                loading={loadingReferences}
+                onToggle={toggle}
+                onAll={(all) =>
+                  setUnticked(
+                    all ? new Set() : new Set(references.map((r) => r.id)),
+                  )
+                }
+              />
+            ) : (
+              <Input
+                id="pay-reference"
+                readOnly
+                className="tabular-nums"
+                value={target.number}
+              />
+            )}
           </div>
 
           <div className="grid min-w-0 gap-2">
@@ -295,54 +375,86 @@ function PayForm({
         </div>
       </div>
 
-      {/* The bill being paid: one purchase, with what is still due on it. */}
+      {/* What is being paid: each ticked reference with its due. */}
       <div className="mt-6 overflow-hidden rounded-lg border">
         <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3 border-b bg-muted/40 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground sm:grid-cols-[minmax(0,1fr)_8rem_8rem_10rem]">
-          <div>Bill No</div>
-          <div className="hidden sm:block">Purchase Date</div>
+          <div>{isOrder ? "Invoice No" : "Purchase No"}</div>
+          <div className="hidden sm:block">
+            {isOrder ? "Invoice Date" : "Purchase Date"}
+          </div>
           <div className="hidden text-right sm:block">Due</div>
           <div className="text-right">Pay</div>
         </div>
-        {selected ? (
-          <div className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_8rem_8rem_10rem]">
-            <div className="min-w-0 break-all font-medium tabular-nums sm:truncate sm:break-normal">
-              {selected.number}
-              {/* On a phone the date and due sit under the number. */}
-              <span className="block text-xs font-normal text-muted-foreground sm:hidden">
-                {shortDate(selected.date)} · Due {money(billDue)}
-              </span>
+        {loadingReferences ? (
+          <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Loading invoices…
+          </p>
+        ) : references.length === 0 ? (
+          <p className="px-4 py-4 text-sm text-muted-foreground">
+            No invoice of this order has a due.
+          </p>
+        ) : picked.length === 0 ? (
+          <p className="px-4 py-4 text-sm text-muted-foreground">
+            Tick at least one invoice under Reference.
+          </p>
+        ) : (
+          picked.map((item) => (
+            <div
+              key={item.id}
+              className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 border-b px-4 py-3 text-sm last:border-b-0 sm:grid-cols-[minmax(0,1fr)_8rem_8rem_10rem]"
+            >
+              <div className="min-w-0 break-all font-medium tabular-nums sm:truncate sm:break-normal">
+                {item.number}
+                {/* On a phone the date and due sit under the number. */}
+                <span className="block text-xs font-normal text-muted-foreground sm:hidden">
+                  {shortDate(item.date)} · Due {money(item.due)}
+                </span>
+              </div>
+              <div className="hidden tabular-nums text-muted-foreground sm:block">
+                {shortDate(item.date)}
+              </div>
+              <div className="hidden text-right tabular-nums sm:block">
+                {money(item.due)}
+              </div>
+              {single ? (
+                <Input
+                  id="pay-amount"
+                  aria-label={`Amount to pay on ${item.number}`}
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  aria-invalid={tooMuch || undefined}
+                  className="h-9 text-right tabular-nums"
+                />
+              ) : (
+                // Several invoices: each is paid in full.
+                <div className="text-right font-medium tabular-nums">
+                  {money(item.due)}
+                </div>
+              )}
             </div>
-            <div className="hidden tabular-nums text-muted-foreground sm:block">
-              {shortDate(selected.date)}
-            </div>
-            <div className="hidden text-right tabular-nums sm:block">
-              {money(billDue)}
-            </div>
-            <Input
-              id="pay-amount"
-              aria-label={`Amount to pay on ${selected.number}`}
-              inputMode="decimal"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              aria-invalid={tooMuch || undefined}
-              className="h-9 text-right tabular-nums"
-            />
-          </div>
-        ) : null}
+          ))
+        )}
       </div>
       <div className="mt-2 flex min-h-5 items-center justify-between gap-2 text-xs">
-        {tooMuch ? (
+        {tooMuch && single ? (
           <p className="text-destructive">
-            More than the {money(billDue)} due on this purchase.
+            More than the {money(single.due)} due on {single.number}.
+          </p>
+        ) : picked.length > 1 ? (
+          <p className="text-muted-foreground">
+            With several invoices each is paid in full. Tick one to pay part of
+            it.
           </p>
         ) : (
           <span />
         )}
-        {selected && value !== billDue ? (
+        {single && value !== single.due ? (
           <button
             type="button"
-            className="text-primary hover:underline"
-            onClick={() => setAmount(String(billDue))}
+            className="shrink-0 text-primary hover:underline"
+            onClick={() => setAmount(String(single.due))}
           >
             Pay full due
           </button>
@@ -350,11 +462,11 @@ function PayForm({
       </div>
 
       <div className="mt-4 grid gap-2 border-t pt-4 text-sm sm:ml-auto sm:w-72">
-        <SummaryLine label="Bill Due" value={money(billDue)} />
+        <SummaryLine label="Bill Due" value={money(totalDue)} />
         <SummaryLine label="Paying Now" value={money(value)} />
         <SummaryLine
           label="Due After"
-          value={money(Math.max(billDue - value, 0))}
+          value={money(Math.max(totalDue - value, 0))}
           strong
         />
       </div>
@@ -373,6 +485,82 @@ function PayForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Reference: the order's due invoices, ticked or not (client 2026-12-17). */
+function ReferencePicker({
+  references,
+  unticked,
+  loading,
+  onToggle,
+  onAll,
+}: {
+  references: PayReference[];
+  unticked: Set<number>;
+  loading: boolean;
+  onToggle: (id: number) => void;
+  onAll: (all: boolean) => void;
+}) {
+  const ticked = references.filter((item) => !unticked.has(item.id));
+  const allTicked = ticked.length === references.length;
+  const label = loading
+    ? "Loading invoices…"
+    : references.length === 0
+      ? "No due invoice"
+      : ticked.length === 0
+        ? "Select invoices"
+        : ticked.map((item) => item.number).join(", ");
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          id="pay-reference"
+          type="button"
+          variant="outline"
+          disabled={loading || references.length === 0}
+          className="w-full min-w-0 justify-between px-3 font-normal"
+        >
+          <span
+            className={cn(
+              "truncate tabular-nums",
+              ticked.length === 0 && "text-muted-foreground",
+            )}
+          >
+            {label}
+          </span>
+          <ChevronDownIcon className="size-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 p-1">
+        {references.length > 1 ? (
+          <label className="flex cursor-pointer items-center gap-2 rounded-sm border-b px-2 py-2 text-sm font-medium hover:bg-muted">
+            <Checkbox
+              checked={allTicked}
+              onCheckedChange={() => onAll(!allTicked)}
+            />
+            All invoices
+          </label>
+        ) : null}
+        {references.map((item) => (
+          <label
+            key={item.id}
+            className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-muted"
+          >
+            <Checkbox
+              checked={!unticked.has(item.id)}
+              onCheckedChange={() => onToggle(item.id)}
+            />
+            <span className="min-w-0 flex-1 truncate tabular-nums">
+              {item.number}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+              Due {money(item.due)}
+            </span>
+          </label>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 

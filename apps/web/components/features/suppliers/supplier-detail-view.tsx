@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BellRing,
+  CreditCard,
   Eye,
   Facebook,
   Globe,
@@ -11,7 +12,6 @@ import {
   MessageCircle,
   Phone,
   ShoppingCart,
-  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
@@ -20,6 +20,7 @@ import {
   InvoiceSwitcher,
   openInvoiceRowProps,
 } from "@/components/features/invoices/invoice-preview-dialog";
+import { BackLink } from "@/components/navigation/back-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -37,7 +38,6 @@ import { getWarehouseStorefrontUrl } from "@/lib/warehouse-storefront-url";
 import type { orpc } from "@/utils/orpc";
 import { type PayablePurchase, SupplierPayDialog } from "./supplier-pay-dialog";
 import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
-import { BackLink } from "@/components/navigation/back-link";
 
 const money = (value: number) => `৳ ${value.toLocaleString("en-IN")}`;
 
@@ -131,23 +131,21 @@ export function SupplierDetailView({
   }
 
   const { supplier, purchases, payments } = detail.data;
-  // Manual suppliers are paid per purchase, oldest due first (client
-  // 2026-12-12). Connected suppliers are paid through their orders instead.
-  const payable: PayablePurchase[] =
-    supplier.kind === "manual"
-      ? purchases
-          .filter((row) => row.due > 0 && row.status !== "Cancelled")
-          .map((row) => ({
-            id: row.id,
-            number: row.number,
-            date: row.date,
-            due: row.due,
-          }))
-          .sort(
-            (a, b) =>
-              new Date(a.date ?? 0).getTime() - new Date(b.date ?? 0).getTime(),
-          )
-      : [];
+  // Every order with a due can be paid (client 2026-12-17): a manual
+  // supplier's purchases and a platform supplier's invoiced orders alike.
+  // The Action Panel's Payment opens the oldest.
+  const payable: PayablePurchase[] = purchases
+    .filter((row) => row.due > 0 && row.status !== "Cancelled")
+    .map((row) => ({
+      id: row.id,
+      number: row.number,
+      date: row.date,
+      due: row.due,
+    }))
+    .sort(
+      (a, b) =>
+        new Date(a.date ?? 0).getTime() - new Date(b.date ?? 0).getTime(),
+    );
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -234,6 +232,7 @@ export function SupplierDetailView({
         onPay={payable[0] ? () => setPayPurchaseId(payable[0].id) : undefined}
       />
       <SupplierPayDialog
+        supplierKind={supplier.kind}
         supplierName={supplier.name}
         purchases={payable}
         purchaseId={payPurchaseId}
@@ -394,13 +393,7 @@ function PurchaseHistory({
                   {isMobile ? row.due.toLocaleString("en-IN") : money(row.due)}
                 </TableCell>
                 <TableCell className="text-right">
-                  {/* Stacked on a phone, where the column is narrow. */}
-                  <div
-                    className={cn(
-                      "flex justify-end gap-1",
-                      isMobile && "flex-col items-end",
-                    )}
-                  >
+                  <div className="flex items-center justify-end gap-1">
                     {payableIds.has(row.id) ? (
                       <PayButton
                         label={row.number}
@@ -419,18 +412,19 @@ function PurchaseHistory({
   );
 }
 
+/** The payment icon on an order with a due (client 2026-12-17). */
 function PayButton({ label, onClick }: { label: string; onClick: () => void }) {
   const isMobile = useIsMobile();
   return (
     <Button
-      size="sm"
+      size="icon"
       variant="outline"
-      className={cn("h-8 gap-1.5 px-2", isMobile && "h-7 px-2 text-xs")}
+      className={cn("size-8", isMobile && "size-7")}
       aria-label={`Pay ${label}`}
+      title="Pay"
       onClick={onClick}
     >
-      {isMobile ? null : <Wallet className="size-4" />}
-      Pay
+      <CreditCard className="size-4" />
     </Button>
   );
 }
@@ -763,11 +757,9 @@ function ActionPanel({
         buttons={[
           {
             label: "Payment",
-            icon: <Wallet />,
+            icon: <CreditCard />,
             onClick: onPay,
-            disabledReason: manual
-              ? "No purchase from this supplier has a due to pay"
-              : "Pay this supplier from its purchase orders",
+            disabledReason: "Nothing is due to this supplier",
           },
           {
             label: "Purchase",

@@ -277,9 +277,13 @@ export default function WarehouseOrderManagementPage() {
               <TableHead className={cellPad}>Customer</TableHead>
               <TableHead className={cellPad}>Type</TableHead>
               <TableHead className={cn("text-right", cellPad)}>Qty</TableHead>
-              <TableHead className={cn("text-right", cellPad)}>Amount</TableHead>
+              <TableHead className={cn("text-right", cellPad)}>
+                Amount
+              </TableHead>
               <TableHead
-                className={isMobile ? "px-1 text-center" : "pl-6 max-xl:pl-3"}
+                className={
+                  isMobile ? "px-1 text-center" : "pl-6 text-right max-xl:pl-3"
+                }
               >
                 {isMobile ? <span className="sr-only">Status</span> : "Status"}
               </TableHead>
@@ -366,7 +370,9 @@ export default function WarehouseOrderManagementPage() {
                     >
                       {type}
                     </TableCell>
-                    <TableCell className={cn("text-right tabular-nums", cellPad)}>
+                    <TableCell
+                      className={cn("text-right tabular-nums", cellPad)}
+                    >
                       {order.quantity}
                     </TableCell>
                     <TableCell
@@ -380,7 +386,11 @@ export default function WarehouseOrderManagementPage() {
                         : money(order.total)}
                     </TableCell>
                     <TableCell
-                      className={isMobile ? "px-1 text-center" : "pl-6 max-xl:pl-3"}
+                      className={
+                        isMobile
+                          ? "px-1 text-center"
+                          : "pl-6 text-right max-xl:pl-3"
+                      }
                     >
                       <OrderStatusBadge order={order} iconOnly={isMobile} />
                     </TableCell>

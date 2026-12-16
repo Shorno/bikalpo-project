@@ -26,6 +26,7 @@ import {
   type SplitInvoice,
   splitPaymentsByInvoice,
 } from "./payment-invoice-split";
+import { orderInvoiceDues } from "../../services/supplier-order-pay";
 import {
   type PurchaseOrderStage,
   purchaseOrderStage,
@@ -755,6 +756,10 @@ async function connectedDetail(
     itemCounts.map((item) => [item.orderId, Number(item.n)]),
   );
 
+  // Due per order from each invoice's open balance, the same figure the
+  // Pay form offers (client 2026-12-17).
+  const duesByOrder = await orderInvoiceDues(db, orderIds);
+
   const purchaseRows: PurchaseRow[] = [];
   for (const item of orders) {
     const orderInvoices = invoicesByOrder.get(item.id) ?? [];
@@ -767,7 +772,13 @@ async function connectedDetail(
       date: item.createdAt,
       items: itemsByOrder.get(item.id) ?? 0,
       amount: toNumber(item.total),
-      due: orderInvoices.reduce((sum, inv) => sum + toNumber(inv.dueAmount), 0),
+      due:
+        Math.round(
+          (duesByOrder.get(item.id) ?? []).reduce(
+            (sum, inv) => sum + inv.due,
+            0,
+          ) * 100,
+        ) / 100,
       status:
         stage === "invoiced" && item.status === "partially_invoiced"
           ? "Invoiced (Partial)"

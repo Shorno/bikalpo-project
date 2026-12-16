@@ -4,6 +4,7 @@ import {
   inventoryMovement,
   journalEntry,
   journalLine,
+  order,
   payment,
   purchase,
   purchaseEvent,
@@ -32,6 +33,11 @@ import {
   persistManualPurchaseDraft,
   recordManualPurchasePayment,
 } from "../services/manual-purchase";
+import {
+  nextPaymentBillNo,
+  orderInvoiceDues,
+  payOrderInvoices,
+} from "../services/supplier-order-pay";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 import { localDateStamp, localDateString } from "../utils/date";
 import {
@@ -78,6 +84,13 @@ export function manualPurchaseScope(user: {
     ownerType: shop.ownerType,
   };
 }
+
+/** YYYY-MM-DD; today when left out. */
+const paymentDateInput = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .optional()
+  .nullable();
 
 const manualPurchaseInput = z.object({
   attachmentName: z.string().max(255).optional().nullable(),
@@ -450,6 +463,7 @@ export const purchaseRouter = {
         idempotencyKey: z.string().min(8).max(120),
         paymentAccountId: z.number().int().positive(),
         paymentMethod: z.string().min(1).max(50),
+        paymentDate: paymentDateInput,
         purchaseId: z.number().int().positive(),
         referenceNo: z.string().max(180).optional().nullable(),
         transactionId: z.string().max(255).optional().nullable(),
@@ -460,6 +474,74 @@ export const purchaseRouter = {
       try {
         const paymentRecord = await db.transaction((tx) =>
           recordManualPurchasePayment(tx, scope, input),
+        );
+        return { payment: paymentRecord, success: true };
+      } catch (error) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: error instanceof Error ? error.message : "Payment failed",
+        });
+      }
+    }),
+
+  /**
+   * What the supplier Pay form needs (client 2026-12-17): the next bill
+   * number, and for a supplier order its invoices with what is due on each.
+   */
+  payOptions: purchasePermission("view")
+    .route({
+      method: "GET",
+      path: "/purchases/pay-options",
+      tags: ["Purchase Management"],
+      summary: "Next bill number and an order's due invoices for supplier Pay",
+    })
+    .input(z.object({ orderId: z.number().int().positive().optional() }))
+    .handler(async ({ context, input }) => {
+      const scope = manualPurchaseScope(context.session.user);
+      const nextBillNo = await nextPaymentBillNo(db, scope.ownerId);
+      if (!input.orderId) return { nextBillNo, invoices: [] };
+      const [found] = await db
+        .select({ id: order.id })
+        .from(order)
+        .where(
+          and(eq(order.id, input.orderId), eq(order.userId, scope.ownerId)),
+        )
+        .limit(1);
+      if (!found) {
+        throw new ORPCError("NOT_FOUND", { message: "Order was not found" });
+      }
+      const dues = await orderInvoiceDues(db, [input.orderId]);
+      return { nextBillNo, invoices: dues.get(input.orderId) ?? [] };
+    }),
+
+  /**
+   * Pay a supplier order's invoices (client 2026-12-17). One invoice: any
+   * amount up to its due. Several: their whole due. Each invoice's share is
+   * recorded, the order's paid and due are updated, and the payment is
+   * posted to the buyer's accounts.
+   */
+  payOrderInvoices: purchasePermission("update")
+    .route({
+      method: "POST",
+      path: "/purchases/orders/payments",
+      tags: ["Purchase Management"],
+      summary: "Pay a supplier order's invoices",
+    })
+    .input(
+      z.object({
+        amount: z.number().positive(),
+        idempotencyKey: z.string().min(8).max(100),
+        invoiceIds: z.array(z.number().int().positive()).min(1).max(50),
+        orderId: z.number().int().positive(),
+        paymentAccountId: z.number().int().positive(),
+        paymentDate: paymentDateInput,
+        paymentMethod: z.string().min(1).max(50),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const scope = manualPurchaseScope(context.session.user);
+      try {
+        const paymentRecord = await db.transaction((tx) =>
+          payOrderInvoices(tx, scope, input),
         );
         return { payment: paymentRecord, success: true };
       } catch (error) {
