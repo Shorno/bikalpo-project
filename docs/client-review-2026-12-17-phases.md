@@ -158,6 +158,8 @@ Files: `components/features/invoices/invoice-preview-dialog.tsx`, `invoice-docum
 
 ### Phase 6: Checks and leftovers (items F, J, I)
 - **Checkout (F)**: reproduce a retailer ordering from a wholesaler store with one item (New), Self Pickup and Courier, Pay Later and Pay Now. Find the missing option and the intermittent failure. Needs Rony's exact steps or a screen recording if it doesn't reproduce.
+
+**Checkout (F) fixed 2026-12-17.** Cause: the store priced an Exchange cylinder at the New price, while placing the order takes off the exchange credit, so the totals never matched and every Exchange order failed with "Checkout totals changed. Review the refreshed summary." (the message seen in the meeting); New orders worked, hence "sometimes". Fix: the quote and the order use the same line key (variant + New/Exchange) and the quote prices Exchange less its credit; cards and cart show the Exchange price; Payment Method starts on Cash on delivery; the quote refreshes every 5 minutes and after a conflict; old SKU removed from cart lines; a wholesaler's order now lands on its Purchase Orders page (the link was `/warehouse/dashboard/purchases`). Tested with real orders, then cancelled: retailer Fresh Exchange + Omera New, Courier (ORD-261217-00005, ৳3,030), and test wholesaler Rahman Trading House, Omera, Self pickup (ORD-261217-00004, ৳1,530).
 - **Deleted PO (J)**: a Payment History row whose purchase is gone shows "no longer available" instead of an error.
 - **Offers (I)**: confirm aa75f90a is live on production. Rony needs it today.
 

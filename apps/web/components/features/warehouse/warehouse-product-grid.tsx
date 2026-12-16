@@ -61,6 +61,9 @@ function mapApiProduct(item: any): WarehouseProduct {
         fulfillmentMode: row.fulfillmentMode,
         targetVariantId: row.targetVariantId,
         canExchange: Boolean(row.canExchange),
+        exchangeCreditAmount: row.canExchange
+          ? Number(rowVariant?.exchangeCreditAmount) || 0
+          : 0,
       };
     },
   );

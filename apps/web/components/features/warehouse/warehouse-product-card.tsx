@@ -42,6 +42,8 @@ export interface WarehouseProductVariantOption {
   fulfillmentMode?: FulfillmentMode;
   targetVariantId?: number | null;
   canExchange?: boolean;
+  /** Taken off the price when a retailer buys it as Exchange. */
+  exchangeCreditAmount?: number;
 }
 
 export interface WarehouseProduct {
@@ -144,6 +146,15 @@ export function WarehouseProductCard({
     (item) =>
       warehouseCartLineKey(item.variantId, item.cylinderSaleMode) ===
       warehouseCartLineKey(variantId, effectiveCylinderSaleMode),
+  );
+  // A retailer buying Exchange sees the price less the exchange credit, the
+  // price the order charges (2026-12-17 meeting).
+  const shownPrice = Math.max(
+    0,
+    Number(displayProduct.pricePerUnit) -
+      (effectiveCylinderSaleMode === "exchange"
+        ? (selectedVariant?.exchangeCreditAmount ?? 0)
+        : 0),
   );
   const productForCart: WarehouseProduct = {
     ...displayProduct,
@@ -319,7 +330,7 @@ export function WarehouseProductCard({
         <div className={`${styles.priceLine} flex-nowrap justify-between`}>
           <span className="flex min-w-0 items-baseline gap-1.5">
             <span className={styles.price}>
-              ৳{Number(displayProduct.pricePerUnit).toLocaleString("en-BD")}
+              ৳{shownPrice.toLocaleString("en-BD")}
             </span>
             <span className={`${styles.unit} truncate`}>
               / {shortVariantLabel(displayProduct.unit, product.name)}

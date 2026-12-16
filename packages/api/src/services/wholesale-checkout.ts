@@ -1,6 +1,10 @@
 import { db } from "@bikalpo-project/db";
-import { checkoutPromotion, checkoutSetting } from "@bikalpo-project/db/schema";
-import { and, eq, sql } from "drizzle-orm";
+import {
+  checkoutPromotion,
+  checkoutSetting,
+  productVariant,
+} from "@bikalpo-project/db/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -115,6 +119,74 @@ export async function buildWholesaleCheckoutQuote(input: {
   });
 
   return { quote, configuration, promotion };
+}
+
+/**
+ * A store checkout line's key: its variant and New or Exchange. The store's
+ * quote and the placed order build the same key, so the totals the buyer
+ * saw are the totals the order is checked against (checkout bug, 2026-12-17
+ * meeting: Exchange orders always failed with "Checkout totals changed").
+ */
+export function storefrontQuoteLineKey(
+  variantId: number,
+  cylinderSaleMode?: "new" | "exchange" | null,
+) {
+  return `${variantId}:${cylinderSaleMode === "exchange" ? "exchange" : "new"}`;
+}
+
+/**
+ * Prices the store's cart lines as placing the order does: an Exchange
+ * cylinder costs the store price less the variant's exchange credit. Lines
+ * without a variant (older pages) pass through unchanged.
+ */
+export async function resolveStorefrontQuoteLines(
+  lines: {
+    key: string;
+    quantity: number;
+    unitPrice: number;
+    variantId?: number;
+    cylinderSaleMode?: "new" | "exchange";
+  }[],
+) {
+  const exchangeIds = [
+    ...new Set(
+      lines
+        .filter(
+          (line) =>
+            line.variantId != null && line.cylinderSaleMode === "exchange",
+        )
+        .map((line) => line.variantId!),
+    ),
+  ];
+  const credits = new Map<number, number>();
+  if (exchangeIds.length > 0) {
+    const rows = await db
+      .select({
+        id: productVariant.id,
+        credit: productVariant.exchangeCreditAmount,
+      })
+      .from(productVariant)
+      .where(inArray(productVariant.id, exchangeIds));
+    for (const row of rows) credits.set(row.id, Number(row.credit ?? 0));
+  }
+  return lines.map((line) => {
+    if (line.variantId == null) {
+      return {
+        key: line.key,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+      };
+    }
+    const credit =
+      line.cylinderSaleMode === "exchange"
+        ? (credits.get(line.variantId) ?? 0)
+        : 0;
+    return {
+      key: storefrontQuoteLineKey(line.variantId, line.cylinderSaleMode),
+      quantity: line.quantity,
+      unitPrice: Number(Math.max(0, line.unitPrice - credit).toFixed(2)),
+    };
+  });
 }
 
 export function getWholesalePaymentDueAt(input: {

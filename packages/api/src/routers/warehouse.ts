@@ -99,6 +99,8 @@ import {
 import {
   buildWholesaleCheckoutQuote,
   getWholesalePaymentDueAt,
+  resolveStorefrontQuoteLines,
+  storefrontQuoteLineKey,
   wholesaleCheckoutSelectionSchema,
   wholesaleCheckoutSubmissionSchema,
 } from "../services/wholesale-checkout";
@@ -319,6 +321,8 @@ const storefrontQueries = {
               key: z.string().min(1),
               quantity: z.number().positive(),
               unitPrice: z.number().nonnegative(),
+              variantId: z.number().int().optional(),
+              cylinderSaleMode: z.enum(["new", "exchange"]).optional(),
             }),
           )
           .min(1),
@@ -336,12 +340,19 @@ const storefrontQueries = {
         throw new ORPCError("NOT_FOUND", { message: "Warehouse not found" });
       }
       try {
+        const lines = await resolveStorefrontQuoteLines(input.lines);
         const { quote, configuration } = await buildWholesaleCheckoutQuote({
           sellerId: warehouse.id,
-          lines: input.lines,
+          lines,
           selection: input,
         });
-        return { quote, configuration };
+        // Each line's price in cart order, so the store shows an Exchange
+        // cylinder at its price after the credit.
+        return {
+          quote,
+          configuration,
+          lines: lines.map((line) => ({ unitPrice: line.unitPrice })),
+        };
       } catch (error) {
         throw new ORPCError("BAD_REQUEST", {
           message:
@@ -1906,7 +1917,8 @@ const warehouseSupplierConnectionQueries = {
         checkoutResult = await buildWholesaleCheckoutQuote({
           sellerId: supplier.id,
           lines: validatedItems.map((item) => ({
-            key: `${item.variantId}:direct:none`,
+            // A wholesaler buys New only (no Exchange between wholesalers).
+            key: storefrontQuoteLineKey(item.variantId, "new"),
             quantity: item.quantity,
             unitPrice: Number(item.unitPrice),
           })),

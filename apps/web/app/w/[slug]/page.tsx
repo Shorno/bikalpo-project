@@ -263,9 +263,11 @@ export default function WarehouseStorefrontPage() {
   const [shippingCity, setShippingCity] = useState("");
   const [shippingArea, setShippingArea] = useState("");
   const [customerNote, setCustomerNote] = useState("");
+  // Pay later starts on Cash on delivery, so the required Payment Method
+  // is never left blank (checkout bug, 2026-12-17 meeting).
   const [paymentMethod, setPaymentMethod] = useState<
     "cash_on_delivery" | "bkash" | "nagad" | "bank_transfer" | "card" | null
-  >(null);
+  >("cash_on_delivery");
   const [deliveryMode, setDeliveryMode] = useState<"self_pickup" | "courier">(
     "courier",
   );
@@ -368,10 +370,17 @@ export default function WarehouseStorefrontPage() {
         queryKey: orpc.warehouse.getMyOrders.key(),
       });
 
-      window.location.href = `${getPortalUrl("warehouse")}/warehouse/dashboard/purchases`;
+      window.location.href = `${getPortalUrl("warehouse")}/dashboard/purchases`;
     },
     onError: (error: any) => {
       toast.error(error.message || "Failed to place supplier order");
+      // The totals moved on (a price change, or the quote expired): fetch
+      // fresh ones so the summary updates and the next try matches.
+      if (error?.code === "CONFLICT") {
+        void queryClient.invalidateQueries({
+          queryKey: orpc.warehouse.getStorefrontCheckoutQuote.key(),
+        });
+      }
     },
   });
 
@@ -492,6 +501,9 @@ export default function WarehouseStorefrontPage() {
             : `${item.variantId}:direct:none`,
           quantity: item.quantity,
           unitPrice: Number(item.price),
+          // The server prices Exchange less its credit, as the order does.
+          variantId: item.variantId,
+          cylinderSaleMode: isRetailerBuyer ? cartItemMode(item) : "new",
         })),
         deliveryMode,
         paymentPlan,
@@ -506,8 +518,21 @@ export default function WarehouseStorefrontPage() {
       hasCartAccess &&
       cart.length > 0 &&
       (paymentPlan !== "partial" || Number(partialAmount) > 0),
+    // A quote lasts 10 minutes; keep it fresh while the buyer fills the form.
+    refetchInterval: 5 * 60 * 1000,
   });
   const checkoutQuote = checkoutQuoteQuery.data?.quote;
+  // Each cart line's price as the order charges it: an Exchange cylinder at
+  // the store price less its exchange credit (2026-12-17 meeting).
+  const quotedLines = checkoutQuoteQuery.data?.lines;
+  const lineUnitPrice = (index: number) => {
+    const quoted =
+      quotedLines?.length === cart.length
+        ? quotedLines[index]?.unitPrice
+        : undefined;
+    return quoted ?? Number(cart[index]?.price ?? 0);
+  };
+  const itemsTotal = checkoutQuote?.totals.itemsTotal ?? cartTotal;
 
   useEffect(() => {
     const configuration = warehouse?.checkoutConfiguration;
@@ -589,7 +614,7 @@ export default function WarehouseStorefrontPage() {
   const checkoutDelivery = checkoutQuote?.totals.deliveryFee ?? 0;
   const checkoutTax =
     checkoutQuote?.totals.taxAmount ??
-    Math.round(cartTotal * checkoutConfiguration.taxPercentage) / 100;
+    Math.round(itemsTotal * checkoutConfiguration.taxPercentage) / 100;
   const checkoutShipping =
     checkoutQuote?.totals.shippingFee ??
     (deliveryMode === "courier" ? checkoutConfiguration.defaultShippingFee : 0);
@@ -599,7 +624,7 @@ export default function WarehouseStorefrontPage() {
   const checkoutDiscount = checkoutQuote?.totals.totalDiscount ?? 0;
   const checkoutGrandTotal =
     checkoutQuote?.totals.grandTotal ??
-    cartTotal -
+    itemsTotal -
       checkoutDiscount +
       checkoutTax +
       checkoutDelivery +
@@ -708,7 +733,7 @@ export default function WarehouseStorefrontPage() {
                     {item.productName}
                   </p>
                   <p className="mt-1 text-xs text-zinc-500">
-                    {item.sku || "Supplier item"}
+                    {item.unitLabel || "Supplier item"}
                   </p>
                 </div>
                 <button
@@ -757,10 +782,10 @@ export default function WarehouseStorefrontPage() {
               </button>
               <div className="text-right">
                 <p className="font-semibold tabular-nums text-zinc-900">
-                  ৳ {(Number(item.price) * item.quantity).toLocaleString()}
+                  ৳ {(lineUnitPrice(index) * item.quantity).toLocaleString()}
                 </p>
                 <p className="mt-1 text-xs tabular-nums text-zinc-500">
-                  ৳ {Number(item.price).toLocaleString()} each
+                  ৳ {lineUnitPrice(index).toLocaleString()} each
                 </p>
               </div>
             </div>
@@ -777,7 +802,7 @@ export default function WarehouseStorefrontPage() {
           Items Total ({cartCount} {cartCount === 1 ? "Item" : "Items"})
         </span>
         <span className="font-medium tabular-nums text-zinc-900">
-          ৳ {cartTotal.toLocaleString()}
+          ৳ {itemsTotal.toLocaleString()}
         </span>
       </div>
       {checkoutProductDiscount > 0 && (
@@ -868,7 +893,7 @@ export default function WarehouseStorefrontPage() {
 
     return (
       <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1 thin-scrollbar">
-        {cart.map((item) => (
+        {cart.map((item, index) => (
           <div
             key={warehouseCartLineKey(item.variantId, item.cylinderSaleMode)}
             className="flex gap-3 p-3 rounded-lg border border-zinc-100 bg-white/50 hover:bg-white hover:shadow-sm transition-all duration-200"
@@ -888,7 +913,7 @@ export default function WarehouseStorefrontPage() {
                 </button>
               </div>
               <p className="text-[10px] text-zinc-400 mt-0.5">
-                {item.unitLabel} {item.sku ? ` · ${item.sku}` : ""}
+                {item.unitLabel}
               </p>
               {gridMode === "retailer" && item.canExchange && (
                 <div className="mt-2">
@@ -971,7 +996,7 @@ export default function WarehouseStorefrontPage() {
                   </button>
                 </div>
                 <span className="text-xs font-bold font-mono text-zinc-900">
-                  ৳ {(Number(item.price) * item.quantity).toLocaleString()}
+                  ৳ {(lineUnitPrice(index) * item.quantity).toLocaleString()}
                 </span>
               </div>
             </div>
@@ -1220,7 +1245,7 @@ export default function WarehouseStorefrontPage() {
       <div className="flex items-center justify-between gap-4">
         <span className="text-zinc-500">Subtotal</span>
         <span className="font-semibold tabular-nums text-zinc-900">
-          ৳ {cartTotal.toLocaleString()}
+          ৳ {itemsTotal.toLocaleString()}
         </span>
       </div>
       {checkoutDiscount > 0 && (
@@ -1826,7 +1851,6 @@ export default function WarehouseStorefrontPage() {
         </div>
       </div>
 
-
       {/* Main Content Layout */}
       <div className="site-container px-4 py-6">
         <div className="space-y-6">
@@ -1936,7 +1960,7 @@ export default function WarehouseStorefrontPage() {
                   </span>
                 </div>
                 <span className="font-mono">
-                  ৳ {cartTotal.toLocaleString("en-BD")}
+                  ৳ {itemsTotal.toLocaleString("en-BD")}
                 </span>
               </Button>
             </SheetTrigger>

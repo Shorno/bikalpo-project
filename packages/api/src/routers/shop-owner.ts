@@ -149,6 +149,7 @@ import { resolveRetailerCylinderSale } from "../services/retailer-cylinder-sale"
 import {
   buildWholesaleCheckoutQuote,
   getWholesalePaymentDueAt,
+  storefrontQuoteLineKey,
   wholesaleCheckoutSubmissionSchema,
 } from "../services/wholesale-checkout";
 import { shopTenantId } from "../shop-portal-scope";
@@ -8737,7 +8738,7 @@ const warehouseOrderQueries = {
         checkoutResult = await buildWholesaleCheckoutQuote({
           sellerId: warehouseId,
           lines: validatedItems.map((item) => ({
-            key: `${item.variantId}:${item.supplyMode}:${item.targetVariantId ?? "none"}`,
+            key: storefrontQuoteLineKey(item.variantId, item.cylinderSaleMode),
             quantity: item.quantity,
             unitPrice: Number(item.unitPrice),
           })),
