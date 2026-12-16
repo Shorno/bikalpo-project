@@ -95,6 +95,7 @@ import { warehouseDamageRouter } from "./warehouse-damage";
 import { warehouseDeliveryRouter } from "./warehouse-delivery";
 import { warehouseEmployeeRouter } from "./warehouse-employee";
 import { warehouseEstimateRouter } from "./warehouse-estimate";
+import { warehouseOfferRouter } from "./warehouse-offer";
 import { warehousePosRouter } from "./warehouse-pos";
 import { warehouseSalesRouter } from "./warehouse-sales";
 
@@ -199,6 +200,7 @@ export const appRouter = {
   adminComplaint: adminComplaintRouter,
   warehouseEmployee: warehouseEmployeeRouter,
   warehouseEstimate: warehouseEstimateRouter,
+  warehouseOffer: warehouseOfferRouter,
   warehouseDelivery: warehouseDeliveryRouter,
   warehouseDamage: warehouseDamageRouter,
   stockAdjustment: stockAdjustmentRouter,

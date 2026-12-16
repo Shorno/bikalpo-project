@@ -226,8 +226,8 @@ const warehouseNavGroups: NavGroup[] = [
     label: "Promotions & Marketing",
     items: [
       {
-        title: "Promo Campaigns",
-        url: `${WH}/promo-campaigns`,
+        title: "Promotions",
+        url: `${WH}/promotions`,
         icon: MegaphoneIcon,
       },
       {
