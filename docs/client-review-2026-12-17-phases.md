@@ -93,6 +93,15 @@ File: `app/warehouse/(management)/dashboard/order-management/[id]/page.tsx`. Cus
 - Mobile: Product (name - type, variant · rate) and Qty.
 - Check the Sales Orders status filter for Edit Accepted / Partial (item G) while here.
 
+**Done 2026-12-17.**
+- The Qty column shows:
+  - **Pending**: the approval box (faded current stock until typed), then `(requested)`.
+  - **Accepted**: `approved (requested)` when they differ, e.g. "2 (4)". The approved number stays orange when it is lower. Just `approved` when they match.
+- The Value column is gone. Columns are Product ID · Product Name - Type · Variant · Qty · Rate.
+- Phone: Product (name - type / variant · rate / Product ID) and Qty.
+- Checked in the browser as Algoverse: ORD-261211-00002 (accepted, "2 (4)") and ORD-261216-00001 (pending, box + "(2)"), on a computer and a phone. Viewed only; nothing was accepted.
+- **Item G**: the filter already has "Invoiced (Partial)". There is no "Edit Accepted" status because quantity edits are auto-accepted (f2b1d250). In the meeting, the bracket display was the answer to Rony's question, so no status was added. The wholesaler Orders list badge does not show "(Edited)" the way the retailer's PO list does; ask Rony if he wants it.
+
 ### Phase 4: Pay on every supplier order (items 6, 9, D)
 Files: `components/features/suppliers/supplier-detail-view.tsx`, `supplier-pay-dialog.tsx`, and the API (`packages/api` purchase / payment routers).
 - **Purchase History**: a **payment icon** on every order with a balance due, for **manual and platform suppliers**. Today Pay shows only for manual suppliers, as a text button. On the retailer's Suppliers page and on the wholesaler's own Suppliers page (as a buyer).

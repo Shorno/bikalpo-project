@@ -31,6 +31,7 @@ import {
   SUMMARY_GRID,
 } from "@/components/features/purchases/purchase-order-detail-view";
 import { PurchaseOrderStatusBadge } from "@/components/features/purchases/purchase-order-status";
+import { BackLink } from "@/components/navigation/back-link";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -46,7 +47,6 @@ import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import { ORDER_TYPE_LABELS } from "../_components/order-columns";
 import { OrderChargesEditor } from "./_components/order-charges-editor";
-import { BackLink } from "@/components/navigation/back-link";
 
 const LIST_HREF = "/warehouse/dashboard/order-management";
 
@@ -249,57 +249,74 @@ export default function OrderManagementDetailPage() {
       approvalNote: approvalNote.trim() || undefined,
     });
 
-  /** Approved Qty: the seller's number, or a blurred stock hint until typed. */
-  const approvedCell = (item: Item) => {
+  /** The requested quantity, in brackets after the approved one. */
+  const requested = (item: Item) => (
+    <span className="tabular-nums text-muted-foreground" title="Requested">
+      ({item.quantity})
+    </span>
+  );
+
+  /**
+   * One Qty column (client 2026-12-17): approved first, the requested
+   * quantity in brackets on its right. Pending: the approval box, then
+   * (requested). Accepted: "approved (requested)" when they differ.
+   */
+  const qtyCell = (item: Item) => {
     if (!isPending) {
       const qty = approvedFor(item);
       return (
-        <span
-          className={cn(
-            "tabular-nums",
-            qty < item.quantity && "font-semibold text-orange-600",
-          )}
-        >
-          {qty}
+        <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+          <span
+            className={cn(
+              "tabular-nums",
+              qty < item.quantity && "font-semibold text-orange-600",
+            )}
+          >
+            {qty}
+          </span>
+          {qty !== item.quantity ? requested(item) : null}
         </span>
       );
     }
     const typed = typedQty[item.id];
     const stock = toNumber(item.stock?.availableQty);
     return (
-      // Until the seller types, the box shows the current stock as muted
-      // text: a guide, not an approved number (client 2026-12-12).
-      <input
-        type="number"
-        inputMode="numeric"
-        min={0}
-        max={item.quantity}
-        value={typed ?? ""}
-        placeholder={stock.toLocaleString("en-IN")}
-        disabled={busy}
-        aria-label={`Approved quantity for ${item.productName}, ${stock} in stock`}
-        title={`${stock} in stock. Leave empty to approve the requested quantity.`}
-        onChange={(event) => {
-          const raw = event.target.value;
-          setTypedQty((current) => {
-            const next = { ...current };
-            if (raw === "") delete next[item.id];
-            else
-              next[item.id] = Math.min(
-                item.quantity,
-                Math.max(0, Math.floor(Number(raw))),
-              );
-            return next;
-          });
-        }}
-        className={cn(
-          "h-8 rounded-md border bg-background px-2 text-right text-sm tabular-nums outline-none transition-colors [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
-          isMobile ? "w-14" : "w-20",
-          stock < item.quantity
-            ? "placeholder:text-red-400"
-            : "placeholder:text-muted-foreground/70",
-        )}
-      />
+      <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+        {/* Until the seller types, the box shows the current stock as muted
+            text: a guide, not an approved number (client 2026-12-12). */}
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={item.quantity}
+          value={typed ?? ""}
+          placeholder={stock.toLocaleString("en-IN")}
+          disabled={busy}
+          aria-label={`Approved quantity for ${item.productName}, ${stock} in stock`}
+          title={`${stock} in stock. Leave empty to approve the requested quantity.`}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setTypedQty((current) => {
+              const next = { ...current };
+              if (raw === "") delete next[item.id];
+              else
+                next[item.id] = Math.min(
+                  item.quantity,
+                  Math.max(0, Math.floor(Number(raw))),
+                );
+              return next;
+            });
+          }}
+          className={cn(
+            "h-8 rounded-md border bg-background px-2 text-right text-sm tabular-nums outline-none transition-colors [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+            isMobile ? "w-14" : "w-20",
+            stock < item.quantity
+              ? "placeholder:text-red-400"
+              : "placeholder:text-muted-foreground/70",
+          )}
+        />
+        {requested(item)}
+      </span>
     );
   };
 
@@ -368,10 +385,8 @@ export default function OrderManagementDetailPage() {
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
           {isMobile ? (
             <colgroup>
-              <col className="w-[42%]" />
-              <col className="w-[13%]" />
-              <col className="w-[22%]" />
-              <col className="w-[23%]" />
+              <col className="w-[62%]" />
+              <col className="w-[38%]" />
             </colgroup>
           ) : null}
           <TableHeader>
@@ -379,23 +394,17 @@ export default function OrderManagementDetailPage() {
               {isMobile ? null : <TableHead>Product ID</TableHead>}
               <TableHead>Product Name</TableHead>
               {isMobile ? null : <TableHead>Variant</TableHead>}
-              <TableHead className="text-right">
-                {isMobile ? "Req" : "Requested Qty"}
-              </TableHead>
-              <TableHead className="text-right">
-                {isMobile ? "Approved" : "Approved Qty"}
-              </TableHead>
-              {/* Rate and Value, as on the Purchase Order detail (client 2026-12-14). */}
+              {/* Approved (requested) in one column; no Value column
+                  (client 2026-12-17). */}
+              <TableHead className="text-right">Qty</TableHead>
               {isMobile ? null : (
                 <TableHead className="text-right">Rate</TableHead>
               )}
-              <TableHead className="text-right">Value</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {order.items.map((item) => {
               const price = toNumber(item.modifiedUnitPrice ?? item.unitPrice);
-              const qty = approvedFor(item);
               // "Product Name - New/Exchange" in place of the brand (client).
               const name = (
                 <>
@@ -422,14 +431,8 @@ export default function OrderManagementDetailPage() {
                         {item.productCode ?? "—"}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right align-top tabular-nums">
-                      {item.quantity}
-                    </TableCell>
                     <TableCell className="text-right align-top">
-                      {approvedCell(item)}
-                    </TableCell>
-                    <TableCell className="text-right align-top tabular-nums">
-                      {(qty * price).toLocaleString("en-IN")}
+                      {qtyCell(item)}
                     </TableCell>
                   </TableRow>
                 );
@@ -441,17 +444,11 @@ export default function OrderManagementDetailPage() {
                   </TableCell>
                   <TableCell className="font-medium">{name}</TableCell>
                   <TableCell>{item.variantSize ?? "—"}</TableCell>
-                  <TableCell className="whitespace-nowrap text-right tabular-nums">
-                    {item.quantity}
-                  </TableCell>
                   <TableCell className="whitespace-nowrap text-right">
-                    {approvedCell(item)}
+                    {qtyCell(item)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {money(price)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {money(qty * price)}
                   </TableCell>
                 </TableRow>
               );
