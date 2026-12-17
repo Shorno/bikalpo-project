@@ -23,6 +23,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import { formatRetailerOrderItemQuantity } from "@/components/features/orders/retailer-order-fulfillment";
 import {
   ACTION_BUTTON,
   Amount,
@@ -385,22 +386,31 @@ export default function OrderManagementDetailPage() {
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
           {isMobile ? (
             <colgroup>
-              <col className="w-[62%]" />
-              <col className="w-[38%]" />
+              <col className="w-[48%]" />
+              <col className="w-[20%]" />
+              <col className="w-[32%]" />
             </colgroup>
           ) : null}
           <TableHeader>
-            <TableRow className="bg-muted/40 hover:bg-muted/40">
-              {isMobile ? null : <TableHead>Product ID</TableHead>}
-              <TableHead>Product Name</TableHead>
-              {isMobile ? null : <TableHead>Variant</TableHead>}
-              {/* Approved (requested) in one column; no Value column
-                  (client 2026-12-17). */}
-              <TableHead className="text-right">Qty</TableHead>
-              {isMobile ? null : (
+            {/* Phone: Product | Variant | Rate, as the Purchase Order
+                detail; the quantity sits under the rate. */}
+            {isMobile ? (
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead>Product</TableHead>
+                <TableHead>Variant</TableHead>
                 <TableHead className="text-right">Rate</TableHead>
-              )}
-            </TableRow>
+              </TableRow>
+            ) : (
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead>Product ID</TableHead>
+                <TableHead>Product Name</TableHead>
+                <TableHead>Variant</TableHead>
+                {/* Approved (requested) in one column; no Value column
+                    (client 2026-12-17). */}
+                <TableHead className="text-right">Qty</TableHead>
+                <TableHead className="text-right">Rate</TableHead>
+              </TableRow>
+            )}
           </TableHeader>
           <TableBody>
             {order.items.map((item) => {
@@ -418,21 +428,46 @@ export default function OrderManagementDetailPage() {
                 </>
               );
               if (isMobile) {
+                // Phone: the Purchase Order detail's layout (client
+                // 2026-12-17). "Product - Type" with the Product Code under
+                // it, the size as Variant, then the rate with "× qty" under.
+                const qty = approvedFor(item);
                 return (
                   <TableRow key={item.id}>
                     <TableCell className="whitespace-normal align-top">
-                      <span className="block font-medium">{name}</span>
-                      <span className="block text-muted-foreground">
-                        {[item.variantSize, money(price)]
-                          .filter(Boolean)
-                          .join(" · ")}
+                      <span className="block font-medium">
+                        {item.productName}
+                        {item.saleType ? ` - ${item.saleType}` : ""}
                       </span>
                       <span className="block tabular-nums text-muted-foreground">
                         {item.productCode ?? "—"}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right align-top">
-                      {qtyCell(item)}
+                    <TableCell className="whitespace-normal align-top">
+                      {item.variantSize ?? "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-right align-top tabular-nums">
+                      <span className="block">{money(price)}</span>
+                      {isPending ? (
+                        <span className="mt-1 flex items-center justify-end gap-1 text-muted-foreground">
+                          ×{qtyCell(item)}
+                        </span>
+                      ) : (
+                        <span className="block text-muted-foreground">
+                          ×{" "}
+                          <span
+                            className={cn(
+                              qty < item.quantity &&
+                                "font-semibold text-orange-600",
+                            )}
+                          >
+                            {formatRetailerOrderItemQuantity(qty, item)}
+                          </span>
+                          {qty !== item.quantity ? (
+                            <span title="Requested"> ({item.quantity})</span>
+                          ) : null}
+                        </span>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
