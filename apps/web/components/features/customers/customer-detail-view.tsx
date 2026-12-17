@@ -28,6 +28,7 @@ import {
   Info,
   InfoList,
   type PanelButton,
+  PayButton,
   Section,
   whatsappNumber,
 } from "@/components/features/suppliers/supplier-detail-view";
@@ -46,6 +47,10 @@ import { cn } from "@/lib/utils";
 import { getWarehouseStorefrontUrl } from "@/lib/warehouse-storefront-url";
 import { orpc } from "@/utils/orpc";
 import { CustomerFormDialog } from "./customer-form-dialog";
+import {
+  CustomerPayDialog,
+  type PayableCustomerPurchase,
+} from "./customer-pay-dialog";
 import {
   CUSTOMER_PORTALS,
   CUSTOMER_QUERY_ROOT,
@@ -83,6 +88,8 @@ export function CustomerDetailView({
   customerKey: string;
 }) {
   const [editing, setEditing] = useState(false);
+  /** The Purchase History row whose payment is being recorded. */
+  const [payRowId, setPayRowId] = useState<string | null>(null);
   // The invoices a clicked row opens, and which one is showing.
   const [opened, setOpened] = useState<{
     links: InvoiceLink[];
@@ -132,6 +139,22 @@ export function CustomerDetailView({
   }
 
   const { customer, summary, purchases, payments } = detail.data;
+  // Every order or sale with a due takes a payment (client 2026-12-18),
+  // online and offline customers alike. The Action Panel opens the oldest.
+  const payable: PayableCustomerPurchase[] = purchases
+    .filter((row) => !row.cancelled && row.due !== null && row.due > 0)
+    .map((row) => ({
+      rowId: row.id,
+      kind: row.pay.kind,
+      id: row.pay.id,
+      number: row.number,
+      date: row.date,
+      due: row.due ?? 0,
+    }))
+    .sort(
+      (a, b) =>
+        new Date(a.date ?? 0).getTime() - new Date(b.date ?? 0).getTime(),
+    );
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -242,10 +265,25 @@ export function CustomerDetailView({
         </Section>
       </div>
 
-      <PurchaseHistory purchases={purchases} onOpenInvoice={openInvoices} />
+      <PurchaseHistory
+        purchases={purchases}
+        onOpenInvoice={openInvoices}
+        payableIds={new Set(payable.map((row) => row.rowId))}
+        onPay={setPayRowId}
+      />
       <PaymentHistory payments={payments} onOpenInvoice={openInvoices} />
       <Location customer={customer} showStoreLinks={portal === "warehouse"} />
-      <ActionPanel addPurchaseHref={config.addPurchaseHref} />
+      <ActionPanel
+        addPurchaseHref={config.addPurchaseHref}
+        onPay={payable[0] ? () => setPayRowId(payable[0].rowId) : undefined}
+      />
+      <CustomerPayDialog
+        customerName={customer.name}
+        purchases={payable}
+        rowId={payRowId}
+        onClose={() => setPayRowId(null)}
+        onPaid={() => detail.refetch()}
+      />
 
       {/* The same invoice viewer as Purchase Orders and Sales (Phase 7). */}
       <InvoicePreviewDialog
@@ -320,9 +358,13 @@ function invoiceNumbers(links: InvoiceLink[]) {
 function PurchaseHistory({
   purchases,
   onOpenInvoice,
+  payableIds,
+  onPay,
 }: {
   purchases: CustomerDetailData["purchases"];
   onOpenInvoice: OpenInvoice;
+  payableIds: Set<string>;
+  onPay: (rowId: string) => void;
 }) {
   const isMobile = useIsMobile();
   return (
@@ -406,16 +448,24 @@ function PurchaseHistory({
                       : money(row.due)}
                 </TableCell>
                 <TableCell className="text-right">
-                  <ViewAction
-                    label={row.number}
-                    href={row.href}
-                    // A POS sale has no order page: View opens its receipt.
-                    onClick={
-                      row.href || !row.invoices[0]
-                        ? undefined
-                        : () => onOpenInvoice([row.invoices[0]])
-                    }
-                  />
+                  <div className="flex items-center justify-end gap-1">
+                    {payableIds.has(row.id) ? (
+                      <PayButton
+                        label={row.number}
+                        onClick={() => onPay(row.id)}
+                      />
+                    ) : null}
+                    <ViewAction
+                      label={row.number}
+                      href={row.href}
+                      // A POS sale has no order page: View opens its receipt.
+                      onClick={
+                        row.href || !row.invoices[0]
+                          ? undefined
+                          : () => onOpenInvoice([row.invoices[0]])
+                      }
+                    />
+                  </div>
                 </TableCell>
               </TableRow>
             ))
@@ -663,7 +713,14 @@ function Location({
 }
 
 /** Record Payment, Add Purchase and Send Reminder (client 2026-12-12). */
-function ActionPanel({ addPurchaseHref }: { addPurchaseHref: string }) {
+function ActionPanel({
+  addPurchaseHref,
+  onPay,
+}: {
+  addPurchaseHref: string;
+  /** Opens Payment on the oldest due purchase; missing when nothing is due. */
+  onPay?: () => void;
+}) {
   return (
     <Section title="Action Panel">
       <ButtonRow
@@ -671,7 +728,8 @@ function ActionPanel({ addPurchaseHref }: { addPurchaseHref: string }) {
           {
             label: "Record Payment",
             icon: <Wallet />,
-            disabledReason: "Recording customer payments is coming soon",
+            onClick: onPay,
+            disabledReason: "Nothing is due from this customer",
           },
           {
             label: "Add Purchase",

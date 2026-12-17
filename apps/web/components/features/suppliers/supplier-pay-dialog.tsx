@@ -38,7 +38,7 @@ export type PayablePurchase = {
 };
 
 /** One line the payment can go to: an invoice, or a manual purchase. */
-type PayReference = {
+export type PayReference = {
   id: number;
   number: string;
   date: string | Date | null;
@@ -489,7 +489,7 @@ function PayForm({
 }
 
 /** Reference: the order's due invoices, ticked or not (client 2026-12-17). */
-function ReferencePicker({
+export function ReferencePicker({
   references,
   unticked,
   loading,
@@ -564,7 +564,7 @@ function ReferencePicker({
   );
 }
 
-function SummaryLine({
+export function SummaryLine({
   label,
   value,
   strong,

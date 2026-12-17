@@ -8,6 +8,7 @@ import {
   user,
   warehouseApplication,
   warehousePosCustomer,
+  warehousePosPayment,
   warehousePosSale,
   warehousePosSaleItem,
 } from "@bikalpo-project/db/schema";
@@ -19,6 +20,11 @@ import {
   type SplitInvoice,
   splitPaymentsByInvoice,
 } from "./helpers/payment-invoice-split";
+import {
+  customerOrderPayOptions,
+  payCustomerOrder,
+  payCustomerSale,
+} from "../services/customer-pay";
 import { normalizePosPhone } from "../services/owner-pos";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -64,6 +70,10 @@ const OPEN_STATUSES = new Set([
 
 function ownerScope(sessionUser: { id: string; role?: string | null }) {
   return shopOrWarehouseOwnerScope(sessionUser, "contacts") as Owner;
+}
+
+function payScope(sessionUser: { id: string; role?: string | null }) {
+  return { ...ownerScope(sessionUser), actorId: sessionUser.id };
 }
 
 function posOwnerCondition(owner: Owner) {
@@ -337,6 +347,7 @@ async function posSalesFor(owner: Owner, posIds: number[]) {
       total: warehousePosSale.total,
       paid: warehousePosSale.paid,
       due: warehousePosSale.due,
+      status: warehousePosSale.status,
       createdAt: warehousePosSale.createdAt,
     })
     .from(warehousePosSale)
@@ -498,6 +509,32 @@ export const customerPagesRouter = {
             .where(inArray(warehousePosSaleItem.saleId, saleIds))
             .groupBy(warehousePosSaleItem.saleId)
         : [];
+      // Each counter payment and each later one is its own row (2026-12-18).
+      const salePayments = saleIds.length
+        ? await db
+            .select({
+              id: warehousePosPayment.id,
+              saleId: warehousePosPayment.saleId,
+              entryType: warehousePosPayment.entryType,
+              reversesPaymentId: warehousePosPayment.reversesPaymentId,
+              amount: warehousePosPayment.amount,
+              paidAt: warehousePosPayment.paidAt,
+              transactionRef: warehousePosPayment.transactionRef,
+            })
+            .from(warehousePosPayment)
+            .where(inArray(warehousePosPayment.saleId, saleIds))
+        : [];
+      const reversedIds = new Set(
+        salePayments.flatMap((row) =>
+          row.entryType === "reversal" && row.reversesPaymentId
+            ? [row.reversesPaymentId]
+            : [],
+        ),
+      );
+      const livePayments = salePayments.filter(
+        (row) => row.entryType === "payment" && !reversedIds.has(row.id),
+      );
+      const salesWithPayments = new Set(livePayments.map((row) => row.saleId));
       const saleItemsBySale = new Map(
         saleItemCounts.map((row) => [row.saleId, Number(row.items)]),
       );
@@ -526,6 +563,8 @@ export const customerPagesRouter = {
           amount: toNumber(row.total),
           due: billed(row) ? toNumber(row.dueAmount) : null,
           cancelled: row.status === "cancelled",
+          // What customer Pay records against (client 2026-12-18).
+          pay: { kind: "order" as "order" | "pos", id: row.id },
           href: `${ORDER_DETAIL_BASE[owner.ownerType]}/${row.id}` as
             | string
             | null,
@@ -538,7 +577,8 @@ export const customerPagesRouter = {
           items: saleItemsBySale.get(sale.id) ?? 0,
           amount: toNumber(sale.total),
           due: toNumber(sale.due) as number | null,
-          cancelled: false,
+          cancelled: sale.status !== "completed",
+          pay: { kind: "pos" as "order" | "pos", id: sale.id },
           href: null as string | null,
           // The POS receipt is the invoice; it opens in the same viewer.
           invoices: [
@@ -589,9 +629,30 @@ export const customerPagesRouter = {
             };
           }),
         ),
-        // A POS sale is paid at the counter; its receipt is the invoice.
+        // A POS sale's payments; its receipt is the invoice.
+        ...livePayments.flatMap((row) => {
+          const sale = sales.find((item) => item.id === row.saleId);
+          if (!sale) return [];
+          return [
+            {
+              id: `sp${row.id}`,
+              paymentId: `sp${row.id}`,
+              invoices: [
+                { kind: "pos", id: sale.id, number: sale.number },
+              ] as InvoiceLink[],
+              orderNumber: null as string | null,
+              date: row.paidAt,
+              amount: toNumber(row.amount),
+              reference: (row.transactionRef || null) as string | null,
+            },
+          ];
+        }),
+        // An older sale with no payment rows: its paid amount as one row.
         ...sales
-          .filter((sale) => toNumber(sale.paid) > 0)
+          .filter(
+            (sale) =>
+              toNumber(sale.paid) > 0 && !salesWithPayments.has(sale.id),
+          )
           .map((sale) => ({
             id: `s${sale.id}`,
             paymentId: `s${sale.id}`,
@@ -644,6 +705,86 @@ export const customerPagesRouter = {
         purchases,
         payments: paymentRows,
       };
+    }),
+
+  /**
+   * What the customer Pay form lists for an online order (client
+   * 2026-12-18): its invoices with what is due on each.
+   */
+  payOptions: shopOrWarehousePermissionProcedure(
+    "shop_customers",
+    "view",
+    "contacts",
+  )
+    .route({
+      method: "POST",
+      path: "/customer-page/pay-options",
+      tags: ["Customers"],
+      summary: "An order's due invoices for customer Pay",
+    })
+    .input(z.object({ orderId: z.number().int().positive() }))
+    .handler(async ({ context, input }) => {
+      try {
+        return await customerOrderPayOptions(
+          db,
+          payScope(context.session.user),
+          input.orderId,
+        );
+      } catch (error) {
+        throw new ORPCError("NOT_FOUND", {
+          message: error instanceof Error ? error.message : "Order not found",
+        });
+      }
+    }),
+
+  /**
+   * Record a payment a customer made (client 2026-12-18): on an online
+   * order's invoices, or on a walk-in sale. Online or offline customer alike.
+   */
+  pay: shopOrWarehousePermissionProcedure(
+    "shop_customers",
+    "update",
+    "contacts",
+  )
+    .route({
+      method: "POST",
+      path: "/customer-page/pay",
+      tags: ["Customers"],
+      summary: "Record a customer's payment",
+    })
+    .input(
+      z.object({
+        kind: z.enum(["order", "pos"]),
+        id: z.number().int().positive(),
+        invoiceIds: z.array(z.number().int().positive()).max(50).default([]),
+        amount: z.number().positive(),
+        idempotencyKey: z.string().min(8).max(80),
+        paymentAccountId: z.number().int().positive(),
+        paymentDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional()
+          .nullable(),
+        paymentMethod: z.enum(["cash", "bank"]),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const scope = payScope(context.session.user);
+      try {
+        const recorded = await db.transaction((tx) =>
+          input.kind === "order"
+            ? payCustomerOrder(tx, scope, { ...input, orderId: input.id })
+            : payCustomerSale(tx, scope, { ...input, saleId: input.id }),
+        );
+        return {
+          success: true,
+          payment: { id: recorded.id as number, billNo: recorded.billNo ?? null },
+        };
+      } catch (error) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: error instanceof Error ? error.message : "Payment failed",
+        });
+      }
     }),
 
   /** Edit a hand-added customer's name, phone and address. */

@@ -413,7 +413,7 @@ function PurchaseHistory({
 }
 
 /** The payment icon on an order with a due (client 2026-12-17). */
-function PayButton({ label, onClick }: { label: string; onClick: () => void }) {
+export function PayButton({ label, onClick }: { label: string; onClick: () => void }) {
   const isMobile = useIsMobile();
   return (
     <Button
