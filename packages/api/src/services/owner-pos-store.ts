@@ -33,6 +33,8 @@ export type PosCatalogRow = {
   subCategoryId: number | null;
   subCategoryName: string;
   coreProductId: number | null;
+  /** The product's ID (catalog code), shown under its name in the cart. */
+  productCode: string | null;
   brandId: number | null;
   brandName: string;
   pack: string;
@@ -218,7 +220,7 @@ export async function getOwnerPosCatalog(
               status: true,
             },
             with: {
-              coreProduct: { columns: { id: true, name: true } },
+              coreProduct: { columns: { id: true, name: true, catalogCode: true } },
               category: {
                 columns: { id: true, name: true, typeId: true },
                 with: {
@@ -275,6 +277,7 @@ export async function getOwnerPosCatalog(
       subCategoryId: product.subCategory?.id ?? null,
       subCategoryName: product.subCategory?.name ?? "Uncategorized",
       coreProductId: product.coreProduct?.id ?? null,
+      productCode: product.coreProduct?.catalogCode ?? null,
       brandId: variant.brand?.id ?? null,
       brandName: variant.brand?.name ?? "",
       pack,

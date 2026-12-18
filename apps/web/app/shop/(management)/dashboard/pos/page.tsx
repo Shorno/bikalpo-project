@@ -53,6 +53,7 @@ type CartLine = {
   productId: number;
   productName: string;
   variantLabel: string;
+  productCode?: string | null;
   sku: string | null;
   unitLabel: string;
   availableQty: number;
@@ -61,6 +62,12 @@ type CartLine = {
 };
 
 type Adjustment = { mode: "fixed" | "percentage"; value: number };
+
+/** "12 KG cylinder" → "12KG": the size, as the client's document shows it. */
+function variantSize(label: string) {
+  const match = label.match(/(\d+(?:\.\d+)?)\s*([a-z]+)/i);
+  return match ? `${match[1]}${match[2].toUpperCase()}` : label;
+}
 
 type SelectedCustomer = {
   id: number;
@@ -687,58 +694,67 @@ export default function RetailerPosPage() {
                 </div>
               </div>
             ) : (
-              cart.map((line) => (
-                <div
-                  key={line.variantId}
-                  className="rounded-xl border border-[#e1dbcf] bg-white p-3"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold">
-                        {line.productName}
-                      </div>
-                      <div className="truncate text-xs text-[#748078]">
-                        {line.variantLabel} · BDT {formatMoney(line.unitPrice)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => updateQuantity(line.variantId, 0)}
-                      className="text-[#8c948f] hover:text-red-700"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between">
-                    <div className="flex items-center rounded-lg border border-[#d8d2c6]">
-                      <button
-                        type="button"
-                        className="p-1.5"
-                        onClick={() =>
-                          updateQuantity(line.variantId, line.quantity - 1)
-                        }
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="min-w-9 text-center text-sm font-semibold tabular-nums">
-                        {line.quantity}
-                      </span>
-                      <button
-                        type="button"
-                        className="p-1.5"
-                        onClick={() =>
-                          updateQuantity(line.variantId, line.quantity + 1)
-                        }
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <div className="font-semibold tabular-nums">
-                      BDT {formatMoney(line.quantity * line.unitPrice)}
-                    </div>
-                  </div>
+              // Sales Entry as the client's mobile document shows it:
+              // Product | Variant | Rate, the Product ID under the name and
+              // the − qty + stepper under the rate.
+              <div className="overflow-hidden rounded-xl border border-[#e1dbcf] bg-white">
+                <div className="grid grid-cols-[minmax(0,1fr)_3.75rem_6.5rem] gap-2 border-b border-[#e1dbcf] bg-[#f6f3ec] px-3 py-2 text-xs font-semibold text-[#68736d]">
+                  <span>Product</span>
+                  <span>Variant</span>
+                  <span className="text-right">Rate</span>
                 </div>
-              ))
+                <div className="divide-y divide-[#eee8dc]">
+                  {cart.map((line) => (
+                    <div
+                      key={line.variantId}
+                      className="grid grid-cols-[minmax(0,1fr)_3.75rem_6.5rem] gap-x-2 gap-y-1.5 px-3 py-2.5 text-sm"
+                    >
+                      <span className="min-w-0 font-semibold leading-snug">
+                        {line.productName}
+                      </span>
+                      <span className="text-xs text-[#748078]">
+                        {variantSize(line.variantLabel)}
+                      </span>
+                      <span className="text-right font-semibold tabular-nums">
+                        ৳
+                        {line.unitPrice.toLocaleString("en-US", {
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                      <span className="col-span-2 self-center text-xs tabular-nums text-[#748078]">
+                        {line.productCode ?? line.sku ?? ""}
+                      </span>
+                      <div className="flex items-center justify-end">
+                        <div className="flex items-center rounded-lg border border-[#d8d2c6]">
+                          <button
+                            type="button"
+                            aria-label={`One less ${line.productName}`}
+                            className="p-1.5"
+                            onClick={() =>
+                              updateQuantity(line.variantId, line.quantity - 1)
+                            }
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="min-w-8 text-center text-sm font-semibold tabular-nums">
+                            {line.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`One more ${line.productName}`}
+                            className="p-1.5"
+                            onClick={() =>
+                              updateQuantity(line.variantId, line.quantity + 1)
+                            }
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 
