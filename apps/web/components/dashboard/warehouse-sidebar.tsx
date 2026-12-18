@@ -10,7 +10,6 @@ import {
   ClipboardListIcon,
   CreditCardIcon,
   FileTextIcon,
-  InboxIcon,
   LayoutDashboardIcon,
   LifeBuoyIcon,
   MapPinIcon,
@@ -89,24 +88,39 @@ const warehouseNavGroups: NavGroup[] = [
         title: "Purchase Management",
         url: `${WH}/purchases`,
         icon: ShoppingCartIcon,
+        // Client's sidebar list (2026-12-19): Purchase Orders, Purchase
+        // Return, Purchase Estimate.
         items: [
           { title: "Purchase Orders", url: `${WH}/purchases` },
-          // Estimates suppliers sent this wholesaler (client 2026-12-14).
-          { title: "Estimates", url: `${WH}/estimates/received` },
           // Invoices its suppliers took back, view only (client 2026-12-18).
-          { title: "Returns", url: `${WH}/purchase-returns` },
+          { title: "Purchase Return", url: `${WH}/purchase-returns` },
+          // Estimates suppliers sent this wholesaler (client 2026-12-14).
+          { title: "Purchase Estimate", url: `${WH}/estimates/received` },
         ],
       },
-      // Right after Purchase Management (user, 2026-12-15): the estimates
-      // this wholesaler sends; Create Estimate is a button on that list.
       {
+        // The day's work (client's sidebar list, 2026-12-19).
+        title: "Daily Operation",
+        url: `${WH}/daybook`,
+        icon: BookOpenIcon,
+        items: [
+          { title: "Daybook", url: `${WH}/daybook` },
+          { title: "Order List", url: `${WH}/order-management` },
+          // Dispatch Orders became Invoicing (client 2026-12-14).
+          { title: "Invoicing", url: `${WH}/invoicing` },
+        ],
+      },
+      {
+        // Client's sidebar list (2026-12-19): Sales, Sales Return, Sales
+        // Estimate. Create Estimate is a button on the estimate list.
         title: "Sales Management",
-        url: `${WH}/estimates`,
+        url: `${WH}/sales`,
         icon: FileTextIcon,
         items: [
-          { title: "Estimates", url: `${WH}/estimates` },
+          { title: "Sales", url: `${WH}/sales` },
           // Invoices its customers returned (client 2026-12-18).
-          { title: "Returns", url: `${WH}/sales-returns` },
+          { title: "Sales Return", url: `${WH}/sales-returns` },
+          { title: "Sales Estimate", url: `${WH}/estimates` },
         ],
       },
       {
@@ -155,17 +169,6 @@ const warehouseNavGroups: NavGroup[] = [
     label: "Supply Management",
     items: [
       {
-        title: "Order Management",
-        url: `${WH}/order-management`,
-        icon: InboxIcon,
-      },
-      {
-        // Dispatch Orders became Invoicing (client 2026-12-14).
-        title: "Invoicing",
-        url: `${WH}/invoicing`,
-        icon: TruckIcon,
-      },
-      {
         title: "Delivery Management",
         url: `${WH}/delivery-management`,
         icon: PackageSearchIcon,
@@ -184,16 +187,16 @@ const warehouseNavGroups: NavGroup[] = [
     ],
   },
   {
-    label: "Sales Management",
+    // Sales and Daybook moved up to Sales Management and Daily Operation
+    // (client's sidebar list, 2026-12-19).
+    label: "Point of Sale",
     items: [
       { title: "POS", url: `${WH}/pos`, icon: CalculatorIcon },
-      { title: "Sales", url: `${WH}/sales`, icon: ShoppingCartIcon },
       {
         title: "Sales History",
         url: `${WH}/sales-history`,
         icon: FileTextIcon,
       },
-      { title: "Daybook", url: `${WH}/daybook`, icon: BookOpenIcon },
     ],
   },
   {
