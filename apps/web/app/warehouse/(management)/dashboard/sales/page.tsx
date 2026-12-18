@@ -450,21 +450,17 @@ function SalesTable({
               {row.typeLabel}
             </TableCell>
             <TableCell className="text-right tabular-nums">
-              <span className="block font-medium">
+              {/* An amber total = money still due (user 2026-12-19). */}
+              <span
+                className={cn("font-medium", row.due > 0 && "text-amber-700")}
+                title={row.due > 0 ? `${money(row.due)} due` : undefined}
+              >
                 {isMobile
                   ? row.total.toLocaleString("en-IN", {
                       maximumFractionDigits: 0,
                     })
                   : money(row.total)}
               </span>
-              {/* Said in words instead of an unexplained orange total. */}
-              {row.due > 0 ? (
-                <span className="block text-[11px] text-amber-700">
-                  {row.due < row.total && !isMobile
-                    ? `${money(row.due)} due`
-                    : "Due"}
-                </span>
-              ) : null}
             </TableCell>
             <TableCell className="text-right">
               <button
