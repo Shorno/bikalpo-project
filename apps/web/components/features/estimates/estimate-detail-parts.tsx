@@ -187,3 +187,25 @@ export function EstimateProductTable({
     </Table>
   );
 }
+
+/**
+ * An estimate's Reference (client 2026-12-18): the supplier's salesman with
+ * their phone, or Direct when the supplier made it with no salesman.
+ */
+export function EstimateReferenceValue({
+  reference,
+}: {
+  reference: { name: string; phone: string | null } | null | undefined;
+}) {
+  if (!reference) return <>Direct (no salesman)</>;
+  return (
+    <span className="flex flex-col">
+      <span>{reference.name}</span>
+      {reference.phone ? (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {reference.phone}
+        </span>
+      ) : null}
+    </span>
+  );
+}

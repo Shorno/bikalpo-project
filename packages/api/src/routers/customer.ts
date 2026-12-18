@@ -115,6 +115,7 @@ import {
   reconcileOpenOrder,
   SELECTION_WINDOW_SECONDS,
 } from "../services/open-order-matching";
+import { estimateReference } from "../services/estimate-reference";
 import { nextOrderNumber } from "../services/order-id";
 import { resolveRetailerCylinderSale } from "../services/retailer-cylinder-sale";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
@@ -3199,6 +3200,8 @@ const queries = {
           ...estimateData,
           items: estimateData.items.map(toEstimateLine),
           orderReference: convertedOrder ?? null,
+          // Reference: the supplier's salesman (client 2026-12-18).
+          reference: await estimateReference(estimateData),
         },
       };
     }),

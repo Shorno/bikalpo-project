@@ -1,4 +1,5 @@
 import { db } from "@bikalpo-project/db";
+import { estimateReference } from "../services/estimate-reference";
 import { estimate, order } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import {
@@ -666,6 +667,8 @@ export const warehouseEstimateRouter = {
 					canManage: estimateData.warehouseId === warehouseId,
 					counterparty: getCounterparty(estimateData, warehouseId),
 					orderReference: convertedOrder ?? null,
+					// Reference: the supplier's salesman (client 2026-12-18).
+					reference: await estimateReference(estimateData),
 				},
 				insights: {
 					customer: {

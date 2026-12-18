@@ -34,6 +34,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { orpc } from "@/utils/orpc";
 import {
   EstimateProductTable,
+  EstimateReferenceValue,
   EstimateStatusBadge,
 } from "./estimate-detail-parts";
 
@@ -189,6 +190,9 @@ export function RetailerEstimateDetail({ id }: { id: number }) {
             ) : (
               "—"
             )}
+          </Field>
+          <Field label="Reference">
+            <EstimateReferenceValue reference={estimate.reference} />
           </Field>
           <Field label="Status">
             <EstimateStatusBadge

@@ -51,6 +51,7 @@ import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import {
   EstimateProductTable,
+  EstimateReferenceValue,
   EstimateStatusBadge,
 } from "./estimate-detail-parts";
 
@@ -409,7 +410,7 @@ export function WarehouseEstimateDetail({ id }: { id: number }) {
             )}
           </Field>
           <Field label="Reference">
-            {estimate.salesman?.name ?? "Direct (no salesman)"}
+            <EstimateReferenceValue reference={estimate.reference} />
           </Field>
           <Field label="Status">
             <EstimateStatusBadge
