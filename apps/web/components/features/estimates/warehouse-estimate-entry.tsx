@@ -10,6 +10,7 @@ import {
   FileUp,
   Loader2,
   MapPin,
+  Minus,
   Phone,
   Plus,
   Save,
@@ -496,8 +497,18 @@ export function WarehouseEstimateEntry({
           </span>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field htmlFor="payee" label="Payee Name *">
+        {/* Two to a row on a phone too, per the client's mobile document
+            (2026-12-18): Name + ID / Bill No, then Discount + Date. */}
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+          <Field
+            htmlFor="payee"
+            label={
+              <>
+                <span className="md:hidden">Name *</span>
+                <span className="hidden md:inline">Payee Name *</span>
+              </>
+            }
+          >
             <PayeeSelect
               customers={customers}
               loading={customersLoading}
@@ -505,16 +516,24 @@ export function WarehouseEstimateEntry({
               onChange={setCustomerId}
             />
           </Field>
-          <Field htmlFor="estimate-id" label="ID No">
+          <Field
+            htmlFor="estimate-id"
+            label={
+              <>
+                <span className="md:hidden">ID / Bill No</span>
+                <span className="hidden md:inline">ID No</span>
+              </>
+            }
+          >
             <Input
               id="estimate-id"
               disabled
               value={estimate?.estimateNumber ?? ""}
-              placeholder="Made automatically"
+              placeholder="Automatic"
             />
           </Field>
           <Field label="Discount">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+            <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
               <Select disabled>
                 <SelectTrigger className="w-full" aria-label="Select offer">
                   <SelectValue placeholder="Select Offer" />
@@ -524,7 +543,7 @@ export function WarehouseEstimateEntry({
                 </SelectContent>
               </Select>
               <div
-                className="flex h-9 min-w-36 items-center justify-end rounded-md border bg-muted/40 px-3 text-sm tabular-nums"
+                className="flex h-9 items-center justify-end whitespace-nowrap rounded-md border bg-muted/40 px-2 text-xs tabular-nums md:min-w-36 md:px-3 md:text-sm"
                 title="Enter the discount at the bottom"
               >
                 {money(discountAmount)}
@@ -618,22 +637,75 @@ export function WarehouseEstimateEntry({
           </table>
         </div>
 
+        {/* Phone, per the client's mobile document (2026-12-18): an item
+            list of what is added (Product | Variant | Rate, "× 2 Cylinder"),
+            then one card per item: product - type | variant | rate, the
+            type with the Product ID, Empty return for an exchange, and the
+            − qty + stepper; trash at the top. */}
+        {rows.some((row) => productFor(row)) ? (
+          <div className="overflow-hidden rounded-md border md:hidden">
+            <table className="w-full table-fixed text-xs">
+              <colgroup>
+                <col className="w-[52%]" />
+                <col className="w-[20%]" />
+                <col className="w-[28%]" />
+              </colgroup>
+              <thead className="bg-muted/50 text-left text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Product</th>
+                  <th className="px-2 py-2 font-medium">Variant</th>
+                  <th className="px-3 py-2 text-right font-medium">Rate</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {rows.map((row) => {
+                  const product = productFor(row);
+                  if (!product) return null;
+                  return (
+                    <tr key={row.id}>
+                      <td className="px-3 py-2 align-top">
+                        <span className="block font-medium">
+                          {product.label}
+                          {product.isLpg ? ` - ${modeLabel(row.mode)}` : ""}
+                        </span>
+                        <span className="block tabular-nums text-muted-foreground">
+                          {lineCode(row, product) ?? "—"}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2 align-top text-muted-foreground">
+                        {product.size ?? "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right align-top tabular-nums">
+                        <span className="block">
+                          {money(rateFor(row, product))}
+                        </span>
+                        <span className="block whitespace-nowrap text-muted-foreground">
+                          × {toAmount(row.quantity) || 0}
+                          {product.isLpg ? " Cylinder" : ""}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+
         <div className="space-y-3 md:hidden">
           {rows.map((row) => {
             const product = productFor(row);
+            const quantity = Math.max(0, Math.trunc(toAmount(row.quantity)));
+            const outOfStock =
+              product != null &&
+              (product.availableQty == null ||
+                product.availableQty < Math.max(1, quantity));
             return (
               <div className="rounded-md border p-3" key={row.id}>
-                <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <ProductCell
-                      row={row}
-                      product={product}
-                      onPick={() => setPickerRowId(row.id)}
-                      onModeChange={(mode) => updateRow(row.id, { mode })}
-                    />
-                  </div>
+                <div className="flex justify-end">
                   <Button
                     aria-label="Remove row"
+                    className="-mr-1 -mt-1 size-7"
                     disabled={rows.length === 1}
                     onClick={() =>
                       setRows((current) =>
@@ -646,31 +718,99 @@ export function WarehouseEstimateEntry({
                     <Trash2 />
                   </Button>
                 </div>
+                <div className="grid grid-cols-[minmax(0,1fr)_3.75rem_5rem] items-start gap-2">
+                  <button
+                    className="flex min-h-9 min-w-0 items-center rounded-md border px-2 py-1.5 text-left text-sm hover:bg-muted/50"
+                    onClick={() => setPickerRowId(row.id)}
+                    type="button"
+                  >
+                    {product ? (
+                      <span className="line-clamp-3 font-medium leading-snug">
+                        {product.label}
+                        {product.isLpg ? ` - ${modeLabel(row.mode)}` : ""}
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 text-muted-foreground">
+                        <Plus className="size-4" /> Select product
+                      </span>
+                    )}
+                  </button>
+                  <div className="flex h-9 items-center truncate rounded-md border px-2 text-sm text-muted-foreground">
+                    {product?.size ?? "—"}
+                  </div>
+                  <div className="flex h-9 items-center justify-end rounded-md border px-2 text-sm tabular-nums">
+                    {product ? money(rateFor(row, product)) : "—"}
+                  </div>
+                </div>
                 {product ? (
-                  <div className="mt-2 flex items-end justify-between gap-3">
-                    <div className="space-y-0.5 text-sm">
-                      <p className="text-muted-foreground">
-                        {[product.size, money(rateFor(row, product))]
-                          .filter(Boolean)
-                          .join(" · ")}
+                  <div className="mt-2 flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1.5 pt-1 text-sm text-muted-foreground">
+                      <p className="flex flex-wrap items-center gap-1.5">
+                        {product.isLpg && product.exchangeAllowed ? (
+                          <button
+                            aria-label="Switch between New and Exchange"
+                            className="rounded border px-1.5 py-0.5 text-xs font-medium text-foreground hover:bg-muted/50"
+                            onClick={() =>
+                              updateRow(row.id, {
+                                mode: row.mode === "new" ? "exchange" : "new",
+                              })
+                            }
+                            type="button"
+                          >
+                            {modeLabel(row.mode)} ⇄
+                          </button>
+                        ) : product.isLpg ? (
+                          <span>{modeLabel(row.mode)}</span>
+                        ) : null}
+                        <span className="whitespace-nowrap text-xs tabular-nums">
+                          [ {lineCode(row, product) ?? "—"} ]
+                        </span>
                       </p>
-                      <p className="text-xs tabular-nums text-muted-foreground">
-                        {lineCode(row, product) ?? "No Product ID"}
-                      </p>
+                      {row.mode === "exchange" ? (
+                        <p className="pl-3">· Empty return</p>
+                      ) : null}
                     </div>
-                    <label className="flex items-center gap-2 text-sm">
-                      QTY ×
-                      <Input
+                    <div className="flex shrink-0 items-center rounded-md border">
+                      <button
+                        aria-label={`One less ${product.label}`}
+                        className="p-2"
+                        onClick={() =>
+                          updateRow(row.id, {
+                            quantity: String(Math.max(1, quantity - 1)),
+                          })
+                        }
+                        type="button"
+                      >
+                        <Minus className="size-3.5" />
+                      </button>
+                      <input
                         aria-label="Quantity"
-                        className="w-20"
+                        className="w-9 bg-transparent text-center text-sm font-semibold tabular-nums outline-none"
                         inputMode="numeric"
                         onChange={(event) =>
                           updateRow(row.id, { quantity: event.target.value })
                         }
                         value={row.quantity}
                       />
-                    </label>
+                      <button
+                        aria-label={`One more ${product.label}`}
+                        className="p-2"
+                        onClick={() =>
+                          updateRow(row.id, { quantity: String(quantity + 1) })
+                        }
+                        type="button"
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                    </div>
                   </div>
+                ) : null}
+                {outOfStock ? (
+                  <p className="mt-1.5 text-xs text-destructive">
+                    {product?.availableQty == null
+                      ? "No longer in your stock"
+                      : `Only ${product.availableQty} in stock`}
+                  </p>
                 ) : null}
               </div>
             );
@@ -833,6 +973,8 @@ export function WarehouseEstimateEntry({
     </div>
   );
 }
+
+const modeLabel = (mode: SaleMode) => (mode === "exchange" ? "Exchange" : "New");
 
 function lineCode(row: Row, product: RowProduct | null) {
   if (!product) return null;
@@ -1055,7 +1197,7 @@ function Field({
 }: {
   children: React.ReactNode;
   htmlFor?: string;
-  label: string;
+  label: React.ReactNode;
 }) {
   return (
     <div className="space-y-1.5">
