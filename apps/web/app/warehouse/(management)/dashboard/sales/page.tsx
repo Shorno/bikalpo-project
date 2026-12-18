@@ -22,7 +22,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -434,52 +433,38 @@ function SalesTable({
             onClick={() => onOpen(row)}
           >
             <TableCell
-              className={cn(
-                "font-medium tabular-nums",
-                isMobile && "truncate",
-              )}
+              className={cn("tabular-nums", isMobile && "truncate")}
               title={row.invoiceNumber}
             >
               {isMobile
                 ? row.invoiceNumber.replace(/^INV-/, "")
                 : row.invoiceNumber}
             </TableCell>
-            <TableCell className={isMobile ? "truncate" : undefined}>
-              <span
-                className={cn("block font-medium", isMobile && "truncate")}
-                title={row.customerName}
-              >
-                {row.customerName}
-              </span>
-              {isMobile ? null : (
-                <span className="block text-xs text-muted-foreground">
-                  {row.customerPhone || "No phone"}
-                </span>
-              )}
+            {/* Name only, no phone (user 2026-12-19); search still finds
+                a phone. */}
+            <TableCell className="truncate" title={row.customerName}>
+              {row.customerName}
             </TableCell>
-            <TableCell>
-              <Badge
-                variant="outline"
-                className={cn(
-                  "font-semibold",
-                  isMobile && "px-1.5 text-[10px]",
-                  typeBadgeClass(row.type),
-                )}
-              >
-                {row.typeLabel}
-              </Badge>
+            {/* Plain text: a coloured pill on every row read as noise. */}
+            <TableCell className="text-muted-foreground">
+              {row.typeLabel}
             </TableCell>
-            <TableCell className="text-right font-semibold tabular-nums">
-              <span
-                className={row.due > 0 ? "text-amber-700" : undefined}
-                title={row.due > 0 ? `${money(row.due)} due` : undefined}
-              >
+            <TableCell className="text-right tabular-nums">
+              <span className="block font-medium">
                 {isMobile
                   ? row.total.toLocaleString("en-IN", {
                       maximumFractionDigits: 0,
                     })
                   : money(row.total)}
               </span>
+              {/* Said in words instead of an unexplained orange total. */}
+              {row.due > 0 ? (
+                <span className="block text-[11px] text-amber-700">
+                  {row.due < row.total && !isMobile
+                    ? `${money(row.due)} due`
+                    : "Due"}
+                </span>
+              ) : null}
             </TableCell>
             <TableCell className="text-right">
               <button
@@ -562,15 +547,6 @@ function formatDateTime(value: string | Date) {
     month: "short",
     year: "numeric",
   });
-}
-
-function typeBadgeClass(type: string) {
-  if (type === "pos")
-    return "border-emerald-200 bg-emerald-50 text-emerald-700";
-  if (type === "salesman") return "border-sky-200 bg-sky-50 text-sky-700";
-  if (type === "pre_order")
-    return "border-amber-200 bg-amber-50 text-amber-700";
-  return "border-rose-200 bg-rose-50 text-rose-700";
 }
 
 function SalesDetailPanel({
