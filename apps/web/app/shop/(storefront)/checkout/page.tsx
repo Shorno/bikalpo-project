@@ -484,6 +484,11 @@ export default function CustomerCheckoutPage() {
         err instanceof Error
           ? err.message
           : "Something went wrong. Please try again.";
+      // A refused quote: fetch the current one so the summary shows the
+      // real total and the next Place order goes through.
+      if (/checkout (totals changed|quote expired)/i.test(message)) {
+        void checkoutQuoteQuery.refetch();
+      }
       toast.error(message);
     }
   };

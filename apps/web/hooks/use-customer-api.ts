@@ -191,6 +191,19 @@ export function useAnnouncements() {
 // MUTATION HOOKS
 // ────────────────────────────────────────────────────────────────
 
+/**
+ * The cart changed: refetch it and the checkout quote. The quote is priced
+ * from the server cart but keyed only on delivery/payment, so without this
+ * the checkout keeps the old total and placing the order is refused with
+ * "Checkout totals changed" (client 2026-12-18).
+ */
+function invalidateCartAndQuote(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: orpc.customer.getCart.key() }),
+    qc.invalidateQueries({ queryKey: orpc.customer.getCheckoutQuote.key() }),
+  ]);
+}
+
 /** Add to cart */
 export function useAddToCart() {
   const qc = useQueryClient();
@@ -198,7 +211,7 @@ export function useAddToCart() {
     ...orpc.customer.addToCart.mutationOptions(),
     onSuccess: (data) => {
       toast.success(data.message);
-      return qc.invalidateQueries({ queryKey: orpc.customer.getCart.key() });
+      return invalidateCartAndQuote(qc);
     },
   });
 }
@@ -208,8 +221,7 @@ export function useUpdateCartItem() {
   const qc = useQueryClient();
   return useMutation({
     ...orpc.customer.updateCartItem.mutationOptions(),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: orpc.customer.getCart.key() }),
+    onSuccess: () => invalidateCartAndQuote(qc),
     onError: (err) => toast.error(err.message),
   });
 }
@@ -221,7 +233,7 @@ export function useRemoveFromCart() {
     ...orpc.customer.removeFromCart.mutationOptions(),
     onSuccess: () => {
       toast.success("Item removed from cart");
-      return qc.invalidateQueries({ queryKey: orpc.customer.getCart.key() });
+      return invalidateCartAndQuote(qc);
     },
     onError: (err) => toast.error(err.message),
   });
@@ -234,7 +246,7 @@ export function useClearCart() {
     ...orpc.customer.clearCart.mutationOptions(),
     onSuccess: () => {
       toast.success("Cart cleared");
-      qc.invalidateQueries({ queryKey: orpc.customer.getCart.key() });
+      invalidateCartAndQuote(qc);
     },
     onError: (err) => toast.error(err.message),
   });
@@ -410,6 +422,9 @@ export function useCheckoutQuote(
     orpc.customer.getCheckoutQuote.queryOptions({
       input: enabled ? input : skipToken,
       staleTime: 1000 * 30,
+      // A quote lasts 10 minutes; refresh at 5 so an open checkout never
+      // sends an expired one.
+      refetchInterval: 1000 * 60 * 5,
       retry: false,
     }),
   );
