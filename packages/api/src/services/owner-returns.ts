@@ -2,7 +2,11 @@ import { db } from "@bikalpo-project/db";
 import { order, orderReturn, user } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
-import { orderLineSize } from "../routers/helpers/product-codes";
+import {
+  orderLineProductCode,
+  orderLineSaleType,
+  orderLineSize,
+} from "../routers/helpers/product-codes";
 
 /**
  * Returns listed per invoice (client 2026-12-18), on both sides of a
@@ -150,10 +154,38 @@ export async function getOwnerReturnDetail(input: {
       invoice: {
         with: {
           items: {
+            // Type, Product Code, unit and the ordered quantity, shown on
+            // a phone (client mobile document 2026-12-18).
             with: {
-              orderItem: { columns: { productSize: true } },
+              orderItem: {
+                columns: {
+                  productSize: true,
+                  quantity: true,
+                  modifiedQty: true,
+                  quantityUnit: true,
+                  cylinderSaleMode: true,
+                },
+              },
+              product: {
+                columns: { id: true },
+                with: {
+                  coreProduct: { columns: { catalogCode: true } },
+                  variantPrices: {
+                    columns: {
+                      variantOptionId: true,
+                      brandId: true,
+                      saleTypePrices: true,
+                    },
+                  },
+                },
+              },
               variant: {
-                columns: { unitLabel: true },
+                columns: {
+                  unitLabel: true,
+                  brandId: true,
+                  exchangeEnabled: true,
+                  sourceVariantOptionId: true,
+                },
                 with: { sourceVariantOption: true },
               },
             },
@@ -186,16 +218,33 @@ export async function getOwnerReturnDetail(input: {
   ]);
   const inv = row.invoice;
   const lines = inv
-    ? inv.items.map((line) => ({
-        product: line.productName,
-        variant: orderLineSize(line as never) ?? "—",
-        quantity: line.quantity,
-        rate: Number(line.unitPrice) || 0,
-        value: Number(line.lineTotal) || 0,
-      }))
+    ? inv.items.map((line) => {
+        const codeLine = {
+          cylinderSaleMode: line.orderItem?.cylinderSaleMode,
+          product: line.product,
+          variant: line.variant,
+        };
+        return {
+          product: line.productName,
+          variant: orderLineSize(line as never) ?? "—",
+          saleType: orderLineSaleType(codeLine),
+          productCode: orderLineProductCode(codeLine),
+          unit: line.orderItem?.quantityUnit ?? null,
+          ordered: line.orderItem
+            ? (line.orderItem.modifiedQty ?? line.orderItem.quantity)
+            : null,
+          quantity: line.quantity,
+          rate: Number(line.unitPrice) || 0,
+          value: Number(line.lineTotal) || 0,
+        };
+      })
     : (row.items ?? []).map((line) => ({
         product: line.productName,
         variant: "—",
+        saleType: null,
+        productCode: null,
+        unit: null,
+        ordered: null,
         quantity: Number(line.quantity) || 0,
         rate: Number(line.unitPrice) || 0,
         value: (Number(line.unitPrice) || 0) * (Number(line.quantity) || 0),

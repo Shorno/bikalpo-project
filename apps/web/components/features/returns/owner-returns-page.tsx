@@ -320,7 +320,9 @@ function ReturnDetail({
                       {isMobile ? null : (
                         <TableHead className="text-right">Qty</TableHead>
                       )}
-                      <TableHead className="text-right">Rate</TableHead>
+                      <TableHead className="text-right">
+                        {isMobile ? "Returned" : "Rate"}
+                      </TableHead>
                       {isMobile ? null : (
                         <TableHead className="text-right">Value</TableHead>
                       )}
@@ -331,16 +333,30 @@ function ReturnDetail({
                       <TableRow key={`${line.product}-${index}`}>
                         <TableCell className="whitespace-normal align-top font-medium">
                           {line.product}
+                          {isMobile && line.saleType
+                            ? ` - ${line.saleType}`
+                            : ""}
+                          {isMobile && line.productCode ? (
+                            <span className="block font-normal tabular-nums text-muted-foreground">
+                              {line.productCode}
+                            </span>
+                          ) : null}
                         </TableCell>
                         <TableCell className="whitespace-normal align-top text-muted-foreground">
                           {line.variant}
                         </TableCell>
                         {isMobile ? (
+                          // Phone, per the client's mobile document: the
+                          // returned quantity, with the ordered one under it.
                           <TableCell className="text-right align-top tabular-nums">
-                            {money(line.rate)}
-                            <span className="block text-muted-foreground">
-                              × {line.quantity}
+                            <span className="inline-flex h-7 min-w-10 items-center justify-center rounded-md border px-2 text-sm font-medium">
+                              {line.quantity}
                             </span>
+                            {line.ordered != null ? (
+                              <span className="mt-1 block whitespace-nowrap text-muted-foreground">
+                                Ordered - {line.ordered}
+                              </span>
+                            ) : null}
                           </TableCell>
                         ) : (
                           <>
