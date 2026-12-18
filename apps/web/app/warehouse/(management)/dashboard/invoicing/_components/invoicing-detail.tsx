@@ -723,51 +723,63 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
           </div>
         ) : null}
         {isMobile ? (
-          <ul className="divide-y">
-            {lines.map((item) => {
-              const left = remainingOf(item) - (typed[item.id] ?? 0);
-              return (
-                <li key={item.id} className="space-y-2 px-4 py-3 text-sm">
-                  <div className="font-medium">
-                    {productName(item)}
-                    <span className="block text-xs font-normal tabular-nums text-muted-foreground">
-                      {item.productCode ?? "—"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 items-start gap-2 text-xs">
-                    <div>
-                      <span className="block text-muted-foreground">
-                        Ordered
+          // Phone, per the client's mobile document (2026-12-18): Product |
+          // Ordered | Invoice, with the Product ID under the name and
+          // "Remaining - N" under the quantities.
+          <Table className="table-fixed">
+            <colgroup>
+              <col className="w-[50%]" />
+              <col className="w-[26%]" />
+              <col className="w-[24%]" />
+            </colgroup>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead>Product</TableHead>
+                <TableHead className="text-right">Ordered</TableHead>
+                <TableHead className="text-right">Invoice</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {lines.map((item) => {
+                const left = remainingOf(item) - (typed[item.id] ?? 0);
+                return (
+                  <TableRow key={item.id}>
+                    <TableCell className="whitespace-normal align-top">
+                      <span className="block font-medium">
+                        {item.productName}
+                        {item.saleType ? ` - ${item.saleType}` : ""}
                       </span>
-                      <span className="flex h-8 items-center text-sm tabular-nums">
-                        {orderedOf(item)}
-                        {unitOf(item)}
+                      <span className="block text-xs tabular-nums text-muted-foreground">
+                        {item.productCode ?? "—"}
                       </span>
-                    </div>
-                    <div>
-                      <span className="block text-muted-foreground">
-                        Invoice
-                      </span>
-                      {invoiceInput(item)}
-                    </div>
-                    <div className="text-right">
-                      <span className="block text-muted-foreground">
-                        Remaining
-                      </span>
+                    </TableCell>
+                    <TableCell
+                      colSpan={2}
+                      className="whitespace-normal align-top"
+                    >
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                        <span className="whitespace-nowrap text-right tabular-nums">
+                          {orderedOf(item)}
+                          {unitOf(item)}
+                        </span>
+                        <span className="flex justify-end">
+                          {invoiceInput(item)}
+                        </span>
+                      </div>
                       <span
                         className={cn(
-                          "flex h-8 items-center justify-end text-sm font-semibold tabular-nums",
-                          left > 0 && "text-amber-700",
+                          "mt-1 block whitespace-nowrap text-right text-xs tabular-nums",
+                          left > 0 ? "text-amber-700" : "text-muted-foreground",
                         )}
                       >
-                        {left}
+                        Remaining - {left}
                       </span>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         ) : (
           <Table>
             <TableHeader>
@@ -1255,9 +1267,9 @@ function Notice({
 }
 
 /**
- * Self Pickup · Internal Delivery · 3rd Party Delivery, in one row. On a
- * phone the labels shorten to Self · Internal · Third Party so the three
- * stay on one line (client 2026-12-18).
+ * Self Pickup · Internal Delivery · 3rd Party Delivery, in one row, with the
+ * full labels on a phone too (client mobile document 2026-12-18): smaller
+ * text there, and a label may take two lines rather than leave the row.
  */
 function DeliveryModeBar({
   value,
@@ -1272,17 +1284,11 @@ function DeliveryModeBar({
   const options: {
     value: DeliveryOption;
     label: string;
-    short: string;
     soon?: boolean;
   }[] = [
-    { value: "self_pickup", label: "Self Pickup", short: "Self" },
-    { value: "internal_delivery", label: "Internal Delivery", short: "Internal" },
-    {
-      value: "third_party",
-      label: "3rd Party Delivery",
-      short: "Third Party",
-      soon: true,
-    },
+    { value: "self_pickup", label: "Self Pickup" },
+    { value: "internal_delivery", label: "Internal Delivery" },
+    { value: "third_party", label: "3rd Party Delivery", soon: true },
   ];
   return (
     <div
@@ -1305,7 +1311,12 @@ function DeliveryModeBar({
             title={option.soon ? `${option.label}: coming soon` : option.label}
             aria-label={option.label}
             onClick={() => onChange(option.value)}
-            className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            className={cn(
+              "flex items-center font-medium disabled:cursor-not-allowed disabled:opacity-50",
+              isMobile
+                ? "min-w-0 gap-1.5 text-left text-xs leading-tight"
+                : "shrink-0 gap-2 whitespace-nowrap text-sm",
+            )}
           >
             <span
               className={cn(
@@ -1319,7 +1330,7 @@ function DeliveryModeBar({
                 <span className="size-1.5 rounded-full bg-white" />
               ) : null}
             </span>
-            {isMobile ? option.short : option.label}
+            {option.label}
             {option.soon && !isMobile ? (
               <span className="text-xs font-normal text-muted-foreground">
                 (coming soon)
