@@ -187,7 +187,13 @@ export function OwnerReturnsPage({
       >
         <DialogContent
           showCloseButton={false}
-          className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none"
+          className={
+            isMobile
+              ? // Phone: full screen.
+                "top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none"
+              : // Desktop: a compact modal, since it is only a view.
+                "flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+          }
         >
           {openId != null ? (
             <ReturnDetail
@@ -224,8 +230,8 @@ function ReturnDetail({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-3 border-b px-4 py-3 sm:px-6">
-        <DialogTitle className="min-w-0 flex-1 truncate text-base font-semibold sm:text-lg">
+      <header className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
+        <DialogTitle className="min-w-0 flex-1 truncate text-base font-semibold">
           {detail?.returnNumber ?? "Return"}
         </DialogTitle>
         {detail ? <StatusPill status={detail.status} /> : null}
@@ -241,7 +247,7 @@ function ReturnDetail({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-muted/20">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 sm:p-6">
+        <div className="flex w-full flex-col gap-3 p-4">
           {query.isLoading ? (
             <Skeleton className="h-64 w-full" />
           ) : !detail ? (
@@ -251,7 +257,7 @@ function ReturnDetail({
           ) : (
             <>
               <Panel title="Return Information">
-                <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+                <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 sm:[&>div]:grid-cols-[6.5rem_minmax(0,1fr)]">
                   <Field label="Return ID" mono>
                     {detail.returnNumber}
                   </Field>
@@ -403,7 +409,7 @@ function ReturnDetail({
       </div>
 
       {detail?.invoice ? (
-        <footer className="flex shrink-0 justify-end gap-2 border-t bg-card px-4 py-3 sm:px-6">
+        <footer className="flex shrink-0 justify-end gap-2 border-t bg-card px-4 py-3">
           <Button
             variant="outline"
             className="gap-2"
