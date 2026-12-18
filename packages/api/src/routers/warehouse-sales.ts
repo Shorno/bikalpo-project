@@ -15,7 +15,11 @@ import { ORPCError } from "@orpc/server";
 import { and, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { warehouseProcedure } from "../index";
-import { orderLineSize } from "./helpers/product-codes";
+import {
+	orderLineProductCode,
+	orderLineSaleType,
+	orderLineSize,
+} from "./helpers/product-codes";
 
 const saleTypeInput = z
 	.enum(["all", "pos", "order", "salesman", "pre_order"])
@@ -700,11 +704,36 @@ export const warehouseSalesRouter = {
 				with: {
 					items: {
 						orderBy: [invoiceItem.id],
-						// The variant size, as the PO detail shows it.
+						// The variant size, Product Code and New/Exchange, as the PO
+						// detail shows them (client mobile document 2026-12-18).
 						with: {
-							orderItem: { columns: { productSize: true } },
+							orderItem: {
+								columns: {
+									productSize: true,
+									quantityUnit: true,
+									cylinderSaleMode: true,
+								},
+							},
+							product: {
+								columns: { id: true },
+								with: {
+									coreProduct: { columns: { catalogCode: true } },
+									variantPrices: {
+										columns: {
+											variantOptionId: true,
+											brandId: true,
+											saleTypePrices: true,
+										},
+									},
+								},
+							},
 							variant: {
-								columns: { unitLabel: true },
+								columns: {
+									unitLabel: true,
+									brandId: true,
+									exchangeEnabled: true,
+									sourceVariantOptionId: true,
+								},
 								with: { sourceVariantOption: true },
 							},
 						},
@@ -823,6 +852,17 @@ export const warehouseSalesRouter = {
 				},
 				items: invoiceData.items.map((item) => ({
 					product: item.productName,
+					saleType: orderLineSaleType({
+						cylinderSaleMode: item.orderItem?.cylinderSaleMode,
+						product: item.product,
+						variant: item.variant,
+					}),
+					productCode: orderLineProductCode({
+						cylinderSaleMode: item.orderItem?.cylinderSaleMode,
+						product: item.product,
+						variant: item.variant,
+					}),
+					unit: item.orderItem?.quantityUnit ?? null,
 					variant:
 						orderLineSize({
 							productSize: item.orderItem?.productSize,

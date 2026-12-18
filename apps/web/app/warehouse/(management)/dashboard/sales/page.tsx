@@ -734,17 +734,28 @@ function SalesDetailPanel({
                       <TableRow key={`${item.product}-${index}`}>
                         <TableCell className="whitespace-normal align-top font-medium">
                           {item.product}
+                          {isMobile && item.saleType
+                            ? ` - ${item.saleType}`
+                            : ""}
+                          {isMobile && item.productCode ? (
+                            <span className="block font-normal tabular-nums text-muted-foreground">
+                              {item.productCode}
+                            </span>
+                          ) : null}
                         </TableCell>
                         <TableCell className="whitespace-normal align-top text-muted-foreground">
                           {variant}
                         </TableCell>
                         {isMobile ? (
-                          // Phone: the rate with "× qty" under it, as on the
-                          // PO detail.
+                          // Phone: the rate with "× 2 Cylinder" under it, as
+                          // on the PO detail (client mobile document).
                           <TableCell className="text-right align-top tabular-nums">
                             {money(item.price)}
-                            <span className="block text-muted-foreground">
+                            <span className="block whitespace-nowrap text-muted-foreground">
                               × {item.quantity}
+                              {item.unit
+                                ? ` ${item.unit.charAt(0).toUpperCase()}${item.unit.slice(1)}`
+                                : ""}
                             </span>
                           </TableCell>
                         ) : (
