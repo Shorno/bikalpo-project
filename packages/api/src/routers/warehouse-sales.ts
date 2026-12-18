@@ -15,6 +15,7 @@ import { ORPCError } from "@orpc/server";
 import { and, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { warehouseProcedure } from "../index";
+import { orderLineSize } from "./helpers/product-codes";
 
 const saleTypeInput = z
 	.enum(["all", "pos", "order", "salesman", "pre_order"])
@@ -670,6 +671,9 @@ export const warehouseSalesRouter = {
 					payment: {
 						subtotal: toMoney(sale.subtotal),
 						discount: toMoney(sale.discount),
+						vat: "0.00",
+						delivery: "0.00",
+						other: "0.00",
 						total: toMoney(sale.total),
 						paid: toMoney(sale.paid),
 						due: toMoney(sale.due),
@@ -696,6 +700,14 @@ export const warehouseSalesRouter = {
 				with: {
 					items: {
 						orderBy: [invoiceItem.id],
+						// The variant size, as the PO detail shows it.
+						with: {
+							orderItem: { columns: { productSize: true } },
+							variant: {
+								columns: { unitLabel: true },
+								with: { sourceVariantOption: true },
+							},
+						},
 					},
 					order: true,
 					customer: {
@@ -811,7 +823,11 @@ export const warehouseSalesRouter = {
 				},
 				items: invoiceData.items.map((item) => ({
 					product: item.productName,
-					variant: item.productSku || "N/A",
+					variant:
+						orderLineSize({
+							productSize: item.orderItem?.productSize,
+							variant: item.variant,
+						}) ?? "N/A",
 					quantity: item.quantity.toLocaleString("en-BD"),
 					price: toMoney(item.unitPrice),
 					total: toMoney(item.lineTotal),
@@ -819,6 +835,13 @@ export const warehouseSalesRouter = {
 				payment: {
 					subtotal: toMoney(invoiceData.subtotal),
 					discount: toMoney(invoiceData.discountAmount),
+					// Subtotal → Total as on the PO detail (client 2026-12-18).
+					vat: toMoney(invoiceData.taxAmount),
+					delivery: toMoney(
+						toNumber(invoiceData.deliveryCharge) +
+							toNumber(invoiceData.shippingCharge),
+					),
+					other: toMoney(invoiceData.otherCharge),
 					total: toMoney(invoiceData.grandTotal),
 					paid: toMoney(paid),
 					due: toMoney(due),

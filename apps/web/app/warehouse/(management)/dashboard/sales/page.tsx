@@ -7,20 +7,16 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
   Download,
-  FileText,
-  Filter,
+  Eye,
   Inbox,
   Loader2,
   Printer,
   Receipt,
-  RotateCcw,
   Search,
   Share2,
   ShoppingCart,
-  UserRound,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -39,20 +35,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
   Table,
   TableBody,
   TableCell,
@@ -62,109 +44,49 @@ import {
 } from "@/components/ui/table";
 import { PosInvoiceDialog } from "@/components/warehouse/pos-invoice-dialog";
 import { cn } from "@/lib/utils";
+import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
+import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
+import {
+  Amount,
+  Field,
+  Panel,
+} from "@/components/features/purchases/purchase-order-detail-view";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { orpc } from "@/utils/orpc";
 import type { SaleRow } from "./_components/sales-columns";
 
 type SaleType = "all" | "pos" | "order" | "salesman";
 type SaleStatus = "all" | "completed" | "due" | "cancelled";
-type PaymentFilter = "all" | "cash" | "bkash" | "bank" | "due";
-type DateFilter = "today" | "this_week" | "this_month" | "custom" | "all";
+type DateFilter = "today" | "this_week" | "this_month" | "all";
 
 const WH = "/warehouse/dashboard";
 
-const saleTypeCards: {
-  key: Exclude<SaleType, "all">;
-  label: string;
-  color: string;
-  activeColor: string;
-  dotColor: string;
-  description: string;
-}[] = [
-  {
-    key: "pos",
-    label: "POS",
-    color: "text-emerald-600",
-    activeColor: "border-emerald-200 bg-emerald-50 ring-emerald-100",
-    dotColor: "bg-emerald-500",
-    description: "Counter sales",
-  },
-  {
-    key: "order",
-    label: "Order",
-    color: "text-red-600",
-    activeColor: "border-red-200 bg-red-50 ring-red-100",
-    dotColor: "bg-red-500",
-    description: "Order invoices",
-  },
-  {
-    key: "salesman",
-    label: "Salesman",
-    color: "text-blue-600",
-    activeColor: "border-blue-200 bg-blue-50 ring-blue-100",
-    dotColor: "bg-blue-500",
-    description: "Field sales flow",
-  },
+const dateOptions = [
+  { id: "today", name: "Today" },
+  { id: "this_week", name: "This Week" },
+  { id: "this_month", name: "This Month" },
 ];
 
-const salesDescriptions: Record<SaleType, { title: string; subtitle: string }> =
-  {
-    all: {
-      title: "All Transactions",
-      subtitle: "POS sales, generated order invoices, and salesman sales",
-    },
-    pos: {
-      title: "POS Sales",
-      subtitle: "Counter sales created from the warehouse POS",
-    },
-    order: {
-      title: "Order Invoices",
-      subtitle: "Invoices generated from customer orders",
-    },
-    salesman: {
-      title: "Salesman Transactions",
-      subtitle: "Orders created or converted through field sales",
-    },
-  };
-
-const dateOptions: { value: DateFilter; label: string }[] = [
-  { value: "all", label: "All Dates" },
-  { value: "today", label: "Today" },
-  { value: "this_week", label: "This Week" },
-  { value: "this_month", label: "This Month" },
-  { value: "custom", label: "Custom" },
+const statusOptions = [
+  { id: "completed", name: "Completed" },
+  { id: "due", name: "Due" },
+  { id: "cancelled", name: "Cancelled" },
 ];
 
-const statusOptions: { value: SaleStatus; label: string }[] = [
-  { value: "all", label: "All Status" },
-  { value: "completed", label: "Completed" },
-  { value: "due", label: "Due" },
-  { value: "cancelled", label: "Cancelled" },
-];
-
-const paymentOptions: { value: PaymentFilter; label: string }[] = [
-  { value: "all", label: "All Payment" },
-  { value: "cash", label: "Cash" },
-  { value: "bkash", label: "bKash" },
-  { value: "bank", label: "Bank" },
-  { value: "due", label: "Due" },
+const typeOptions = [
+  { id: "pos", name: "POS" },
+  { id: "order", name: "Order" },
+  { id: "salesman", name: "Salesman" },
 ];
 
 export default function WarehouseSalesPage() {
+  const isMobile = useIsMobile();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [dateRange, setDateRange] = useState<DateFilter>("all");
   const [saleType, setSaleType] = useState<SaleType>("all");
   const [status, setStatus] = useState<SaleStatus>("all");
-  const [payment, setPayment] = useState<PaymentFilter>("all");
-  const [salesmanId, setSalesmanId] = useState("all");
-  const [appliedFilters, setAppliedFilters] = useState({
-    dateRange: "all" as DateFilter,
-    saleType: "all" as SaleType,
-    status: "all" as SaleStatus,
-    payment: "all" as PaymentFilter,
-    salesmanId: "all",
-  });
   const [selectedSale, setSelectedSale] = useState<{
     kind: "pos" | "invoice";
     id: number;
@@ -184,21 +106,17 @@ export default function WarehouseSalesPage() {
   const queryInput = useMemo(
     () => ({
       search: debouncedSearch || undefined,
-      dateRange: appliedFilters.dateRange,
-      type: appliedFilters.saleType,
-      status: appliedFilters.status,
-      payment: appliedFilters.payment,
-      salesmanId:
-        appliedFilters.salesmanId === "all"
-          ? undefined
-          : appliedFilters.salesmanId,
+      dateRange,
+      type: saleType,
+      status,
+      payment: "all" as const,
       page,
       limit: 20,
     }),
-    [appliedFilters, debouncedSearch, page],
+    [dateRange, saleType, status, debouncedSearch, page],
   );
 
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["warehouseSales", "listSales", queryInput],
     queryFn: () => orpc.warehouseSales.listSales.call(queryInput),
   });
@@ -214,42 +132,20 @@ export default function WarehouseSalesPage() {
   });
 
   const rows = (data?.rows ?? []) as SaleRow[];
-  const salesmen = data?.filterOptions?.salesmen ?? [];
   const pagination = data?.pagination;
   const totalPages = pagination?.totalPages ?? 1;
   const totalCount = pagination?.totalCount ?? 0;
   const showFrom = totalCount > 0 ? (page - 1) * 20 + 1 : 0;
   const showTo = Math.min(page * 20, totalCount);
-  const counts = data?.summary?.counts ?? {
-    pos: 0,
-    order: 0,
-    salesman: 0,
-    pre_order: 0,
-  };
-  const showingLabel =
-    dateOptions.find((option) => option.value === appliedFilters.dateRange)
-      ?.label ?? "Today";
-  const currentDescription = salesDescriptions[appliedFilters.saleType];
-
-  const applyFilters = useCallback(() => {
+  const hasFilters =
+    Boolean(search) ||
+    dateRange !== "all" ||
+    saleType !== "all" ||
+    status !== "all";
+  const filterChange = (set: (value: string) => void) => (value: string) => {
+    set(value);
     setPage(1);
-    setAppliedFilters({ dateRange, saleType, status, payment, salesmanId });
-  }, [dateRange, payment, saleType, salesmanId, status]);
-
-  const selectSaleType = useCallback(
-    (type: SaleType) => {
-      setSaleType(type);
-      setPage(1);
-      setAppliedFilters({
-        dateRange,
-        saleType: type,
-        status,
-        payment,
-        salesmanId,
-      });
-    },
-    [dateRange, payment, salesmanId, status],
-  );
+  };
 
   const exportReport = useCallback(() => {
     const exportRows = ((data?.exportRows ?? rows) as SaleRow[]).map((row) => ({
@@ -282,38 +178,16 @@ export default function WarehouseSalesPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `warehouse-sales-${appliedFilters.dateRange}.csv`;
+    link.download = `warehouse-sales-${dateRange}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-  }, [appliedFilters.dateRange, data?.exportRows, rows]);
-
-  const handleTableClick = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>(
-        "[data-kind][data-id]",
-      );
-      if (!btn) return;
-      setSelectedSale({
-        kind: btn.dataset.kind as "pos" | "invoice",
-        id: Number(btn.dataset.id),
-      });
-    },
-    [],
-  );
+  }, [dateRange, data?.exportRows, rows]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Sales History
-          </h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            {data?.warehouse?.label ?? "Rahim Distribution Hub"} · Showing{" "}
-            {showingLabel}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold tracking-tight">Sales</h1>
+        <div className="flex items-center gap-2">
           <Link
             href={`${WH}/pos`}
             className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted"
@@ -326,122 +200,55 @@ export default function WarehouseSalesPage() {
             onClick={exportReport}
             disabled={rows.length === 0}
             className="h-9 gap-2"
+            aria-label="Export report"
           >
             <Download className="h-4 w-4" />
-            Export Report
+            <span className="max-sm:hidden">Export Report</span>
           </Button>
         </div>
-      </div>
+      </header>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <SalesTypeCard
-          active={appliedFilters.saleType === "all"}
-          count={counts.pos + counts.order + counts.salesman}
-          dotColor="bg-slate-500"
-          label="All"
-          description="All sales history"
-          onClick={() => selectSaleType("all")}
+      {/* The Purchase Orders filter panel (client 2026-12-18). */}
+      <CatalogFilterPanel
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search by invoice, customer or phone"
+        hasFilters={hasFilters}
+        onClear={() => {
+          setSearch("");
+          setDateRange("all");
+          setSaleType("all");
+          setStatus("all");
+          setPage(1);
+        }}
+      >
+        <FilterSelect
+          compact={isMobile}
+          label="Date Range"
+          value={dateRange}
+          options={dateOptions}
+          onValueChange={filterChange((v) => setDateRange(v as DateFilter))}
         />
-        {saleTypeCards.map((cfg) => (
-          <SalesTypeCard
-            key={cfg.key}
-            active={appliedFilters.saleType === cfg.key}
-            activeColor={cfg.activeColor}
-            count={counts[cfg.key]}
-            countColor={cfg.color}
-            description={cfg.description}
-            dotColor={cfg.dotColor}
-            label={cfg.label}
-            onClick={() => selectSaleType(cfg.key)}
-          />
-        ))}
-      </div>
+        <FilterSelect
+          compact={isMobile}
+          label="Status"
+          value={status}
+          options={statusOptions}
+          onValueChange={filterChange((v) => setStatus(v as SaleStatus))}
+        />
+        <FilterSelect
+          compact={isMobile}
+          label="Type"
+          value={saleType}
+          options={typeOptions}
+          onValueChange={filterChange((v) => setSaleType(v as SaleType))}
+        />
+      </CatalogFilterPanel>
 
-      <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-4 py-3">
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Invoice ID / Customer / Phone..."
-              className="h-9 w-full rounded-md border bg-background pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
-            />
-          </div>
-          <CompactSelect
-            value={dateRange}
-            onChange={(value) => setDateRange(value as DateFilter)}
-            options={dateOptions}
-          />
-          <CompactSelect
-            value={status}
-            onChange={(value) => setStatus(value as SaleStatus)}
-            options={statusOptions}
-          />
-          <CompactSelect
-            value={payment}
-            onChange={(value) => setPayment(value as PaymentFilter)}
-            options={paymentOptions}
-          />
-          <Select value={salesmanId} onValueChange={setSalesmanId}>
-            <SelectTrigger className="h-9 w-[150px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Salesman</SelectItem>
-              {salesmen.map((salesman: { id: string; name: string | null }) => (
-                <SelectItem key={salesman.id} value={salesman.id}>
-                  {salesman.name ?? "Unnamed salesman"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button onClick={applyFilters} className="h-9 gap-2">
-            <Filter className="h-4 w-4" />
-            Apply Filters
-          </Button>
-          {isFetching && (
-            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Refreshing
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1 overflow-x-auto border-b px-4 py-2">
-          <SaleTypeTab
-            active={appliedFilters.saleType === "all"}
-            count={counts.pos + counts.order + counts.salesman}
-            label="All"
-            onClick={() => selectSaleType("all")}
-          />
-          {saleTypeCards.map((tab) => (
-            <SaleTypeTab
-              key={tab.key}
-              active={appliedFilters.saleType === tab.key}
-              count={counts[tab.key]}
-              dotColor={tab.dotColor}
-              label={tab.label}
-              onClick={() => selectSaleType(tab.key)}
-            />
-          ))}
-        </div>
-
-        <div className="border-b bg-muted/20 px-4 py-2.5">
-          <span className="text-sm font-semibold">
-            {currentDescription.title}
-          </span>
-          <span className="ml-2 text-xs text-muted-foreground">
-            {currentDescription.subtitle}
-          </span>
-        </div>
-
-        <div className="border-b px-4 py-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-            Sales Table (Main Data View)
-          </h2>
-        </div>
-
+      <section
+        aria-label="Sales list"
+        className="overflow-hidden rounded-lg border bg-card"
+      >
         {isLoading ? (
           <TableSkeleton />
         ) : isError ? (
@@ -455,231 +262,105 @@ export default function WarehouseSalesPage() {
           <EmptyState
             icon={Inbox}
             title="No sales found"
-            description="POS sales, order invoices, and salesman transactions will appear here."
+            description={
+              hasFilters
+                ? "No sales match these filters."
+                : "POS sales and order invoices will appear here."
+            }
           />
         ) : (
-          <SalesTable rows={rows} onClick={handleTableClick} />
+          <SalesTable
+            rows={rows}
+            isMobile={isMobile}
+            onOpen={(row) => setSelectedSale({ kind: row.kind, id: row.id })}
+          />
         )}
 
         {!isLoading && !isError && totalCount > 0 && (
-          <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-sm text-muted-foreground">
-              Showing {showFrom}-{showTo} of {totalCount} sales
+          <footer className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-xs text-muted-foreground">
+            <span>
+              {showFrom}-{showTo} of {totalCount}
             </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={page <= 1}
-                onClick={() => setPage(1)}
-              >
-                <ChevronsLeft className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              {generatePageNumbers(page, totalPages).map((p, i) =>
-                p === "..." ? (
-                  <span
-                    key={`dot-${i}`}
-                    className="px-1 text-xs text-muted-foreground"
-                  >
-                    ...
-                  </span>
-                ) : (
-                  <Button
-                    key={p}
-                    variant={p === page ? "default" : "outline"}
-                    size="icon"
-                    className="h-8 w-8 text-xs"
-                    onClick={() => setPage(p as number)}
-                  >
-                    {p}
-                  </Button>
-                ),
-              )}
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={page >= totalPages}
-                onClick={() => setPage(totalPages)}
-              >
-                <ChevronsRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
+            {totalPages > 1 ? (
+              <nav aria-label="Pages" className="flex items-center gap-2">
+                <span className="tabular-nums">
+                  {page} / {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-7"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => p - 1)}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-7"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => p + 1)}
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </nav>
+            ) : null}
+          </footer>
         )}
-      </div>
+      </section>
 
-      <Sheet
+      {/* Full screen with an ✕, not a new page: nothing is edited here
+          (client 2026-12-18). */}
+      <Dialog
         open={!!selectedSale}
         onOpenChange={(open) => {
           if (!open) setSelectedSale(null);
         }}
       >
-        <SheetContent className="flex w-full flex-col overflow-hidden p-0 sm:max-w-lg lg:max-w-2xl!">
-          <SheetHeader className="sr-only">
-            <SheetTitle>Sales Detail</SheetTitle>
-            <SheetDescription>
-              {(detailQuery.data as any)?.basic?.invoiceNumber ?? "Loading..."}
-            </SheetDescription>
-          </SheetHeader>
-
+        <DialogContent
+          showCloseButton={false}
+          className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none"
+        >
+          <DialogTitle className="sr-only">Sales Detail</DialogTitle>
+          <DialogDescription className="sr-only">
+            {(detailQuery.data as any)?.basic?.invoiceNumber ?? "Loading..."}
+          </DialogDescription>
           {detailQuery.isLoading ? (
-            <div className="flex min-h-[360px] flex-1 items-center justify-center text-sm text-muted-foreground">
+            <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
               Loading sale details...
             </div>
           ) : detailQuery.isError || !detailQuery.data ? (
-            <div className="grid min-h-[360px] flex-1 place-items-center px-6 text-center">
+            <div className="grid flex-1 place-items-center px-6 text-center">
               <div>
                 <AlertCircle className="mx-auto h-10 w-10 text-red-500" />
                 <h3 className="mt-3 text-sm font-semibold">
                   Detail unavailable
                 </h3>
+                <Button
+                  variant="outline"
+                  className="mt-4"
+                  onClick={() => setSelectedSale(null)}
+                >
+                  Close
+                </Button>
               </div>
             </div>
           ) : (
             <SalesDetailPanel
               detail={detailQuery.data}
               selectedSale={selectedSale}
+              isMobile={isMobile}
               warehouseLabel={data?.warehouse?.label ?? "Warehouse"}
+              onClose={() => setSelectedSale(null)}
             />
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
     </div>
-  );
-}
-
-function SalesTypeCard({
-  active,
-  activeColor,
-  count,
-  countColor,
-  description,
-  dotColor,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  activeColor?: string;
-  count: number;
-  countColor?: string;
-  description: string;
-  dotColor: string;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "group relative overflow-hidden rounded-xl border p-4 text-left transition-all",
-        active
-          ? cn(
-              activeColor ?? "border-slate-200 bg-slate-50 ring-slate-100",
-              "ring-2 shadow-sm",
-            )
-          : "bg-background hover:bg-muted/50 hover:shadow-sm",
-      )}
-    >
-      <div className="flex items-center justify-between">
-        <span className={cn("h-2.5 w-2.5 rounded-full", dotColor)} />
-        <ShoppingCart className="h-4 w-4 text-muted-foreground/60" />
-      </div>
-      <div className="mt-3">
-        <div
-          className={cn(
-            "text-3xl font-bold tabular-nums tracking-tight",
-            active ? (countColor ?? "text-foreground") : "text-foreground",
-          )}
-        >
-          {count}
-        </div>
-        <div className="mt-1 text-sm font-medium text-foreground">{label}</div>
-        <div className="text-xs text-muted-foreground">{description}</div>
-      </div>
-    </button>
-  );
-}
-
-function CompactSelect({
-  value,
-  onChange,
-  options,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  options: { value: string; label: string }[];
-}) {
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="h-9 w-[130px]">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-function SaleTypeTab({
-  active,
-  count,
-  dotColor,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  count: number;
-  dotColor?: string;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all",
-        active
-          ? "bg-foreground text-background shadow-sm"
-          : "text-muted-foreground hover:bg-muted hover:text-foreground",
-      )}
-    >
-      {dotColor && <span className={cn("h-2 w-2 rounded-full", dotColor)} />}
-      {label}
-      <Badge
-        variant={active ? "secondary" : "outline"}
-        className="h-5 min-w-5 justify-center px-1.5 text-[10px]"
-      >
-        {count}
-      </Badge>
-    </button>
   );
 }
 
@@ -700,107 +381,122 @@ function TableSkeleton() {
   );
 }
 
+/**
+ * Invoice · Customer · Type · Total · Action: Date and Paid are gone
+ * (client 2026-12-18). The whole row opens the detail.
+ */
 function SalesTable({
   rows,
-  onClick,
+  isMobile,
+  onOpen,
 }: {
   rows: SaleRow[];
-  onClick: (event: React.MouseEvent<HTMLDivElement>) => void;
+  isMobile: boolean;
+  onOpen: (row: SaleRow) => void;
 }) {
   return (
-    <div className="overflow-x-auto" onClick={onClick}>
-      <Table className="min-w-[760px]">
-        <TableHeader>
-          <TableRow className="bg-muted/30 hover:bg-muted/30">
-            <TableHead className="px-4 text-xs font-semibold uppercase tracking-wider">
-              Invoice
-            </TableHead>
-            <TableHead className="px-4 text-xs font-semibold uppercase tracking-wider">
-              Date & Time
-            </TableHead>
-            <TableHead className="px-4 text-xs font-semibold uppercase tracking-wider">
-              Customer
-            </TableHead>
-            <TableHead className="px-4 text-xs font-semibold uppercase tracking-wider">
-              Type
-            </TableHead>
-            <TableHead className="px-4 text-right text-xs font-semibold uppercase tracking-wider">
-              Total
-            </TableHead>
-            <TableHead className="px-4 text-right text-xs font-semibold uppercase tracking-wider">
-              Paid
-            </TableHead>
-            <TableHead className="px-4 text-right text-xs font-semibold uppercase tracking-wider">
-              Action
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <TableRow key={row.key}>
-              <TableCell className="px-4 py-3">
-                <span className="font-mono text-[13px] font-semibold tracking-tight text-foreground">
-                  {row.invoiceNumber}
+    <Table
+      className={
+        isMobile
+          ? "table-fixed text-xs [&_td]:px-1.5 [&_th]:px-1.5"
+          : undefined
+      }
+    >
+      {isMobile ? (
+        <colgroup>
+          <col className="w-[30%]" />
+          <col className="w-[24%]" />
+          <col className="w-[18%]" />
+          <col className="w-[16%]" />
+          <col className="w-[12%]" />
+        </colgroup>
+      ) : null}
+      <TableHeader>
+        <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableHead>Invoice</TableHead>
+          <TableHead>Customer</TableHead>
+          <TableHead>Type</TableHead>
+          <TableHead className="text-right">Total</TableHead>
+          <TableHead className="text-right">
+            {isMobile ? <span className="sr-only">Action</span> : "Action"}
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row) => (
+          <TableRow
+            key={row.key}
+            className="cursor-pointer"
+            onClick={() => onOpen(row)}
+          >
+            <TableCell
+              className={cn(
+                "font-medium tabular-nums",
+                isMobile && "truncate",
+              )}
+              title={row.invoiceNumber}
+            >
+              {isMobile
+                ? row.invoiceNumber.replace(/^INV-/, "")
+                : row.invoiceNumber}
+            </TableCell>
+            <TableCell className={isMobile ? "truncate" : undefined}>
+              <span
+                className={cn("block font-medium", isMobile && "truncate")}
+                title={row.customerName}
+              >
+                {row.customerName}
+              </span>
+              {isMobile ? null : (
+                <span className="block text-xs text-muted-foreground">
+                  {row.customerPhone || "No phone"}
                 </span>
-              </TableCell>
-              <TableCell className="px-4 py-3 text-muted-foreground tabular-nums">
-                {formatDateTime(row.date)}
-              </TableCell>
-              <TableCell className="px-4 py-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
-                    <UserRound className="h-3.5 w-3.5 text-muted-foreground" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium">
-                      {row.customerName}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {row.customerPhone || "No phone"}
-                    </div>
-                  </div>
-                </div>
-              </TableCell>
-              <TableCell className="px-4 py-3">
-                <Badge
-                  variant="outline"
-                  className={cn("font-semibold", typeBadgeClass(row.type))}
-                >
-                  {row.typeLabel}
-                </Badge>
-                {row.salesmanName && (
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {row.salesmanName}
-                  </div>
+              )}
+            </TableCell>
+            <TableCell>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "font-semibold",
+                  isMobile && "px-1.5 text-[10px]",
+                  typeBadgeClass(row.type),
                 )}
-              </TableCell>
-              <TableCell className="px-4 py-3 text-right text-sm font-semibold tabular-nums">
-                <span className={row.due > 0 ? "text-amber-700" : undefined}>
-                  {money(row.total)}
-                  {row.due > 0 ? " \u26A0" : ""}
-                </span>
-              </TableCell>
-              <TableCell className="px-4 py-3 text-right tabular-nums">
-                <span className="text-sm">{money(row.paid)}</span>
-                <div className="text-xs text-muted-foreground">
-                  {row.paymentMethodLabel}
-                </div>
-              </TableCell>
-              <TableCell className="px-4 py-3 text-right">
-                <button
-                  type="button"
-                  data-kind={row.kind}
-                  data-id={row.id}
-                  className="inline-flex h-8 items-center rounded-md border bg-background px-2.5 text-xs font-medium transition-colors hover:bg-muted"
-                >
-                  View
-                </button>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+              >
+                {row.typeLabel}
+              </Badge>
+            </TableCell>
+            <TableCell className="text-right font-semibold tabular-nums">
+              <span
+                className={row.due > 0 ? "text-amber-700" : undefined}
+                title={row.due > 0 ? `${money(row.due)} due` : undefined}
+              >
+                {isMobile
+                  ? row.total.toLocaleString("en-IN", {
+                      maximumFractionDigits: 0,
+                    })
+                  : money(row.total)}
+              </span>
+            </TableCell>
+            <TableCell className="text-right">
+              <button
+                type="button"
+                aria-label={`View ${row.invoiceNumber}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpen(row);
+                }}
+                className={cn(
+                  "inline-flex items-center justify-center rounded-md border bg-background font-medium transition-colors hover:bg-muted",
+                  isMobile ? "size-7" : "h-8 px-2.5 text-xs",
+                )}
+              >
+                {isMobile ? <Eye className="size-3.5" /> : "View"}
+              </button>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -829,21 +525,6 @@ function EmptyState({
       </div>
     </div>
   );
-}
-
-function generatePageNumbers(
-  current: number,
-  total: number,
-): (number | "...")[] {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  const pages: (number | "...")[] = [1];
-  if (current > 3) pages.push("...");
-  const start = Math.max(2, current - 1);
-  const end = Math.min(total - 1, current + 1);
-  for (let i = start; i <= end; i++) pages.push(i);
-  if (current < total - 2) pages.push("...");
-  pages.push(total);
-  return pages;
 }
 
 function money(value: string | number | null | undefined) {
@@ -891,11 +572,15 @@ function typeBadgeClass(type: string) {
 function SalesDetailPanel({
   detail,
   selectedSale,
+  isMobile,
   warehouseLabel,
+  onClose,
 }: {
   detail: any;
   selectedSale: { kind: "pos" | "invoice"; id: number } | null;
+  isMobile: boolean;
   warehouseLabel: string;
+  onClose: () => void;
 }) {
   const status = detail.statusKey ?? detail.status ?? "pending";
   const due = Number(detail.payment?.due ?? 0);
@@ -949,228 +634,212 @@ function SalesDetailPanel({
     },
   });
 
+  const items: any[] = detail.items ?? [];
+  const payment = detail.payment ?? {};
+  const num = (value: unknown) => Number(value ?? 0) || 0;
+
+  // Laid out like the Purchase Order detail (client 2026-12-18).
   return (
-    <div className="flex flex-1 flex-col overflow-y-auto">
-      <header className="flex items-start justify-between border-b px-6 pb-5 pt-6">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-muted-foreground">
-            Sales Detail
-          </p>
-          <h2 className="mt-1 font-mono text-lg font-semibold tracking-tight">
-            {invoiceNum}
-          </h2>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-3 border-b px-4 py-3 sm:px-6">
+        <h2 className="min-w-0 flex-1 truncate text-base font-semibold sm:text-lg">
+          {invoiceNum}
+        </h2>
         <span
           className={cn(
-            "mt-1 inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+            "inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
             statusPillClass(status),
           )}
         >
           {detail.status ?? status}
         </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          aria-label="Close"
+          className="shrink-0"
+        >
+          <X className="size-5" />
+        </Button>
       </header>
 
-      <div className="flex-1 overflow-y-auto">
-        <section className="grid grid-cols-2 gap-x-6 gap-y-4 border-b px-6 py-5">
-          <DetailField
-            label="Date"
-            value={detail.basic?.date ? formatDateTime(detail.basic.date) : "-"}
-          />
-          <DetailField
-            label="Customer"
-            value={detail.basic?.customerName ?? "-"}
-          />
-          <DetailField
-            label="Phone"
-            value={detail.basic?.phone || "No phone"}
-          />
-          <DetailField
-            label="Sales Type"
-            value={detail.basic?.salesType ?? "-"}
-          />
-          <DetailField
-            label="Salesman"
-            value={detail.basic?.salesman || "Not assigned"}
-          />
-          <DetailField
-            label="Source Ref"
-            value={
-              detail.source?.sourceId ??
-              detail.source?.orderId ??
-              "Not available"
-            }
-          />
-        </section>
+      <div className="min-h-0 flex-1 overflow-y-auto bg-muted/20">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 sm:p-6">
+          <Panel title="Sales Information">
+            <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+              <Field label="Invoice" mono>
+                {invoiceNum}
+              </Field>
+              <Field label="Order Ref" mono>
+                {detail.source?.orderId || "—"}
+              </Field>
+              <Field label="Customer">
+                {detail.basic?.customerName ?? "—"}
+                {detail.basic?.phone ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    ({detail.basic.phone})
+                  </span>
+                ) : null}
+              </Field>
+              <Field label="Source">{detail.basic?.salesType ?? "—"}</Field>
+              <Field label="Invoice Date">
+                {detail.basic?.date ? formatDateTime(detail.basic.date) : "—"}
+              </Field>
+              <Field label="Estimate Ref" mono>
+                {detail.source?.estimateRef || "—"}
+              </Field>
+              <Field label="Salesman">
+                {detail.basic?.salesman || "Not assigned"}
+              </Field>
+              <Field label="Status">{detail.status ?? status}</Field>
+            </dl>
+          </Panel>
 
-        <section className="border-b px-6 py-5">
-          <div className="mb-3 flex items-baseline justify-between">
-            <h3 className="text-[13px] font-semibold">Line Items</h3>
-            <span className="text-xs text-muted-foreground">
-              {detail.items?.length ?? 0} item
-              {detail.items?.length === 1 ? "" : "s"}
-            </span>
+          <Panel title="Product Details" flush>
+            {items.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-muted-foreground">
+                No items found.
+              </p>
+            ) : (
+              <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+                {isMobile ? (
+                  <colgroup>
+                    <col className="w-[52%]" />
+                    <col className="w-[20%]" />
+                    <col className="w-[28%]" />
+                  </colgroup>
+                ) : null}
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead>Product</TableHead>
+                    <TableHead>Variant</TableHead>
+                    {isMobile ? null : (
+                      <TableHead className="text-right">Qty</TableHead>
+                    )}
+                    <TableHead className="text-right">Rate</TableHead>
+                    {isMobile ? null : (
+                      <TableHead className="text-right">Value</TableHead>
+                    )}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((item, index) => {
+                    const variant =
+                      item.variant && item.variant !== "N/A"
+                        ? item.variant
+                        : "—";
+                    return (
+                      <TableRow key={`${item.product}-${index}`}>
+                        <TableCell className="whitespace-normal align-top font-medium">
+                          {item.product}
+                        </TableCell>
+                        <TableCell className="whitespace-normal align-top text-muted-foreground">
+                          {variant}
+                        </TableCell>
+                        {isMobile ? (
+                          // Phone: the rate with "× qty" under it, as on the
+                          // PO detail.
+                          <TableCell className="text-right align-top tabular-nums">
+                            {money(item.price)}
+                            <span className="block text-muted-foreground">
+                              × {item.quantity}
+                            </span>
+                          </TableCell>
+                        ) : (
+                          <>
+                            <TableCell className="text-right align-top tabular-nums">
+                              {item.quantity}
+                            </TableCell>
+                            <TableCell className="text-right align-top tabular-nums">
+                              {money(item.price)}
+                            </TableCell>
+                            <TableCell className="text-right align-top font-medium tabular-nums">
+                              {money(item.total)}
+                            </TableCell>
+                          </>
+                        )}
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+            <dl className="space-y-1 border-t px-4 py-3 text-sm md:ml-auto md:w-80">
+              <Amount label="Subtotal" value={num(payment.subtotal)} />
+              <Amount label="Discount" value={-num(payment.discount)} />
+              <Amount label="VAT" value={num(payment.vat)} />
+              <Amount label="Delivery Charge" value={num(payment.delivery)} />
+              <Amount label="Other Charge" value={num(payment.other)} />
+              <Amount label="Grand Total" value={num(payment.total)} total />
+            </dl>
+          </Panel>
+
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_20rem]">
+            <Panel title="Payment History" flush>
+              {detail.paymentHistory?.length > 0 ? (
+                <Table className={isMobile ? "text-xs" : undefined}>
+                  <TableHeader>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead>Date</TableHead>
+                      <TableHead>Method</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {detail.paymentHistory.map((p: any, i: number) => (
+                      <TableRow key={`${p.date}-${i}`}>
+                        <TableCell className="text-muted-foreground">
+                          {formatDateTime(p.date)}
+                        </TableCell>
+                        <TableCell className="font-medium">{p.method}</TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">
+                          {money(p.amount)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <p className="px-4 py-6 text-sm text-muted-foreground">
+                  No payment has been recorded yet.
+                </p>
+              )}
+            </Panel>
+            <Panel title="Payment Summary">
+              <dl className="space-y-1 text-sm">
+                <Amount label="Grand Total" value={num(payment.total)} />
+                <Amount label="Paid Amount" value={num(payment.paid)} />
+                <Amount
+                  label="Balance Amount"
+                  value={due}
+                  total
+                  emphasis={due > 0}
+                />
+              </dl>
+            </Panel>
           </div>
-          {detail.items?.length > 0 ? (
-            <div className="-mx-6 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-y text-left text-[11px] font-medium text-muted-foreground">
-                    <th className="px-6 py-2 font-medium">Product</th>
-                    <th className="py-2 pr-4 font-medium">Variant</th>
-                    <th className="py-2 pr-4 text-right font-medium">Qty</th>
-                    <th className="py-2 pr-4 text-right font-medium">Price</th>
-                    <th className="py-2 pr-6 text-right font-medium">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.items.map((item: any, index: number) => (
-                    <tr
-                      key={`${item.product}-${index}`}
-                      className="border-b last:border-0"
-                    >
-                      <td className="px-6 py-2.5 font-medium">
-                        {item.product}
-                      </td>
-                      <td className="py-2.5 pr-4 text-muted-foreground">
-                        {item.variant}
-                      </td>
-                      <td className="py-2.5 pr-4 text-right tabular-nums text-muted-foreground">
-                        {item.quantity}
-                      </td>
-                      <td className="py-2.5 pr-4 text-right tabular-nums text-muted-foreground">
-                        {money(item.price)}
-                      </td>
-                      <td className="py-2.5 pr-6 text-right tabular-nums font-medium">
-                        {money(item.total)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No items found.</p>
-          )}
-        </section>
-
-        <section className="border-b px-6 py-5">
-          <h3 className="mb-3 text-[13px] font-semibold">Payment</h3>
-          <div className="space-y-1.5 text-sm">
-            <PaymentRow
-              label="Subtotal"
-              value={money(detail.payment?.subtotal)}
-            />
-            <PaymentRow
-              label="Discount"
-              value={money(detail.payment?.discount)}
-            />
-            <div className="!mt-2 border-t pt-2">
-              <PaymentRow
-                label="Total"
-                value={money(detail.payment?.total)}
-                bold
-              />
-            </div>
-            <PaymentRow label="Paid" value={money(detail.payment?.paid)} />
-            <PaymentRow
-              label="Due"
-              value={money(detail.payment?.due)}
-              bold
-              className={due > 0 ? "text-red-600" : undefined}
-            />
-          </div>
-          {due > 0 && (
-            <p className="mt-3 text-xs text-red-600/80">
-              Outstanding balance requires collection.
-            </p>
-          )}
-        </section>
-
-        <section className="border-b px-6 py-5">
-          <h3 className="mb-3 text-[13px] font-semibold">Source</h3>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3">
-            <DetailField label="Source" value={detail.source?.source ?? "-"} />
-            <DetailField
-              label="Source ID"
-              value={detail.source?.sourceId || "N/A"}
-            />
-            <DetailField
-              label="Order ID"
-              value={detail.source?.orderId || "N/A"}
-            />
-            <DetailField
-              label="Estimate Ref"
-              value={detail.source?.estimateRef || "N/A"}
-            />
-          </div>
-        </section>
-
-        <section className="px-6 py-5">
-          <h3 className="mb-3 text-[13px] font-semibold">Payment History</h3>
-          {detail.paymentHistory?.length > 0 ? (
-            <div className="-mx-6 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-y text-left text-[11px] font-medium text-muted-foreground">
-                    <th className="px-6 py-2 font-medium">Date</th>
-                    <th className="py-2 pr-4 font-medium">Method</th>
-                    <th className="py-2 pr-6 text-right font-medium">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.paymentHistory.map((p: any, i: number) => (
-                    <tr
-                      key={`${p.date}-${i}`}
-                      className="border-b last:border-0"
-                    >
-                      <td className="px-6 py-2.5 text-muted-foreground">
-                        {formatDateTime(p.date)}
-                      </td>
-                      <td className="py-2.5 pr-4 font-medium">{p.method}</td>
-                      <td className="py-2.5 pr-6 text-right tabular-nums font-medium">
-                        {money(p.amount)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No payment has been recorded yet.
-            </p>
-          )}
-        </section>
+        </div>
       </div>
 
-      <footer className="flex shrink-0 items-center gap-2.5 border-t bg-white px-6 py-4 shadow-[0_-2px_8px_rgba(0,0,0,0.04)]">
-        <DrawerAction
-          icon={Printer}
-          label={
-            selectedSale?.kind === "pos"
-              ? "Print / Share Invoice"
-              : "Print Invoice"
-          }
+      <footer className="flex shrink-0 items-center justify-end gap-2 border-t bg-background px-4 py-3 sm:px-6">
+        <Button
+          variant="outline"
+          className="gap-2"
           onClick={() => setPrintInvoiceOpen(true)}
-          colorClass="bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
-        />
-        <DrawerAction
-          icon={Banknote}
-          label="Collect Due"
-          onClick={due > 0 ? () => setCollectDueOpen(true) : undefined}
+        >
+          <Printer className="size-4" />
+          {selectedSale?.kind === "pos" ? "Print / Share" : "Print Invoice"}
+        </Button>
+        <Button
+          className="gap-2"
           disabled={due <= 0}
-          colorClass="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-        />
-        <DrawerAction
-          icon={FileText}
-          label="Edit Sale"
-          colorClass="bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"
-        />
-        <DrawerAction
-          icon={RotateCcw}
-          label="Process Return"
-          colorClass="bg-red-50 text-red-700 border-red-200 hover:bg-red-100"
-        />
+          onClick={() => setCollectDueOpen(true)}
+        >
+          <Banknote className="size-4" />
+          Collect Due
+        </Button>
       </footer>
 
       <CollectDueDialog
@@ -1208,72 +877,6 @@ function SalesDetailPanel({
         totalDue={due}
       />
     </div>
-  );
-}
-
-function DetailField({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[11px] font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 truncate text-sm" title={value}>
-        {value}
-      </dd>
-    </div>
-  );
-}
-
-function PaymentRow({
-  label,
-  value,
-  bold,
-  className,
-}: {
-  label: string;
-  value: string;
-  bold?: boolean;
-  className?: string;
-}) {
-  return (
-    <div className={cn("flex items-center justify-between", className)}>
-      <span className="text-muted-foreground">{label}</span>
-      <span className={cn("tabular-nums", bold && "font-semibold")}>
-        {value}
-      </span>
-    </div>
-  );
-}
-
-function DrawerAction({
-  icon: Icon,
-  label,
-  onClick,
-  disabled,
-  colorClass,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  onClick?: () => void;
-  disabled?: boolean;
-  colorClass?: string;
-}) {
-  const isDisabled = disabled ?? !onClick;
-  return (
-    <button
-      type="button"
-      disabled={isDisabled}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-9 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-all",
-        "shadow-sm active:scale-[0.97]",
-        isDisabled
-          ? "cursor-not-allowed border-gray-200 bg-gray-50 text-gray-400 opacity-60 shadow-none"
-          : (colorClass ??
-              "bg-background text-foreground border-border hover:bg-muted"),
-      )}
-    >
-      <Icon className="h-4 w-4" />
-      {label}
-    </button>
   );
 }
 
