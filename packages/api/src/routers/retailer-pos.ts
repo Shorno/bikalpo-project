@@ -952,7 +952,17 @@ export const retailerPosRouter = {
           saleOwnerCondition(shopTenantId(context.session.user)),
         ),
         with: {
-          items: { orderBy: [posSaleItem.id] },
+          items: {
+            orderBy: [posSaleItem.id],
+            // The product's ID, shown under its name on a phone (client
+            // mobile document 2026-12-18).
+            with: {
+              product: {
+                columns: { id: true },
+                with: { coreProduct: { columns: { catalogCode: true } } },
+              },
+            },
+          },
           payments: { orderBy: [posPayment.paidAt] },
           soldBy: { columns: { id: true, name: true } },
           voidedBy: { columns: { id: true, name: true } },
@@ -961,7 +971,13 @@ export const retailerPosRouter = {
       if (!sale)
         throw new ORPCError("NOT_FOUND", { message: "POS Sale not found" });
       return {
-        sale,
+        sale: {
+          ...sale,
+          items: sale.items.map(({ product, ...item }) => ({
+            ...item,
+            productCode: product?.coreProduct?.catalogCode ?? null,
+          })),
+        },
         shop: {
           name: context.session.user.shopName || context.session.user.name,
           ownerName:

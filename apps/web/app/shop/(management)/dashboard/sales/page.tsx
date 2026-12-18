@@ -55,6 +55,16 @@ function money(value: string | number | null | undefined) {
   }).format(Number(value ?? 0));
 }
 
+/** "Bengal · 12 KG cylinder" → "12KG": the size, as the client shows it. */
+function variantSize(label: string | null | undefined) {
+  const match = label?.match(/(\d+(?:\.\d+)?)\s*([a-z]+)/i);
+  return match ? `${match[1]}${match[2].toUpperCase()}` : label || "—";
+}
+
+function capitalize(value: string | null | undefined) {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : "";
+}
+
 function printDetail(detail: any) {
   const popup = window.open("", "_blank", "width=440,height=720");
   if (!popup) return;
@@ -450,7 +460,7 @@ export default function RetailerSalesPage() {
         open={selectedSaleId !== null}
         onOpenChange={(open) => !open && setSelectedSaleId(null)}
       >
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetContent className="w-full overflow-y-auto data-[side=right]:w-full sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>Counter Sale</SheetTitle>
             <SheetDescription>
@@ -487,24 +497,57 @@ export default function RetailerSalesPage() {
                   <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Items
                   </h3>
-                  <div className="divide-y rounded-xl border">
-                    {detailQuery.data.sale.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex justify-between gap-3 p-3 text-sm"
-                      >
-                        <div>
-                          <div className="font-medium">{item.productName}</div>
-                          <div className="text-xs text-slate-500">
-                            {item.quantity} {item.unitLabel} × BDT{" "}
-                            {money(item.unitPrice)}
-                          </div>
-                        </div>
-                        <div className="font-semibold">
-                          BDT {money(item.lineTotal)}
-                        </div>
-                      </div>
-                    ))}
+                  {/* Product | Variant | Rate, as the client's mobile
+                      document shows a sale: the Product ID under the name
+                      and "× 2 Cylinder" under the rate. */}
+                  <div className="overflow-hidden rounded-xl border">
+                    <table className="w-full table-fixed text-xs">
+                      <colgroup>
+                        <col className="w-[48%]" />
+                        <col className="w-[20%]" />
+                        <col className="w-[32%]" />
+                      </colgroup>
+                      <thead className="bg-slate-50 text-left text-slate-500">
+                        <tr>
+                          <th className="px-3 py-2 font-semibold">Product</th>
+                          <th className="px-2 py-2 font-semibold">Variant</th>
+                          <th className="px-3 py-2 text-right font-semibold">
+                            Rate
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {detailQuery.data.sale.items.map((item) => (
+                          <tr key={item.id}>
+                            <td className="px-3 py-2.5 align-top">
+                              <span className="block font-medium">
+                                {item.productName}
+                              </span>
+                              {item.productCode ? (
+                                <span className="block tabular-nums text-slate-500">
+                                  {item.productCode}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className="px-2 py-2.5 align-top text-slate-500">
+                              {variantSize(item.variantLabel)}
+                            </td>
+                            <td className="px-3 py-2.5 text-right align-top tabular-nums">
+                              <span className="block">
+                                ৳
+                                {Number(item.unitPrice).toLocaleString("en-US", {
+                                  maximumFractionDigits: 2,
+                                })}
+                              </span>
+                              <span className="block whitespace-nowrap text-slate-500">
+                                × {Number(item.quantity).toLocaleString("en-US")}{" "}
+                                {capitalize(item.unitLabel)}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
                 <div className="rounded-xl border p-4 text-sm">
