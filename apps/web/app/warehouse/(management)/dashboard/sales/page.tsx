@@ -312,8 +312,8 @@ export default function WarehouseSalesPage() {
         )}
       </section>
 
-      {/* Full screen with an ✕, not a new page: nothing is edited here
-          (client 2026-12-18). */}
+      {/* Not a new page: nothing is edited here (client 2026-12-18). Full
+          screen on phone, a compact modal on desktop. */}
       <Dialog
         open={!!selectedSale}
         onOpenChange={(open) => {
@@ -322,7 +322,11 @@ export default function WarehouseSalesPage() {
       >
         <DialogContent
           showCloseButton={false}
-          className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none"
+          className={
+            isMobile
+              ? "top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none"
+              : "flex h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+          }
         >
           <DialogTitle className="sr-only">Sales Detail</DialogTitle>
           <DialogDescription className="sr-only">
@@ -641,8 +645,8 @@ function SalesDetailPanel({
   // Laid out like the Purchase Order detail (client 2026-12-18).
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-3 border-b px-4 py-3 sm:px-6">
-        <h2 className="min-w-0 flex-1 truncate text-base font-semibold sm:text-lg">
+      <header className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
+        <h2 className="min-w-0 flex-1 truncate text-base font-semibold">
           {invoiceNum}
         </h2>
         <span
@@ -665,9 +669,9 @@ function SalesDetailPanel({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-muted/20">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 sm:p-6">
+        <div className="flex w-full flex-col gap-3 p-4">
           <Panel title="Sales Information">
-            <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 sm:[&>div]:grid-cols-[6.5rem_minmax(0,1fr)]">
               <Field label="Invoice" mono>
                 {invoiceNum}
               </Field>
@@ -787,7 +791,7 @@ function SalesDetailPanel({
             </dl>
           </Panel>
 
-          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem]">
             <Panel title="Payment History" flush>
               {detail.paymentHistory?.length > 0 ? (
                 <Table className={isMobile ? "text-xs" : undefined}>
@@ -834,7 +838,7 @@ function SalesDetailPanel({
         </div>
       </div>
 
-      <footer className="flex shrink-0 items-center justify-end gap-2 border-t bg-background px-4 py-3 sm:px-6">
+      <footer className="flex shrink-0 items-center justify-end gap-2 border-t bg-background px-4 py-3">
         <Button
           variant="outline"
           className="gap-2"
