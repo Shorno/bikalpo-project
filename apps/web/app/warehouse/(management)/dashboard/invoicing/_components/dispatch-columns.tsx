@@ -13,6 +13,8 @@ export type DispatchOrderRow = {
   id: number;
   orderNumber: string;
   status: DispatchStatus;
+  /** Every invoice delivered, or cancelled/returned after invoicing. */
+  finished?: boolean;
   createdAt: string | Date;
   readyAt: string | Date | null;
   customer: {

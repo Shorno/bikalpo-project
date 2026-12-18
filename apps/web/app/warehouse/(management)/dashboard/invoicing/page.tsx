@@ -142,11 +142,13 @@ function generatePageNumbers(
  * waiting to be invoiced, partly invoiced, or fully invoiced. No KPI cards;
  * the filters and tabs stay. Columns: ID No (the order), Customer, Location,
  * Item (still to invoice of accepted), Amount, Status; phones drop Amount.
+ * Opens on All, and an order whose invoices are all delivered (or that was
+ * cancelled after invoicing) stays on the list, faded (client 2026-12-18).
  */
 export default function InvoicingPage() {
   const router = useRouter();
   const isMobile = useIsMobile();
-  const [status, setStatus] = useState<StatusFilter>("ready_for_dispatch");
+  const [status, setStatus] = useState<StatusFilter>("all");
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -411,7 +413,11 @@ export default function InvoicingPage() {
               {table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  className="cursor-pointer"
+                  // A finished order stays, faded (client 2026-12-18).
+                  className={cn(
+                    "cursor-pointer",
+                    row.original.finished && "opacity-45 hover:opacity-70",
+                  )}
                   // The row opens the order's invoicing page (client 2026-12-14).
                   onClick={() =>
                     router.push(

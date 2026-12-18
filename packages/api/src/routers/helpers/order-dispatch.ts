@@ -9,6 +9,10 @@ import {
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, sql } from "drizzle-orm";
+import {
+	computeOrderCharges,
+	type OrderChargeEntries,
+} from "../../lib/order-charges";
 import { nextOrderInvoiceNumber } from "../../services/invoice-id";
 import { markOrderItemCartonsDispatched } from "./b2b-inventory-movement";
 import {
@@ -278,6 +282,40 @@ export function calculateDispatchInvoiceSnapshot(input: {
 	};
 }
 
+/**
+ * An invoice whose charges were typed on the Invoicing page: each is a % or
+ * an amount, worked out as on order accept. What the order has already been
+ * paid (and returned) and no earlier invoice took goes on this one first.
+ */
+export function typedInvoiceSnapshot(
+	subtotal: number,
+	entries: OrderChargeEntries,
+	paidLeft: number,
+	returnLeft: number,
+): ReturnType<typeof calculateDispatchInvoiceSnapshot> {
+	const charges = computeOrderCharges(subtotal, entries);
+	const grandTotal = Math.max(0, charges.total);
+	const paidAmount = Math.min(grandTotal, paidLeft);
+	const returnAmount = Math.min(
+		Math.max(0, grandTotal - paidAmount),
+		returnLeft,
+	);
+	return {
+		discountAmount: charges.discount,
+		productDiscount: 0,
+		couponDiscount: 0,
+		rewardDiscount: 0,
+		taxAmount: charges.vat,
+		deliveryCharge: charges.delivery,
+		shippingCharge: 0,
+		otherCharge: charges.other,
+		grandTotal,
+		paidAmount,
+		returnAmount,
+		dueAmount: Math.max(0, grandTotal - paidAmount - returnAmount),
+	};
+}
+
 async function generateInvoiceNumber(tx: DbTransaction) {
 	await tx.execute(sql`SELECT pg_advisory_xact_lock(872401)`);
 	const year = new Date().getFullYear();
@@ -365,6 +403,12 @@ export async function createDispatchInvoiceForOrder(input: {
 	/** The Invoicing page's Note and Upload Proof (client 2026-12-14). */
 	note?: string;
 	proofs?: PurchaseOrderProof[];
+	/**
+	 * Discount, VAT, Delivery and Other Charge typed on the Invoicing page, as
+	 * on order accept (client 2026-12-18). Left out, the invoice takes its
+	 * share of the order's charges.
+	 */
+	charges?: OrderChargeEntries;
 }) {
 	return db.transaction(async (tx) => {
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(${input.orderId})`);
@@ -491,7 +535,7 @@ export async function createDispatchInvoiceForOrder(input: {
 		if (deliveryFee === 0 && shippingFee === 0) {
 			shippingFee = Number(existingOrder.shippingCost);
 		}
-		const invoiceSnapshot = calculateDispatchInvoiceSnapshot({
+		const proportionalSnapshot = calculateDispatchInvoiceSnapshot({
 			subtotal,
 			approvedSubtotal,
 			fullyInvoiced,
@@ -531,6 +575,28 @@ export async function createDispatchInvoiceForOrder(input: {
 				},
 			),
 		});
+		const invoiceSnapshot = input.charges
+			? typedInvoiceSnapshot(
+					subtotal,
+					input.charges,
+					Math.max(
+						0,
+						Number(existingOrder.paidAmount) -
+							existingInvoices.reduce(
+								(total, row) => total + Number(row.paidAmount),
+								0,
+							),
+					),
+					Math.max(
+						0,
+						Number(existingOrder.returnAmount) -
+							existingInvoices.reduce(
+								(total, row) => total + Number(row.returnAmount),
+								0,
+							),
+					),
+				)
+			: proportionalSnapshot;
 		const mainInvoice = existingInvoices.find(
 			(row) => row.invoiceType === "main",
 		);

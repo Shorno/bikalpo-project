@@ -2702,6 +2702,12 @@ const orderChargeEntrySchema = z.object({
   mode: z.enum(["percent", "amount"]),
   value: z.number().min(0).max(100_000_000),
 });
+const invoiceChargeEntriesSchema = z.object({
+  discount: orderChargeEntrySchema,
+  vat: orderChargeEntrySchema,
+  delivery: orderChargeEntrySchema,
+  other: orderChargeEntrySchema,
+});
 
 function buildOrderPricingSummary({
   orderData,
@@ -3937,12 +3943,18 @@ const orderQueries = {
         where: and(
           eq(order.warehouseId, userId),
           eq(order.orderType, "b2b"),
+          // Finished orders stay on the list, faded (client 2026-12-18):
+          // delivered, and cancelled or returned after invoicing.
           inArray(order.status, [
             "approved",
             "confirmed",
             "ready_for_dispatch",
             "partially_invoiced",
             "invoiced",
+            "processing",
+            "delivered",
+            "cancelled",
+            "returned",
           ]),
           or(
             sql`${order.modifiedByWarehouseAt} IS NULL`,
@@ -3979,19 +3991,33 @@ const orderQueries = {
         invoicesByOrderId.set(invoiceRow.orderId, rows);
       }
 
-      const cards = dispatchOrders.map((orderRow) => {
+      const ENDED = new Set(["delivered", "cancelled", "returned"]);
+      const cards = dispatchOrders.flatMap((orderRow) => {
         const invoices = invoicesByOrderId.get(orderRow.id) ?? [];
+        // An order that ended before any invoice never belonged here.
+        if (ENDED.has(orderRow.status) && invoices.length === 0) return [];
         const progressItems = buildInvoiceProgress(orderRow.items, invoices);
         const progress = summarizeInvoiceProgress(progressItems);
         const normalizedStatus = deriveDispatchQueueStatus(
           progress,
           invoices.length,
         );
+        // Finished: cancelled or returned, or every unit invoiced and every
+        // invoice delivered (or returned).
+        const finished =
+          orderRow.status === "cancelled" ||
+          orderRow.status === "returned" ||
+          (normalizedStatus === "invoiced" &&
+            invoices.every((row) =>
+              ["delivered", "returned"].includes(row.deliveryStatus),
+            ));
 
-        return {
+        return [{
           id: orderRow.id,
           orderNumber: orderRow.orderNumber,
           status: normalizedStatus,
+          finished,
+          orderStatus: orderRow.status,
           createdAt: orderRow.createdAt,
           readyAt: orderRow.readyAt,
           customer: {
@@ -4029,7 +4055,7 @@ const orderQueries = {
               invoiceRow.deliveryStatus !== "delivered",
             createdAt: invoiceRow.createdAt,
           })),
-        };
+        }];
       });
 
       return {
@@ -4159,6 +4185,8 @@ const orderQueries = {
           fulfillmentMode: z.enum(["self_pickup", "delivery", "internal_delivery"]),
           note: z.string().trim().max(1000).optional(),
           proofs: z.array(proofSchema).max(5).optional(),
+          // Typed on the Invoicing page like order accept (client 2026-12-18).
+          charges: invoiceChargeEntriesSchema.optional(),
         }),
         z.object({
           mode: z.literal("configure"),
@@ -4210,6 +4238,7 @@ const orderQueries = {
         persistedMode: input.fulfillmentMode,
         note: input.note,
         proofs: input.proofs,
+        charges: input.charges,
       });
       return {
         success: true,

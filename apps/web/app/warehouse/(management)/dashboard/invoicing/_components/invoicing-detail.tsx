@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  computeOrderCharges,
+  type OrderChargeEntries,
+} from "@bikalpo-project/api/lib/order-charges";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -41,6 +45,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { fileToDataUrl } from "@/lib/cloudinary";
 import { cn } from "@/lib/utils";
 import { client, orpc } from "@/utils/orpc";
+import { OrderChargesEditor } from "../../order-management/[id]/_components/order-charges-editor";
 import { ORDER_TYPE_LABELS } from "../../order-management/_components/order-columns";
 import { BackLink } from "@/components/navigation/back-link";
 
@@ -89,9 +94,6 @@ function formatInvoiceDate(value: string | Date | null | undefined) {
   const month = date.toLocaleString("en-US", { month: "short" });
   return `${time}, ${day}-${month}-${date.getFullYear()}`;
 }
-
-const rateLabel = (rate: number | undefined) =>
-  rate && rate > 0 ? ` (${rate}%)` : "";
 
 /**
  * The next invoice's charges, worked out as the server's
@@ -159,6 +161,8 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   const isMobile = useIsMobile();
   const [typed, setTyped] = useState<Record<number, number>>({});
   const [mode, setMode] = useState<DeliveryOption>("self_pickup");
+  const [chargeEntries, setChargeEntries] =
+    useState<OrderChargeEntries | null>(null);
   const [note, setNote] = useState("");
   const [proofs, setProofs] = useState<PurchaseOrderProof[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -235,6 +239,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
         setTyped({});
         setNote("");
         setProofs([]);
+        setChargeEntries(null);
         setCreated({
           id: result.invoiceId,
           number: result.invoiceNumber,
@@ -330,6 +335,45 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       })
     : null;
   const rates = invoicing?.charges.rates ?? null;
+  // Editable like order accept (client 2026-12-18). Until the seller touches
+  // a charge the invoice takes its share of the order's charges; the editor
+  // then starts from that share.
+  const shareEntries: OrderChargeEntries | null = charges
+    ? {
+        discount:
+          rates?.discount != null && rates.discount > 0
+            ? { mode: "percent", value: rates.discount }
+            : { mode: "amount", value: charges.discount },
+        vat:
+          rates?.vat != null && rates.vat > 0
+            ? { mode: "percent", value: rates.vat }
+            : { mode: "amount", value: charges.vat },
+        delivery: { mode: "amount", value: charges.delivery },
+        other: { mode: "amount", value: charges.other },
+      }
+    : null;
+  const entries = chargeEntries ?? shareEntries;
+  const typedCharges =
+    chargeEntries && charges ? computeOrderCharges(subtotal, chargeEntries) : null;
+  const shown = charges
+    ? typedCharges
+      ? {
+          discount: typedCharges.discount,
+          vat: typedCharges.vat,
+          delivery: typedCharges.delivery,
+          other: typedCharges.other,
+          grandTotal: typedCharges.total,
+          paid: Math.min(
+            typedCharges.total,
+            Math.max(
+              0,
+              (invoicing?.charges.paidAmount ?? 0) -
+                (invoicing?.charges.allocatedPaidAmount ?? 0),
+            ),
+          ),
+        }
+      : charges
+    : null;
 
   const unitOf = (item: Item) =>
     item.quantityUnit ? ` ${item.quantityUnit}` : "";
@@ -394,6 +438,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       fulfillmentMode: mode,
       note: note.trim() || undefined,
       proofs: proofs.length > 0 ? proofs : undefined,
+      charges: chargeEntries ?? undefined,
     });
   };
 
@@ -644,7 +689,10 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       ) : null}
 
       {canInvoice ? (
-        <DeliveryModeBar value={mode} onChange={setMode} disabled={busy} />
+        // Titled, and on one line on a phone (client 2026-12-18).
+        <Panel title="Delivery Mode">
+          <DeliveryModeBar value={mode} onChange={setMode} disabled={busy} />
+        </Panel>
       ) : null}
 
       <Panel title="Item Dispatch Control" flush>
@@ -749,23 +797,34 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
             </TableBody>
           </Table>
         )}
-        {charges && canInvoice ? (
-          <dl className="space-y-1 border-t px-4 py-3 text-sm md:ml-auto md:w-80">
+        {shown && entries && canInvoice ? (
+          <dl className="space-y-1.5 border-t px-4 py-3 text-sm md:ml-auto md:w-[26rem]">
             <Amount label="Subtotal" value={subtotal} />
-            <Amount
-              label={`Discount${rateLabel(rates?.discount)}`}
-              value={-charges.discount}
+            <OrderChargesEditor
+              entries={entries}
+              amounts={{
+                subtotal,
+                discount: shown.discount,
+                vat: shown.vat,
+                delivery: shown.delivery,
+                other: shown.other,
+                total: shown.grandTotal,
+                rates: {},
+              }}
+              disabled={busy}
+              onChange={setChargeEntries}
             />
-            <Amount label={`VAT${rateLabel(rates?.vat)}`} value={charges.vat} />
-            <Amount
-              label={`Delivery Charge${mode === "self_pickup" ? "" : rateLabel(rates?.delivery)}`}
-              value={charges.delivery}
-            />
-            <Amount
-              label={`Other Charge${rateLabel(rates?.other)}`}
-              value={charges.other}
-            />
-            <Amount label="Grand Total" value={charges.grandTotal} total />
+            <Amount label="Grand Total" value={shown.grandTotal} total />
+            {chargeEntries ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setChargeEntries(null)}
+                className="ml-auto block text-xs text-muted-foreground underline-offset-2 hover:underline"
+              >
+                Use the order's charges
+              </button>
+            ) : null}
           </dl>
         ) : null}
       </Panel>
@@ -787,7 +846,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
         <Notice tone="emerald">Every ordered quantity is invoiced.</Notice>
       ) : null}
 
-      {canInvoice && charges ? (
+      {canInvoice && shown ? (
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_20rem]">
           <Panel title="Note">
             <div className="space-y-4 text-sm">
@@ -873,11 +932,11 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
           </Panel>
           <Panel title="Payment Summary">
             <dl className="space-y-1 text-sm">
-              <Amount label="Grand Total" value={charges.grandTotal} />
-              <Amount label="Paid Amount" value={charges.paid} />
+              <Amount label="Grand Total" value={shown.grandTotal} />
+              <Amount label="Paid Amount" value={shown.paid} />
               <Amount
                 label="Balance Amount"
-                value={Math.max(0, charges.grandTotal - charges.paid)}
+                value={Math.max(0, shown.grandTotal - shown.paid)}
                 total
               />
             </dl>
@@ -995,7 +1054,11 @@ function Notice({
   );
 }
 
-/** Self Pickup · Internal Delivery · 3rd Party Delivery, in one bar. */
+/**
+ * Self Pickup · Internal Delivery · 3rd Party Delivery, in one row. On a
+ * phone the labels shorten to Self · Internal · Third Party so the three
+ * stay on one line (client 2026-12-18).
+ */
 function DeliveryModeBar({
   value,
   onChange,
@@ -1005,16 +1068,30 @@ function DeliveryModeBar({
   onChange: (value: DeliveryOption) => void;
   disabled?: boolean;
 }) {
-  const options: { value: DeliveryOption; label: string; soon?: boolean }[] = [
-    { value: "self_pickup", label: "Self Pickup" },
-    { value: "internal_delivery", label: "Internal Delivery" },
-    { value: "third_party", label: "3rd Party Delivery", soon: true },
+  const isMobile = useIsMobile();
+  const options: {
+    value: DeliveryOption;
+    label: string;
+    short: string;
+    soon?: boolean;
+  }[] = [
+    { value: "self_pickup", label: "Self Pickup", short: "Self" },
+    { value: "internal_delivery", label: "Internal Delivery", short: "Internal" },
+    {
+      value: "third_party",
+      label: "3rd Party Delivery",
+      short: "Third Party",
+      soon: true,
+    },
   ];
   return (
     <div
       role="radiogroup"
       aria-label="Delivery mode"
-      className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border bg-card px-4 py-3"
+      className={cn(
+        "flex flex-nowrap items-center",
+        isMobile ? "justify-between gap-2" : "gap-x-6",
+      )}
     >
       {options.map((option) => {
         const selected = value === option.value;
@@ -1025,9 +1102,10 @@ function DeliveryModeBar({
             role="radio"
             aria-checked={selected}
             disabled={disabled || option.soon}
-            title={option.soon ? "Coming soon" : undefined}
+            title={option.soon ? `${option.label}: coming soon` : option.label}
+            aria-label={option.label}
             onClick={() => onChange(option.value)}
-            className="flex items-center gap-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span
               className={cn(
@@ -1041,8 +1119,8 @@ function DeliveryModeBar({
                 <span className="size-1.5 rounded-full bg-white" />
               ) : null}
             </span>
-            {option.label}
-            {option.soon ? (
+            {isMobile ? option.short : option.label}
+            {option.soon && !isMobile ? (
               <span className="text-xs font-normal text-muted-foreground">
                 (coming soon)
               </span>
