@@ -68,6 +68,14 @@ export async function lockPaymentBillNo(tx: any, ownerId: string) {
 }
 
 /**
+ * What an invoice can still be owed: its total less anything returned, so a
+ * cancelled (returned) invoice owes nothing (client 2026-12-18 Returns).
+ */
+function owedTotal(item: { total: string; returned: string | null }) {
+  return Math.max(0, Number(item.total) - Number(item.returned ?? 0));
+}
+
+/**
  * Each order's invoices, oldest first, with what is still due on each: the
  * order's recorded allocations first, then its other payments oldest first
  * (the rule Payment History uses, so both always agree).
@@ -85,6 +93,7 @@ export async function orderInvoiceDues(
     invoiceNumber: string;
     createdAt: Date;
     total: string;
+    returned: string | null;
   }> = await tx
     .select({
       id: invoice.id,
@@ -92,6 +101,7 @@ export async function orderInvoiceDues(
       invoiceNumber: invoice.invoiceNumber,
       createdAt: invoice.createdAt,
       total: invoice.grandTotal,
+      returned: invoice.returnAmount,
     })
     .from(invoice)
     .where(inArray(invoice.orderId, orderIds))
@@ -154,7 +164,7 @@ export async function orderInvoiceDues(
   for (const item of invoices) {
     if (item.orderId == null) continue;
     const list = splitInvoices.get(item.orderId) ?? [];
-    list.push({ id: item.id, total: Number(item.total) });
+    list.push({ id: item.id, total: owedTotal(item) });
     splitInvoices.set(item.orderId, list);
   }
   const open = openInvoiceBalances(
@@ -237,9 +247,7 @@ export async function payOrderInvoices(
 
   const wanted = [...new Set(input.invoiceIds)];
   if (wanted.length === 0) throw new Error("Select at least one invoice");
-  const dues = (await orderInvoiceDues(tx, [input.orderId])).get(
-    input.orderId,
-  );
+  const dues = (await orderInvoiceDues(tx, [input.orderId])).get(input.orderId);
   const selected = wanted.map((id) => dues?.find((item) => item.id === id));
   if (selected.some((item) => !item)) {
     throw new Error("An invoice does not belong to this order");
