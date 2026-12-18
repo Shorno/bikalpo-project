@@ -33,14 +33,27 @@ import { orpc } from "@/utils/orpc";
  * suppliers, under Purchase Management, view only. A row opens a full-screen
  * detail laid out like the Purchase Order detail.
  */
-export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
+type Portal = "warehouse" | "shopOwner";
+
+/** Both portals serve the same shapes; the retailer's are scoped to its shop. */
+function returnsApi(portal: Portal) {
+  return portal === "warehouse" ? orpc.warehouse : orpc.shopOwner;
+}
+
+export function OwnerReturnsPage({
+  side,
+  portal = "warehouse",
+}: {
+  side: "sales" | "purchase";
+  portal?: Portal;
+}) {
   const isMobile = useIsMobile();
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
   const partyLabel = side === "sales" ? "Customer" : "Supplier";
 
   const list = useQuery(
-    orpc.warehouse.getOwnerReturns.queryOptions({
+    returnsApi(portal).getOwnerReturns.queryOptions({
       input: { side, search: search.trim() || undefined },
     }),
   );
@@ -113,7 +126,9 @@ export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
                   <p className="font-medium">No returns yet</p>
                   <p className="text-sm text-muted-foreground">
                     {side === "sales"
-                      ? "Cancel an undelivered invoice with Order Cancel on its Invoicing page, and it shows here."
+                      ? portal === "warehouse"
+                        ? "Cancel an undelivered invoice with Order Cancel on its Invoicing page, and it shows here."
+                        : "Cancel an undelivered invoice with Order Cancel on Dispatch Orders, and it shows here."
                       : "When a supplier cancels one of your invoices, it shows here."}
                   </p>
                 </TableCell>
@@ -176,6 +191,7 @@ export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
         >
           {openId != null ? (
             <ReturnDetail
+              portal={portal}
               returnId={openId}
               isMobile={isMobile}
               onClose={() => setOpenId(null)}
@@ -188,17 +204,21 @@ export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
 }
 
 function ReturnDetail({
+  portal,
   returnId,
   isMobile,
   onClose,
 }: {
+  portal: Portal;
   returnId: number;
   isMobile: boolean;
   onClose: () => void;
 }) {
   const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null);
   const query = useQuery(
-    orpc.warehouse.getOwnerReturnDetail.queryOptions({ input: { returnId } }),
+    returnsApi(portal).getOwnerReturnDetail.queryOptions({
+      input: { returnId },
+    }),
   );
   const detail = query.data;
 

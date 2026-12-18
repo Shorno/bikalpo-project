@@ -9,10 +9,7 @@
  * - Inventory and pricing management
  */
 
-import {
-  loadPrintLabels,
-  printLabelsInput,
-} from "./helpers/print-labels";
+import { loadPrintLabels, printLabelsInput } from "./helpers/print-labels";
 import { auth, setCredentialPassword } from "@bikalpo-project/auth";
 import {
   getLoginSessionExpiresAt,
@@ -112,7 +109,10 @@ import {
   publicProcedure,
   shopOwnerProcedure,
   shopPermissionProcedure,
+  shopPortalProcedure,
 } from "../index";
+import { requireShopPermission } from "../shop-authorization";
+import { databaseShopRoleGrantRepository } from "../shop-role-grant-repository";
 import { nextOrderNumber } from "../services/order-id";
 import { assertCheckoutPaymentSelectionAllowed } from "../services/checkout-domain";
 import { assertCheckoutQuoteMatches } from "../services/checkout-quote";
@@ -225,6 +225,14 @@ import {
   retailerShopProfileSchema,
 } from "./helpers/retailer-profile-fields";
 import { completeSelfPickupInvoice } from "./helpers/self-pickup";
+import {
+  cancelInvoiceAsReturn,
+  completeInvoiceByOwner,
+} from "../services/invoice-owner-actions";
+import {
+  getOwnerReturnDetail,
+  listOwnerReturns,
+} from "../services/owner-returns";
 import { loadStructuredBrandStockRows } from "./helpers/structured-stock-data";
 import {
   buildStructuredStockDetail,
@@ -928,7 +936,8 @@ const managementQueries = {
           .number()
           .int()
           .refine(
-            (days) => (EXPIRY_ALERT_DAY_OPTIONS as readonly number[]).includes(days),
+            (days) =>
+              (EXPIRY_ALERT_DAY_OPTIONS as readonly number[]).includes(days),
             "Choose one of the alert options",
           ),
       }),
@@ -7485,6 +7494,127 @@ const incomingOrderQueries = {
       };
     }),
 
+  /**
+   * Order Complete by the retailer, no rider (client 2026-12-18): a delivery
+   * invoice is handed over and paid, with any Exchange empties taken back.
+   * Self pickup keeps its code (verifyIncomingSelfPickup).
+   */
+  completeIncomingInvoice: permission("shop_delivery_management", "update")
+    .route({
+      method: "POST",
+      path: "/shop-owner/incoming-orders/complete",
+      tags: ["Shop Owner", "Delivery Management"],
+      summary: "Complete a consumer invoice without a rider",
+    })
+    .input(
+      z.object({
+        invoiceId: z.number().int().positive(),
+        acceptedReturns: z
+          .array(
+            z.object({
+              orderItemId: z.number().int().positive(),
+              quantity: z.number().int().min(0),
+            }),
+          )
+          .default([]),
+        handoffBalancePaid: z.boolean().default(false),
+        handoffPaymentMethod: z.string().trim().max(30).optional(),
+        handoffPaymentReference: z.string().trim().max(150).optional(),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      completeInvoiceByOwner({
+        owner: { kind: "shop", id: shopTenantId(context.session.user) },
+        invoiceId: input.invoiceId,
+        handoff: {
+          acceptedReturns: input.acceptedReturns,
+          handoffBalancePaid: input.handoffBalancePaid,
+          handoffPaymentMethod: input.handoffPaymentMethod,
+          handoffPaymentReference: input.handoffPaymentReference,
+        },
+      }),
+    ),
+
+  /**
+   * Order Cancel by the retailer (client 2026-12-18): an undelivered consumer
+   * invoice becomes a full return.
+   */
+  cancelIncomingInvoice: permission("shop_delivery_management", "update")
+    .route({
+      method: "POST",
+      path: "/shop-owner/incoming-orders/cancel-invoice",
+      tags: ["Shop Owner", "Delivery Management"],
+      summary: "Cancel an undelivered consumer invoice as a full return",
+    })
+    .input(
+      z.object({
+        invoiceId: z.number().int().positive(),
+        reason: z.string().trim().min(3).max(500),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      cancelInvoiceAsReturn({
+        owner: { kind: "shop", id: shopTenantId(context.session.user) },
+        actorId: context.session.user.id,
+        invoiceId: input.invoiceId,
+        reason: input.reason,
+      }),
+    ),
+
+  /**
+   * Returns per invoice (client 2026-12-18): "sales" what consumers returned,
+   * "purchase" (view only) what its suppliers took back.
+   */
+  // Sales side needs Sales, purchase side Purchase Orders (checked below).
+  getOwnerReturns: shopPortalProcedure
+    .route({
+      method: "GET",
+      path: "/shop-owner/owner-returns",
+      tags: ["Shop Owner"],
+      summary: "Returns per invoice, sales or purchase side",
+    })
+    .input(
+      z.object({
+        side: z.enum(["sales", "purchase"]),
+        search: z.string().max(100).optional(),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      await requireShopPermission(
+        context.session.user,
+        input.side === "sales" ? "shop_sales" : "shop_purchase_orders",
+        "view",
+        databaseShopRoleGrantRepository,
+      );
+      return listOwnerReturns({
+        owner: { kind: "shop", id: shopTenantId(context.session.user) },
+        side: input.side,
+        search: input.search,
+      });
+    }),
+
+  getOwnerReturnDetail: shopPortalProcedure
+    .route({
+      method: "GET",
+      path: "/shop-owner/owner-returns/{returnId}",
+      tags: ["Shop Owner"],
+      summary: "One return, laid out like the Purchase Order detail",
+    })
+    .input(z.object({ returnId: z.coerce.number().int().positive() }))
+    .handler(async ({ context, input }) => {
+      const detail = await getOwnerReturnDetail({
+        owner: { kind: "shop", id: shopTenantId(context.session.user) },
+        returnId: input.returnId,
+      });
+      await requireShopPermission(
+        context.session.user,
+        detail.side === "sales" ? "shop_sales" : "shop_purchase_orders",
+        "view",
+        databaseShopRoleGrantRepository,
+      );
+      return detail;
+    }),
+
   verifyIncomingSelfPickup: permission("shop_delivery_management", "update")
     .route({
       method: "POST",
@@ -10969,10 +11099,7 @@ const publicCatalogEndpoints = {
 // ────────────────────────────────────────────────────────────────
 
 type RetailerProductStockStatus =
-  | "in_stock"
-  | "attention"
-  | "out_of_stock"
-  | "setup_required";
+  "in_stock" | "attention" | "out_of_stock" | "setup_required";
 
 function resolveRetailerProductStockStatus(
   variants: StructuredStockVariant[],
@@ -11124,7 +11251,10 @@ const shopProductEndpoints = {
   getPrintLabels: permission("shop_products", "view")
     .input(printLabelsInput)
     .handler(({ context, input }) =>
-      loadPrintLabels({ ownerType: "shop", ownerId: shopTenantId(context.session.user) }, input),
+      loadPrintLabels(
+        { ownerType: "shop", ownerId: shopTenantId(context.session.user) },
+        input,
+      ),
     ),
 
   /** Catalog product page: an admin brand product without prices, and the seller's own copy. */
@@ -11166,7 +11296,10 @@ const shopProductEndpoints = {
   addCatalogBrandProduct: permission("shop_product_catalog", "update")
     .input(z.object({ productId: z.number().int().positive() }))
     .handler(async ({ context, input }) => {
-      const owner = { ownerType: "shop" as const, ownerId: shopTenantId(context.session.user) };
+      const owner = {
+        ownerType: "shop" as const,
+        ownerId: shopTenantId(context.session.user),
+      };
       const plan = await catalogBrandProductAddInput(owner, input.productId);
       if (!plan) {
         throw new ORPCError("NOT_FOUND", { message: "Product not found" });
@@ -11174,10 +11307,15 @@ const shopProductEndpoints = {
       if (plan.configure === null) return { productId: plan.ownProductId };
       if (!plan.configure.brands[0]?.variants.length) {
         throw new ORPCError("BAD_REQUEST", {
-          message: "This brand has no sizes yet. Use the Add page to choose them.",
+          message:
+            "This brand has no sizes yet. Use the Add page to choose them.",
         });
       }
-      await call(shopProductConfigEndpoints.configureShopCoreProducts, { ...plan.configure }, { context });
+      await call(
+        shopProductConfigEndpoints.configureShopCoreProducts,
+        { ...plan.configure },
+        { context },
+      );
 
       const added = await catalogBrandProductAddInput(owner, input.productId);
       if (!added?.ownProductId) {

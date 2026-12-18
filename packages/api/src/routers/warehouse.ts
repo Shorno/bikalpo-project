@@ -4191,7 +4191,7 @@ const orderQueries = {
     )
     .handler(async ({ context, input }) =>
       listOwnerReturns({
-        warehouseId: context.session.user.id,
+        owner: { kind: "warehouse", id: context.session.user.id },
         side: input.side,
         search: input.search,
       }),
@@ -4207,7 +4207,7 @@ const orderQueries = {
     .input(z.object({ returnId: z.coerce.number().int().positive() }))
     .handler(async ({ context, input }) =>
       getOwnerReturnDetail({
-        warehouseId: context.session.user.id,
+        owner: { kind: "warehouse", id: context.session.user.id },
         returnId: input.returnId,
       }),
     ),
@@ -4222,7 +4222,7 @@ const orderQueries = {
     .input(z.object({ invoiceId: z.number().int().positive() }))
     .handler(async ({ context, input }) =>
       completeInvoiceByOwner({
-        warehouseId: context.session.user.id,
+        owner: { kind: "warehouse", id: context.session.user.id },
         invoiceId: input.invoiceId,
       }),
     ),
@@ -4246,7 +4246,7 @@ const orderQueries = {
     )
     .handler(async ({ context, input }) =>
       cancelInvoiceAsReturn({
-        warehouseId: context.session.user.id,
+        owner: { kind: "warehouse", id: context.session.user.id },
         actorId: context.session.user.id,
         invoiceId: input.invoiceId,
         reason: input.reason,

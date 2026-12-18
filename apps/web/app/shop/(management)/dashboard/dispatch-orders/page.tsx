@@ -170,9 +170,13 @@ export default function RetailDispatchOrdersPage() {
                       <FileText className="mr-2 h-4 w-4" />
                       {order.status === "ready_for_dispatch"
                         ? "Dispatch"
-                        : order.invoice?.fulfillmentMode === "self_pickup" &&
-                            order.invoice.deliveryStatus !== "delivered"
-                          ? "Complete Pickup"
+                        : order.invoice &&
+                            !["delivered", "returned"].includes(
+                              order.invoice.deliveryStatus,
+                            )
+                          ? order.invoice.fulfillmentMode === "self_pickup"
+                            ? "Complete Pickup"
+                            : "Complete / Cancel"
                           : "Review"}
                     </Button>
                   </TableCell>

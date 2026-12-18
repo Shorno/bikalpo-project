@@ -11,33 +11,41 @@ import {
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, count, eq, sql } from "drizzle-orm";
+import type { FulfillmentOwner } from "../routers/helpers/fulfillment-owner";
 import {
   settleOrderProgress,
   syncOrderFromDeliveredInvoice,
 } from "../routers/helpers/invoice-fulfillment";
+import {
+  type RetailerCylinderHandoffInput,
+  settleRetailerCylinderHandoff,
+} from "../routers/helpers/retailer-cylinder-handoff";
 
 /**
  * What the owner can do to an invoice himself, without a rider (client
  * 2026-12-18): complete it, or cancel it as a full return. The rider's own
- * delivery and return flow is untouched.
+ * delivery and return flow is untouched. The owner is a wholesaler (its B2B
+ * invoices) or a retailer (its invoices to consumers).
  */
+
+type InvoiceOwner = Extract<FulfillmentOwner, { kind: "warehouse" | "shop" }>;
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const ENDED = new Set(["delivered", "returned"]);
 const round = (value: number) => Math.round(value * 100) / 100;
 
-async function loadOwnInvoice(tx: Tx, warehouseId: string, invoiceId: number) {
+async function loadOwnInvoice(tx: Tx, owner: InvoiceOwner, invoiceId: number) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${invoiceId})`);
   const row = await tx.query.invoice.findFirst({
     where: eq(invoice.id, invoiceId),
     with: { items: true, order: { with: { items: true } } },
   });
-  if (
-    !row?.order ||
-    row.order.warehouseId !== warehouseId ||
-    row.order.orderType !== "b2b"
-  ) {
+  const owns =
+    owner.kind === "warehouse"
+      ? row?.order?.warehouseId === owner.id && row.order.orderType === "b2b"
+      : row?.order?.shopId === owner.id && row.order.orderType === "b2c";
+  if (!row?.order || !owns) {
     throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
   }
   if (ENDED.has(row.deliveryStatus)) {
@@ -107,20 +115,24 @@ async function closeDeliveryLink(
  * Order Complete for an internal-delivery invoice: delivered, as the rider
  * would mark it. A self-pickup invoice still needs the customer's code.
  */
-export async function completeInvoiceByOwner(input: {
-  warehouseId: string;
+export type CompleteInvoiceInput = {
+  owner: InvoiceOwner;
   invoiceId: number;
-}) {
+  /** Retailer only: the Exchange empties taken back at the handoff. */
+  handoff?: RetailerCylinderHandoffInput;
+};
+
+export async function completeInvoiceByOwner(input: CompleteInvoiceInput) {
   return db.transaction((tx) => completeInvoiceByOwnerTx(tx, input));
 }
 
 /** The completion inside a caller's transaction. */
 export async function completeInvoiceByOwnerTx(
   tx: Tx,
-  input: { warehouseId: string; invoiceId: number },
+  input: CompleteInvoiceInput,
 ) {
   {
-    const row = await loadOwnInvoice(tx, input.warehouseId, input.invoiceId);
+    const row = await loadOwnInvoice(tx, input.owner, input.invoiceId);
     if (row.fulfillmentMode === "self_pickup") {
       throw new ORPCError("BAD_REQUEST", {
         message: "A self pickup needs the customer's pickup code",
@@ -132,14 +144,36 @@ export async function completeInvoiceByOwnerTx(
       });
     }
 
+    const retailer = input.owner.kind === "shop";
+    // A consumer handoff settles Exchange empties and consumes the shop's
+    // reserved stock, as the rider's delivery and the pickup do.
+    if (retailer) {
+      await settleRetailerCylinderHandoff(tx, {
+        shopId: input.owner.id,
+        invoiceId: row.id,
+        actorId: input.owner.id,
+        ...input.handoff,
+      });
+    }
     await closeDeliveryLink(tx, row.id, "delivered");
     await tx
       .update(invoice)
-      .set({ deliveryStatus: "delivered", deliveredAt: new Date() })
+      .set({
+        deliveryStatus: "delivered",
+        deliveredAt: new Date(),
+        ...(retailer ? { paymentStatus: "collected" as const } : {}),
+      })
       .where(eq(invoice.id, row.id));
     const sync = await syncOrderFromDeliveredInvoice(tx, row.id, {
-      markReceived: false,
+      // A consumer has it in hand; a wholesaler's buyer receives from its PO.
+      markReceived: retailer,
     });
+    if (retailer) {
+      await tx
+        .update(order)
+        .set({ paymentStatus: "paid" })
+        .where(eq(order.id, row.order.id));
+    }
 
     return {
       success: true,
@@ -158,7 +192,7 @@ export async function completeInvoiceByOwnerTx(
  * (Finance comes later).
  */
 export type CancelInvoiceInput = {
-  warehouseId: string;
+  owner: InvoiceOwner;
   actorId: string;
   invoiceId: number;
   reason: string;
@@ -174,8 +208,9 @@ export async function cancelInvoiceAsReturnTx(
   input: CancelInvoiceInput,
 ) {
   {
-    const row = await loadOwnInvoice(tx, input.warehouseId, input.invoiceId);
+    const row = await loadOwnInvoice(tx, input.owner, input.invoiceId);
     const parent = row.order;
+    const wholesale = input.owner.kind === "warehouse";
     const linesById = new Map(parent.items.map((item) => [item.id, item]));
 
     let restocked = 0;
@@ -199,7 +234,7 @@ export async function cancelInvoiceAsReturnTx(
               : line.quantity,
         );
         const cartons =
-          orderLine.quantityUnit === "carton"
+          wholesale && orderLine.quantityUnit === "carton"
             ? await tx.query.carton.findMany({
                 where: and(
                   eq(carton.reservedForOrderItemId, orderLine.id),
@@ -225,8 +260,8 @@ export async function cancelInvoiceAsReturnTx(
           })
           .where(
             and(
-              eq(inventory.ownerType, "warehouse"),
-              eq(inventory.ownerId, input.warehouseId),
+              eq(inventory.ownerType, input.owner.kind),
+              eq(inventory.ownerId, input.owner.id),
               eq(inventory.variantId, orderLine.variantId),
             ),
           )
@@ -315,7 +350,9 @@ export async function cancelInvoiceAsReturnTx(
     const fresh = await tx.query.order.findFirst({
       where: eq(order.id, parent.id),
     });
-    if (fresh) await settleOrderProgress(tx, fresh, { markReceived: false });
+    if (fresh) {
+      await settleOrderProgress(tx, fresh, { markReceived: !wholesale });
+    }
 
     return {
       success: true,

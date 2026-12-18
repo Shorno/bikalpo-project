@@ -181,10 +181,7 @@ export const SHOP_PERMISSION_PAGES: readonly ShopPermissionPage[] = [
     "Stock Control",
     "/dashboard/stock",
     "Stock overview, receipts, expiry, and conversions.",
-    [
-      { pattern: "/dashboard/stock" },
-      { pattern: "/dashboard/inventory" },
-    ],
+    [{ pattern: "/dashboard/stock" }, { pattern: "/dashboard/inventory" }],
   ),
   page(
     "shop_stock_adjustment",
@@ -233,6 +230,8 @@ export const SHOP_PERMISSION_PAGES: readonly ShopPermissionPage[] = [
       { pattern: "/dashboard/purchases/manual" },
       // Estimates received from wholesalers (client 2026-12-14).
       { pattern: "/dashboard/estimates" },
+      // Invoices its suppliers took back (client 2026-12-18).
+      { pattern: "/dashboard/purchase-returns" },
     ],
   ),
   page(
@@ -255,6 +254,11 @@ export const SHOP_PERMISSION_PAGES: readonly ShopPermissionPage[] = [
     "Sales",
     "/dashboard/sales",
     "Counter-sale history, collections, and voids.",
+    [
+      { pattern: "/dashboard/sales" },
+      // Invoices its consumers returned (client 2026-12-18).
+      { pattern: "/dashboard/sales-returns" },
+    ],
   ),
   page(
     "shop_daybook",

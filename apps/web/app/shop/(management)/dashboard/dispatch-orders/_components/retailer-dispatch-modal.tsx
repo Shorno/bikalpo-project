@@ -1,6 +1,14 @@
 "use client";
 
-import { KeyRound, Loader2, Store, Truck } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import {
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  Store,
+  Truck,
+  XCircle,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -17,11 +25,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import {
   useConfigureIncomingOrderFulfillment,
   useCreateIncomingOrderInvoice,
   useVerifyIncomingSelfPickup,
 } from "@/hooks/use-shop-owner-api";
+import { orpc } from "@/utils/orpc";
 
 type RetailDispatchOrder = {
   id: number;
@@ -62,11 +72,24 @@ export function RetailerDispatchModal({
   const createInvoice = useCreateIncomingOrderInvoice();
   const configureInvoice = useConfigureIncomingOrderFulfillment();
   const verifyPickup = useVerifyIncomingSelfPickup();
+  // The owner's own Order Complete / Order Cancel, no rider (client 2026-12-18).
+  const completeInvoice = useMutation({
+    mutationFn: (
+      input: Parameters<typeof orpc.shopOwner.completeIncomingInvoice.call>[0],
+    ) => orpc.shopOwner.completeIncomingInvoice.call(input),
+  });
+  const cancelInvoice = useMutation({
+    mutationFn: (input: { invoiceId: number; reason: string }) =>
+      orpc.shopOwner.cancelIncomingInvoice.call(input),
+  });
+  const [cancelReason, setCancelReason] = useState("");
   const [fulfillmentMode, setFulfillmentMode] = useState<
     "delivery" | "self_pickup"
   >("delivery");
   const [otp, setOtp] = useState("");
-  const [step, setStep] = useState<"select" | "verify">("select");
+  const [step, setStep] = useState<"select" | "verify" | "complete" | "cancel">(
+    "select",
+  );
   const [acceptedById, setAcceptedById] = useState<Record<number, number>>({});
   const [balancePaid, setBalancePaid] = useState(false);
   const [handoffPaymentMethod, setHandoffPaymentMethod] = useState("cash");
@@ -95,13 +118,20 @@ export function RetailerDispatchModal({
   const isPending =
     createInvoice.isPending ||
     configureInvoice.isPending ||
-    verifyPickup.isPending;
+    verifyPickup.isPending ||
+    completeInvoice.isPending ||
+    cancelInvoice.isPending;
+  // An invoice not yet handed over or returned: the owner can complete or
+  // cancel it himself.
+  const openInvoice =
+    !!order?.invoice &&
+    !["delivered", "returned"].includes(order.invoice.deliveryStatus);
   const isExistingPickup =
-    order?.invoice?.fulfillmentMode === "self_pickup" &&
-    order.invoice.deliveryStatus !== "delivered";
+    openInvoice && order?.invoice?.fulfillmentMode === "self_pickup";
   const deliveryLocked =
     order?.invoice?.fulfillmentMode === "internal_delivery" ||
     order?.invoice?.fulfillmentMode === "delivery";
+  const isExistingDelivery = openInvoice && deliveryLocked;
   const isConfigure =
     order?.status === "invoiced" &&
     !!order.invoice &&
@@ -125,11 +155,54 @@ export function RetailerDispatchModal({
     setBalancePaid(false);
     setHandoffPaymentMethod("cash");
     setHandoffPaymentReference("");
-    setStep(isExistingPickup ? "verify" : "select");
-  }, [open, order, isExistingPickup]);
+    setCancelReason("");
+    setStep(
+      isExistingPickup ? "verify" : isExistingDelivery ? "complete" : "select",
+    );
+  }, [open, order, isExistingPickup, isExistingDelivery]);
+
+  const handoffInput = () => ({
+    acceptedReturns: exchangeLines.map((line) => ({
+      orderItemId: line.orderItemId,
+      quantity: acceptedById[line.orderItemId] ?? 0,
+    })),
+    handoffBalancePaid: balancePaid,
+    handoffPaymentMethod: handoffBalance > 0 ? handoffPaymentMethod : undefined,
+    handoffPaymentReference:
+      handoffBalance > 0 && handoffPaymentReference
+        ? handoffPaymentReference
+        : undefined,
+  });
+  const done = (message: string) => {
+    toast.success(message);
+    onSuccess();
+    onOpenChange(false);
+  };
 
   const handleSubmit = () => {
     if (!order) return;
+    if (step === "cancel") {
+      if (!order.invoice || cancelReason.trim().length < 3) return;
+      cancelInvoice.mutate(
+        { invoiceId: order.invoice.id, reason: cancelReason.trim() },
+        {
+          onSuccess: (result) => done(result.message),
+          onError: (error) => toast.error(error.message),
+        },
+      );
+      return;
+    }
+    if (step === "complete") {
+      if (!order.invoice) return;
+      completeInvoice.mutate(
+        { invoiceId: order.invoice.id, ...handoffInput() },
+        {
+          onSuccess: (result) => done(result.message),
+          onError: (error) => toast.error(error.message),
+        },
+      );
+      return;
+    }
     if (step === "verify") {
       if (!order.invoice || otp.length !== 4) {
         toast.error("Enter the consumer's 4-digit pickup OTP");
@@ -200,16 +273,52 @@ export function RetailerDispatchModal({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {step === "verify" ? "Complete self pickup" : "Dispatch order"}
+            {step === "verify"
+              ? "Complete self pickup"
+              : step === "complete"
+                ? `Complete ${order?.invoice?.invoiceNumber ?? "order"}`
+                : step === "cancel"
+                  ? `Cancel ${order?.invoice?.invoiceNumber ?? "order"}?`
+                  : "Dispatch order"}
           </DialogTitle>
           <DialogDescription>
             {step === "verify"
               ? "Ask the consumer to show the Pickup OTP only after the products are physically handed over."
-              : "Create one full invoice and choose how the consumer will receive it."}
+              : step === "complete"
+                ? "Hand it over yourself, without a delivery man. This records the payment and marks the order delivered and received."
+                : step === "cancel"
+                  ? "The whole invoice is returned: its stock goes back to your shop, its amount comes off the consumer's due, and it shows under Sales → Returns."
+                  : "Create one full invoice and choose how the consumer will receive it."}
           </DialogDescription>
         </DialogHeader>
 
-        {step === "verify" ? (
+        {step === "cancel" ? (
+          <Textarea
+            value={cancelReason}
+            maxLength={500}
+            onChange={(event) => setCancelReason(event.target.value)}
+            placeholder="Reason, e.g. the consumer didn't take the order"
+            aria-label="Reason"
+            className="min-h-20"
+          />
+        ) : step === "complete" ? (
+          <CylinderHandoffFields
+            acceptedById={acceptedById}
+            balancePaid={balancePaid}
+            lines={exchangeLines}
+            onAcceptedChange={(orderItemId, quantity) =>
+              setAcceptedById((current) => ({
+                ...current,
+                [orderItemId]: quantity,
+              }))
+            }
+            onBalancePaidChange={setBalancePaid}
+            onPaymentMethodChange={setHandoffPaymentMethod}
+            onPaymentReferenceChange={setHandoffPaymentReference}
+            paymentMethod={handoffPaymentMethod}
+            paymentReference={handoffPaymentReference}
+          />
+        ) : step === "verify" ? (
           <div className="space-y-4">
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
               <div className="flex items-start gap-3">
@@ -292,37 +401,72 @@ export function RetailerDispatchModal({
           </div>
         )}
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={isPending}
-          >
-            Close
-          </Button>
-          <Button
-            type="button"
-            onClick={handleSubmit}
-            disabled={
-              isPending ||
-              (step === "verify" &&
-                (otp.length !== 4 || (handoffBalance > 0 && !balancePaid)))
-            }
-          >
-            {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {step === "verify"
-              ? "Verify Pickup"
-              : deliveryLocked
-                ? "Close"
-                : isConfigure
-                  ? fulfillmentMode === "self_pickup"
-                    ? "Set Self Pickup"
-                    : "Send to Delivery"
-                  : fulfillmentMode === "self_pickup"
-                    ? "Create Pickup Invoice"
-                    : "Create Delivery Invoice"}
-          </Button>
+        <DialogFooter className="sm:justify-between">
+          {openInvoice && step !== "cancel" ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+              onClick={() => setStep("cancel")}
+              disabled={isPending}
+            >
+              <XCircle className="mr-2 h-4 w-4" />
+              Order Cancel
+            </Button>
+          ) : (
+            <span className="hidden sm:block" />
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                step === "cancel"
+                  ? setStep(
+                      isExistingPickup
+                        ? "verify"
+                        : isExistingDelivery
+                          ? "complete"
+                          : "select",
+                    )
+                  : onOpenChange(false)
+              }
+              disabled={isPending}
+            >
+              {step === "cancel" ? "Back" : "Close"}
+            </Button>
+            <Button
+              type="button"
+              variant={step === "cancel" ? "destructive" : "default"}
+              onClick={handleSubmit}
+              disabled={
+                isPending ||
+                (step === "cancel" && cancelReason.trim().length < 3) ||
+                (step === "complete" && handoffBalance > 0 && !balancePaid) ||
+                (step === "verify" &&
+                  (otp.length !== 4 || (handoffBalance > 0 && !balancePaid)))
+              }
+            >
+              {isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : step === "verify" || step === "complete" ? (
+                <CheckCircle2 className="mr-2 h-4 w-4" />
+              ) : null}
+              {step === "cancel"
+                ? "Order Cancel"
+                : step === "verify" || step === "complete"
+                  ? "Order Complete"
+                  : deliveryLocked
+                    ? "Close"
+                    : isConfigure
+                      ? fulfillmentMode === "self_pickup"
+                        ? "Set Self Pickup"
+                        : "Send to Delivery"
+                      : fulfillmentMode === "self_pickup"
+                        ? "Create Pickup Invoice"
+                        : "Create Delivery Invoice"}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

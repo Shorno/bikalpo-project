@@ -13,14 +13,25 @@ import { orderLineSize } from "../routers/helpers/product-codes";
 
 export type ReturnSide = "sales" | "purchase";
 
-function sideScope(side: ReturnSide, warehouseId: string): SQL {
-  return side === "sales"
-    ? and(eq(order.warehouseId, warehouseId), eq(order.orderType, "b2b"))!
-    : and(
-        eq(order.userId, warehouseId),
-        eq(order.orderType, "b2b"),
-        isNotNull(order.warehouseId),
-      )!;
+/** A wholesaler, or a retailer (by its shop tenant id). */
+export type ReturnOwner = { kind: "warehouse" | "shop"; id: string };
+
+function sideScope(side: ReturnSide, owner: ReturnOwner): SQL {
+  if (side === "sales") {
+    return owner.kind === "warehouse"
+      ? and(eq(order.warehouseId, owner.id), eq(order.orderType, "b2b"))!
+      : and(eq(order.shopId, owner.id), eq(order.orderType, "b2c"))!;
+  }
+  // Purchases: its own orders to a wholesaler.
+  return and(
+    eq(order.userId, owner.id),
+    eq(order.orderType, "b2b"),
+    isNotNull(order.warehouseId),
+  )!;
+}
+
+function sellerOf(row: { warehouseId: string | null; shopId: string | null }) {
+  return row.warehouseId ?? row.shopId ?? "";
 }
 
 async function partyNames(ids: string[]) {
@@ -52,7 +63,7 @@ export function returnNumber(id: number, createdAt: Date) {
 }
 
 export async function listOwnerReturns(input: {
-  warehouseId: string;
+  owner: ReturnOwner;
   side: ReturnSide;
   search?: string;
 }) {
@@ -68,11 +79,12 @@ export async function listOwnerReturns(input: {
       invoiceId: orderReturn.invoiceId,
       orderNumber: order.orderNumber,
       buyerId: order.userId,
-      sellerId: order.warehouseId,
+      warehouseId: order.warehouseId,
+      shopId: order.shopId,
     })
     .from(orderReturn)
     .innerJoin(order, eq(order.id, orderReturn.orderId))
-    .where(sideScope(input.side, input.warehouseId))
+    .where(sideScope(input.side, input.owner))
     .orderBy(desc(orderReturn.createdAt))
     .limit(500);
 
@@ -89,18 +101,14 @@ export async function listOwnerReturns(input: {
     invoices.map((row) => [row.id, row.invoiceNumber]),
   );
   const names = await partyNames(
-    rows.map((row) =>
-      input.side === "sales" ? row.buyerId : (row.sellerId ?? ""),
-    ),
+    rows.map((row) => (input.side === "sales" ? row.buyerId : sellerOf(row))),
   );
 
   const term = input.search?.trim().toLowerCase();
   return rows
     .map((row) => {
       const party =
-        names.get(
-          input.side === "sales" ? row.buyerId : (row.sellerId ?? ""),
-        ) ?? null;
+        names.get(input.side === "sales" ? row.buyerId : sellerOf(row)) ?? null;
       return {
         id: row.id,
         returnNumber: returnNumber(row.id, row.createdAt),
@@ -132,7 +140,7 @@ export async function listOwnerReturns(input: {
 }
 
 export async function getOwnerReturnDetail(input: {
-  warehouseId: string;
+  owner: ReturnOwner;
   returnId: number;
 }) {
   const row = await db.query.orderReturn.findFirst({
@@ -157,9 +165,14 @@ export async function getOwnerReturnDetail(input: {
   const parent = row?.order;
   const side: ReturnSide | null = !parent
     ? null
-    : parent.warehouseId === input.warehouseId
+    : (
+          input.owner.kind === "warehouse"
+            ? parent.warehouseId === input.owner.id &&
+              parent.orderType === "b2b"
+            : parent.shopId === input.owner.id && parent.orderType === "b2c"
+        )
       ? "sales"
-      : parent.userId === input.warehouseId
+      : parent.userId === input.owner.id && parent.orderType === "b2b"
         ? "purchase"
         : null;
   if (!row || !parent || !side) {
@@ -168,7 +181,7 @@ export async function getOwnerReturnDetail(input: {
 
   const names = await partyNames([
     parent.userId,
-    parent.warehouseId ?? "",
+    sellerOf(parent),
     row.processedBy ?? "",
   ]);
   const inv = row.invoice;
@@ -206,8 +219,8 @@ export async function getOwnerReturnDetail(input: {
     orderId: parent.id,
     orderNumber: parent.orderNumber,
     customer: names.get(parent.userId) ?? { name: "Unknown", phone: null },
-    supplier: parent.warehouseId
-      ? (names.get(parent.warehouseId) ?? { name: "Unknown", phone: null })
+    supplier: sellerOf(parent)
+      ? (names.get(sellerOf(parent)) ?? { name: "Unknown", phone: null })
       : { name: "Bikalpo", phone: null },
     invoice: inv
       ? {

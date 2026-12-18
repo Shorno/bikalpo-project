@@ -19,6 +19,7 @@ import {
   PackageSearchIcon,
   PlusCircleIcon,
   ReceiptIcon,
+  RotateCcwIcon,
   SettingsIcon,
   ShoppingCartIcon,
   SmartphoneIcon,
@@ -94,6 +95,8 @@ const shopOwnerNavGroups: NavGroup[] = [
           { title: "Purchase Orders", url: `${D}/orders` },
           // Estimates wholesalers sent: Accept or Reject (client 2026-12-14).
           { title: "Estimates", url: `${D}/estimates` },
+          // Invoices its suppliers took back, view only (client 2026-12-18).
+          { title: "Returns", url: `${D}/purchase-returns` },
           { title: "Order Tracking", url: `${D}/orders/tracking` },
         ],
       },
@@ -149,6 +152,8 @@ const shopOwnerNavGroups: NavGroup[] = [
     items: [
       { title: "Point of Sale", url: `${D}/pos`, icon: ReceiptIcon },
       { title: "Sales", url: `${D}/sales`, icon: ShoppingCartIcon },
+      // Invoices its consumers returned (client 2026-12-18).
+      { title: "Returns", url: `${D}/sales-returns`, icon: RotateCcwIcon },
       { title: "Daybook", url: `${D}/daybook`, icon: BookOpenIcon },
       { title: "EMI Management", url: `${D}/emi`, icon: ReceiptIcon },
     ],
