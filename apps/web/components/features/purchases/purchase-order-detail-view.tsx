@@ -272,9 +272,9 @@ export function PurchaseOrderDetailView({
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
           {isMobile ? (
             <colgroup>
-              <col className="w-[52%]" />
-              <col className="w-[20%]" />
-              <col className="w-[28%]" />
+              <col className="w-[48%]" />
+              <col className="w-[18%]" />
+              <col className="w-[34%]" />
             </colgroup>
           ) : null}
           <TableHeader>
@@ -339,7 +339,9 @@ export function PurchaseOrderDetailView({
                     </TableCell>
                     <TableCell className="whitespace-normal text-right align-top tabular-nums">
                       <span className="block">{money(rate)}</span>
-                      <span className="block text-muted-foreground">
+                      {/* "× 3 Cylinder (5)" stays on one line, as the
+                          mobile document shows it. */}
+                      <span className="block whitespace-nowrap text-muted-foreground">
                         × {quantity}
                       </span>
                     </TableCell>

@@ -89,6 +89,11 @@ const toAmount = (value: string) => {
   const parsed = Number.parseFloat(value.replace(/,/g, ""));
   return Number.isFinite(parsed) ? parsed : 0;
 };
+/** "12 KG cylinder" → "12KG", the variant as the mobile document shows it. */
+const variantSize = (unitLabel: string) => {
+  const match = unitLabel.match(/(\d+(?:\.\d+)?)\s*([a-z]+)/i);
+  return match ? `${match[1]}${match[2].toUpperCase()}` : unitLabel;
+};
 const money = (value: number) =>
   `Tk${value.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
 
@@ -499,7 +504,105 @@ export default function AddStockPage() {
               Products in one entry share the batch and expiry above.
             </p>
           </div>
-          <div className="overflow-x-auto rounded-md border">
+          {/* Phone: one card per item, per the client's mobile document
+              (2026-12-18): the product (with New/Exchange) | variant | rate
+              in one row, the Product ID under it, and the quantity at the
+              right; trash at the top. */}
+          <div className="space-y-3 md:hidden">
+            {rows.map((row) => {
+              const selected = variantFor(row.inventoryId);
+              const type = entryMode === "exchange" ? "Exchange" : "New";
+              return (
+                <div className="rounded-md border p-3" key={row.id}>
+                  <div className="flex justify-end">
+                    <Button
+                      aria-label="Remove row"
+                      className="-mr-1 -mt-1 size-7"
+                      disabled={rows.length === 1}
+                      onClick={() =>
+                        setRows((current) =>
+                          current.filter((item) => item.id !== row.id),
+                        )
+                      }
+                      size="icon"
+                      variant="ghost"
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_3.75rem_5rem] items-start gap-2">
+                    <button
+                      className="flex min-h-9 min-w-0 items-center rounded-md border px-2 py-1.5 text-left text-sm hover:bg-muted/50"
+                      onClick={() => setPickerRowId(row.id)}
+                      type="button"
+                    >
+                      {selected ? (
+                        <span className="line-clamp-3 font-medium leading-snug">
+                          {selected.productName} - {type}
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 text-muted-foreground">
+                          <Plus className="size-4" /> Select product
+                        </span>
+                      )}
+                    </button>
+                    <div className="flex h-9 items-center truncate rounded-md border px-2 text-sm text-muted-foreground">
+                      {selected ? variantSize(selected.unitLabel) : "—"}
+                    </div>
+                    <Input
+                      aria-label="Rate"
+                      className="h-9 px-2 text-right tabular-nums"
+                      inputMode="decimal"
+                      onChange={(event) =>
+                        updateRow(row.id, "unitCost", event.target.value)
+                      }
+                      placeholder="Rate"
+                      value={row.unitCost}
+                    />
+                  </div>
+                  <div className="mt-2 flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1.5 pt-1 text-sm">
+                      <p className="text-muted-foreground">
+                        {type}{" "}
+                        <span className="tabular-nums">
+                          [ {selected?.productCode ?? "—"} ]
+                        </span>
+                      </p>
+                      {entryMode === "exchange" ? (
+                        <label className="flex items-center gap-2 whitespace-nowrap pl-3 text-muted-foreground">
+                          · Empty return
+                          <Input
+                            aria-label="Empty return quantity"
+                            className="h-8 w-16 text-center tabular-nums"
+                            inputMode="decimal"
+                            onChange={(event) =>
+                              updateRow(
+                                row.id,
+                                "exchangeQty",
+                                event.target.value,
+                              )
+                            }
+                            value={row.exchangeQty}
+                          />
+                        </label>
+                      ) : null}
+                    </div>
+                    <Input
+                      aria-label="Quantity"
+                      className="h-9 w-24 shrink-0 text-center tabular-nums"
+                      inputMode="decimal"
+                      onChange={(event) =>
+                        updateRow(row.id, "quantity", event.target.value)
+                      }
+                      placeholder="Qty"
+                      value={row.quantity}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="hidden overflow-x-auto rounded-md border md:block">
             <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
                 <tr>
