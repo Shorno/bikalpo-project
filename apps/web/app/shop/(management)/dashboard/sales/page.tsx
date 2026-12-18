@@ -45,6 +45,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { downloadRetailerPosReceipt } from "@/lib/retailer-pos-receipt";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
@@ -90,6 +91,7 @@ export default function RetailerSalesPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [selectedSaleId, setSelectedSaleId] = useState<number | null>(null);
+  const isMobile = useIsMobile();
   const [linkedInvoiceNo, setLinkedInvoiceNo] = useState("");
   const [collectOpen, setCollectOpen] = useState(false);
   const collectRequestId = useRef<string | null>(null);
@@ -210,6 +212,195 @@ export default function RetailerSalesPage() {
   });
 
   const summary = salesQuery.data?.summary;
+
+  const saleDetailBody = (
+    <>
+      {detailQuery.isLoading ? (
+        <Loader2 className="mx-auto mt-20 h-6 w-6 animate-spin" />
+      ) : (
+        detailQuery.data && (
+          <div className="space-y-5 p-5">
+            <div className="rounded-2xl bg-[#10241d] p-5 text-white">
+              <div className="text-sm text-white/60">Total</div>
+              <div className="mt-1 text-3xl font-semibold">
+                BDT {money(detailQuery.data.sale.total)}
+              </div>
+              <div className="mt-4 flex gap-2">
+                <StatusBadge
+                  status={
+                    detailQuery.data.sale.status === "cancelled"
+                      ? "cancelled"
+                      : Number(detailQuery.data.sale.due) > 0
+                        ? "due"
+                        : "completed"
+                  }
+                  dark
+                />
+                <span className="text-sm text-white/60">
+                  {detailQuery.data.sale.customerName}
+                </span>
+              </div>
+            </div>
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Items
+              </h3>
+              {/* Product | Variant | Rate, as the client's mobile
+                      document shows a sale: the Product ID under the name
+                      and "× 2 Cylinder" under the rate. */}
+              <div className="overflow-hidden rounded-xl border">
+                <table className="w-full table-fixed text-xs">
+                  <colgroup>
+                    <col className="w-[48%]" />
+                    <col className="w-[20%]" />
+                    <col className="w-[32%]" />
+                  </colgroup>
+                  <thead className="bg-slate-50 text-left text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Product</th>
+                      <th className="px-2 py-2 font-semibold">Variant</th>
+                      <th className="px-3 py-2 text-right font-semibold">
+                        Rate
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {detailQuery.data.sale.items.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-3 py-2.5 align-top">
+                          <span className="block font-medium">
+                            {item.productName}
+                          </span>
+                          {item.productCode ? (
+                            <span className="block tabular-nums text-slate-500">
+                              {item.productCode}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-2.5 align-top text-slate-500">
+                          {variantSize(item.variantLabel)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-top tabular-nums">
+                          <span className="block">
+                            ৳
+                            {Number(item.unitPrice).toLocaleString("en-US", {
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                          <span className="block whitespace-nowrap text-slate-500">
+                            × {Number(item.quantity).toLocaleString("en-US")}{" "}
+                            {capitalize(item.unitLabel)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="rounded-xl border p-4 text-sm">
+              <DetailRow
+                label="Subtotal"
+                value={detailQuery.data.sale.subtotal}
+              />
+              <DetailRow
+                label="Discount"
+                value={detailQuery.data.sale.discount}
+                negative
+              />
+              <DetailRow label="VAT" value={detailQuery.data.sale.tax} />
+              <DetailRow label="Paid" value={detailQuery.data.sale.paid} />
+              <DetailRow
+                label="Outstanding"
+                value={detailQuery.data.sale.due}
+                strong
+              />
+            </div>
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Payment history
+              </h3>
+              <div className="space-y-2">
+                {detailQuery.data.sale.payments.length === 0 ? (
+                  <p className="rounded-xl border border-dashed p-4 text-sm text-slate-500">
+                    No payment recorded yet.
+                  </p>
+                ) : (
+                  detailQuery.data.sale.payments.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between rounded-xl border p-3 text-sm"
+                    >
+                      <div>
+                        <div className="font-medium capitalize">
+                          {entry.entryType} · {entry.paymentMethod}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {new Date(entry.paidAt).toLocaleString("en-BD")}
+                          {entry.transactionRef
+                            ? ` · ${entry.transactionRef}`
+                            : ""}
+                        </div>
+                      </div>
+                      <div
+                        className={cn(
+                          "font-semibold",
+                          entry.entryType === "reversal" && "text-red-700",
+                        )}
+                      >
+                        {entry.entryType === "reversal" ? "−" : ""} BDT{" "}
+                        {money(entry.amount)}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+            {detailQuery.data.sale.voidReason && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                <b>Void reason:</b> {detailQuery.data.sale.voidReason}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                onClick={() => printDetail(detailQuery.data)}
+              >
+                <Printer className="mr-2 h-4 w-4" /> Print
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => downloadRetailerPosReceipt(detailQuery.data)}
+              >
+                <Download className="mr-2 h-4 w-4" /> PDF
+              </Button>
+              {Number(detailQuery.data.sale.due) > 0 &&
+                detailQuery.data.sale.status !== "cancelled" && (
+                  <Button
+                    className="bg-emerald-700 hover:bg-emerald-800"
+                    onClick={() => {
+                      collectRequestId.current = null;
+                      setCollectForm((current) => ({
+                        ...current,
+                        amount: detailQuery.data!.sale.due,
+                      }));
+                      setCollectOpen(true);
+                    }}
+                  >
+                    <Banknote className="mr-2 h-4 w-4" /> Collect Due
+                  </Button>
+                )}
+              {detailQuery.data.sale.status !== "cancelled" && (
+                <Button variant="destructive" onClick={() => setVoidOpen(true)}>
+                  <Undo2 className="mr-2 h-4 w-4" /> Void sale
+                </Button>
+              )}
+            </div>
+          </div>
+        )
+      )}
+    </>
+  );
 
   return (
     <div className="space-y-6">
@@ -456,206 +647,40 @@ export default function RetailerSalesPage() {
         </div>
       </section>
 
-      <Sheet
-        open={selectedSaleId !== null}
-        onOpenChange={(open) => !open && setSelectedSaleId(null)}
-      >
-        <SheetContent className="w-full overflow-y-auto data-[side=right]:w-full sm:max-w-lg">
-          <SheetHeader>
-            <SheetTitle>Counter Sale</SheetTitle>
-            <SheetDescription>
-              {detailQuery.data?.sale.invoiceNo}
-            </SheetDescription>
-          </SheetHeader>
-          {detailQuery.isLoading ? (
-            <Loader2 className="mx-auto mt-20 h-6 w-6 animate-spin" />
-          ) : (
-            detailQuery.data && (
-              <div className="space-y-5 p-5">
-                <div className="rounded-2xl bg-[#10241d] p-5 text-white">
-                  <div className="text-sm text-white/60">Total</div>
-                  <div className="mt-1 text-3xl font-semibold">
-                    BDT {money(detailQuery.data.sale.total)}
-                  </div>
-                  <div className="mt-4 flex gap-2">
-                    <StatusBadge
-                      status={
-                        detailQuery.data.sale.status === "cancelled"
-                          ? "cancelled"
-                          : Number(detailQuery.data.sale.due) > 0
-                            ? "due"
-                            : "completed"
-                      }
-                      dark
-                    />
-                    <span className="text-sm text-white/60">
-                      {detailQuery.data.sale.customerName}
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Items
-                  </h3>
-                  {/* Product | Variant | Rate, as the client's mobile
-                      document shows a sale: the Product ID under the name
-                      and "× 2 Cylinder" under the rate. */}
-                  <div className="overflow-hidden rounded-xl border">
-                    <table className="w-full table-fixed text-xs">
-                      <colgroup>
-                        <col className="w-[48%]" />
-                        <col className="w-[20%]" />
-                        <col className="w-[32%]" />
-                      </colgroup>
-                      <thead className="bg-slate-50 text-left text-slate-500">
-                        <tr>
-                          <th className="px-3 py-2 font-semibold">Product</th>
-                          <th className="px-2 py-2 font-semibold">Variant</th>
-                          <th className="px-3 py-2 text-right font-semibold">
-                            Rate
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {detailQuery.data.sale.items.map((item) => (
-                          <tr key={item.id}>
-                            <td className="px-3 py-2.5 align-top">
-                              <span className="block font-medium">
-                                {item.productName}
-                              </span>
-                              {item.productCode ? (
-                                <span className="block tabular-nums text-slate-500">
-                                  {item.productCode}
-                                </span>
-                              ) : null}
-                            </td>
-                            <td className="px-2 py-2.5 align-top text-slate-500">
-                              {variantSize(item.variantLabel)}
-                            </td>
-                            <td className="px-3 py-2.5 text-right align-top tabular-nums">
-                              <span className="block">
-                                ৳
-                                {Number(item.unitPrice).toLocaleString("en-US", {
-                                  maximumFractionDigits: 2,
-                                })}
-                              </span>
-                              <span className="block whitespace-nowrap text-slate-500">
-                                × {Number(item.quantity).toLocaleString("en-US")}{" "}
-                                {capitalize(item.unitLabel)}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                <div className="rounded-xl border p-4 text-sm">
-                  <DetailRow
-                    label="Subtotal"
-                    value={detailQuery.data.sale.subtotal}
-                  />
-                  <DetailRow
-                    label="Discount"
-                    value={detailQuery.data.sale.discount}
-                    negative
-                  />
-                  <DetailRow label="VAT" value={detailQuery.data.sale.tax} />
-                  <DetailRow label="Paid" value={detailQuery.data.sale.paid} />
-                  <DetailRow
-                    label="Outstanding"
-                    value={detailQuery.data.sale.due}
-                    strong
-                  />
-                </div>
-                <div>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Payment history
-                  </h3>
-                  <div className="space-y-2">
-                    {detailQuery.data.sale.payments.length === 0 ? (
-                      <p className="rounded-xl border border-dashed p-4 text-sm text-slate-500">
-                        No payment recorded yet.
-                      </p>
-                    ) : (
-                      detailQuery.data.sale.payments.map((entry) => (
-                        <div
-                          key={entry.id}
-                          className="flex items-center justify-between rounded-xl border p-3 text-sm"
-                        >
-                          <div>
-                            <div className="font-medium capitalize">
-                              {entry.entryType} · {entry.paymentMethod}
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {new Date(entry.paidAt).toLocaleString("en-BD")}
-                              {entry.transactionRef
-                                ? ` · ${entry.transactionRef}`
-                                : ""}
-                            </div>
-                          </div>
-                          <div
-                            className={cn(
-                              "font-semibold",
-                              entry.entryType === "reversal" && "text-red-700",
-                            )}
-                          >
-                            {entry.entryType === "reversal" ? "−" : ""} BDT{" "}
-                            {money(entry.amount)}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-                {detailQuery.data.sale.voidReason && (
-                  <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                    <b>Void reason:</b> {detailQuery.data.sale.voidReason}
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => printDetail(detailQuery.data)}
-                  >
-                    <Printer className="mr-2 h-4 w-4" /> Print
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => downloadRetailerPosReceipt(detailQuery.data)}
-                  >
-                    <Download className="mr-2 h-4 w-4" /> PDF
-                  </Button>
-                  {Number(detailQuery.data.sale.due) > 0 &&
-                    detailQuery.data.sale.status !== "cancelled" && (
-                      <Button
-                        className="bg-emerald-700 hover:bg-emerald-800"
-                        onClick={() => {
-                          collectRequestId.current = null;
-                          setCollectForm((current) => ({
-                            ...current,
-                            amount: detailQuery.data!.sale.due,
-                          }));
-                          setCollectOpen(true);
-                        }}
-                      >
-                        <Banknote className="mr-2 h-4 w-4" /> Collect Due
-                      </Button>
-                    )}
-                  {detailQuery.data.sale.status !== "cancelled" && (
-                    <Button
-                      variant="destructive"
-                      onClick={() => setVoidOpen(true)}
-                    >
-                      <Undo2 className="mr-2 h-4 w-4" /> Void sale
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )
-          )}
-        </SheetContent>
-      </Sheet>
+      {/* View only: full screen on phone, a compact modal on desktop. */}
+      {isMobile ? (
+        <Sheet
+          open={selectedSaleId !== null}
+          onOpenChange={(open) => !open && setSelectedSaleId(null)}
+        >
+          <SheetContent className="w-full overflow-y-auto data-[side=right]:w-full sm:max-w-lg">
+            <SheetHeader>
+              <SheetTitle>Counter Sale</SheetTitle>
+              <SheetDescription>
+                {detailQuery.data?.sale.invoiceNo}
+              </SheetDescription>
+            </SheetHeader>
+            {saleDetailBody}
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <Dialog
+          open={selectedSaleId !== null}
+          onOpenChange={(open) => !open && setSelectedSaleId(null)}
+        >
+          <DialogContent className="flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+            <DialogHeader className="shrink-0 border-b px-5 py-4">
+              <DialogTitle>Counter Sale</DialogTitle>
+              <DialogDescription>
+                {detailQuery.data?.sale.invoiceNo}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {saleDetailBody}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <Dialog open={collectOpen} onOpenChange={setCollectOpen}>
         <DialogContent>
