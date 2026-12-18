@@ -554,9 +554,20 @@ export async function consumeB2bOrderReservations(
   });
   for (const item of items) {
     if (!item.variantId) continue;
-    const quantity = Number(
+    const fullQty = Number(
       item.inventoryQty ?? item.modifiedQty ?? item.quantity,
     );
+    // Units returned by cancelling an invoice already went back to stock
+    // (client 2026-12-18): only the rest is still reserved.
+    const approvedQty = Number(item.modifiedQty ?? item.quantity);
+    const returnedQty = Number(item.returnedQty ?? 0);
+    const quantity =
+      returnedQty > 0 && approvedQty > 0
+        ? Math.round(
+            ((fullQty * Math.max(0, approvedQty - returnedQty)) / approvedQty) *
+              100,
+          ) / 100
+        : fullQty;
     if (!Number.isFinite(quantity) || quantity <= 0) continue;
     const consumed = await tx
       .update(inventory)

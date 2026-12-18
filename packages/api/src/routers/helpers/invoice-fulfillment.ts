@@ -64,7 +64,7 @@ export async function syncOrderFromDeliveredInvoice(
         const targetQty = matchedItem.modifiedQty ?? matchedItem.quantity;
         const deliveredSoFar = matchedItem.deliveredQty ?? 0;
         const nextDeliveredQty = deliveredSoFar + deliveredItem.quantity;
-        if (nextDeliveredQty > targetQty) {
+        if (nextDeliveredQty + (matchedItem.returnedQty ?? 0) > targetQty) {
             throw new Error(
                 `Invoice item ${deliveredItem.id} exceeds its approved order quantity`,
             );
@@ -78,6 +78,22 @@ export async function syncOrderFromDeliveredInvoice(
         matchedItem.deliveredQty = nextDeliveredQty;
     }
 
+    return settleOrderProgress(tx, deliveredInvoice.order, options);
+}
+
+/**
+ * Moves an order on after one of its invoices was delivered or returned
+ * (client 2026-12-18). A line is settled once delivered + returned covers its
+ * accepted quantity. Settled with something delivered: the order is delivered,
+ * the seller's reserved stock is consumed and Exchange empties credited for
+ * the delivered units. Settled with nothing delivered: the order is returned.
+ */
+export async function settleOrderProgress(
+    tx: Executor,
+    orderRow: typeof order.$inferSelect,
+    options: SyncOptions = {},
+) {
+    const deliveredInvoice = { orderId: orderRow.id, order: orderRow };
     const refreshedItems = await tx.query.orderItem.findMany({
         where: eq(orderItem.orderId, deliveredInvoice.orderId),
     });
@@ -85,10 +101,13 @@ export async function syncOrderFromDeliveredInvoice(
     const anyDelivered = refreshedItems.some(
         (item: typeof orderItem.$inferSelect) => (item.deliveredQty ?? 0) > 0,
     );
-    const fullyDelivered = refreshedItems.every(
+    const settled = refreshedItems.every(
         (item: typeof orderItem.$inferSelect) =>
-            (item.deliveredQty ?? 0) >= (item.modifiedQty ?? item.quantity),
+            (item.deliveredQty ?? 0) + (item.returnedQty ?? 0) >=
+            (item.modifiedQty ?? item.quantity),
     );
+    const fullyDelivered = settled && anyDelivered;
+    const fullyReturned = settled && !anyDelivered;
 
     const nextOrderState: Partial<typeof order.$inferInsert> = {};
 
@@ -112,6 +131,10 @@ export async function syncOrderFromDeliveredInvoice(
                     .where(eq(orderItem.id, item.id));
             }
         }
+    }
+
+    if (fullyReturned) {
+        nextOrderState.status = "returned";
     }
 
     if (Object.keys(nextOrderState).length > 0) {
@@ -158,5 +181,6 @@ export async function syncOrderFromDeliveredInvoice(
     return {
         orderId: deliveredInvoice.orderId,
         fullyDelivered,
+        fullyReturned,
     };
 }

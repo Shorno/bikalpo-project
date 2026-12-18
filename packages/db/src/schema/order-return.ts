@@ -11,6 +11,7 @@ import {
     timestamp,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
+import { invoice } from "./invoice";
 import { order } from "./order";
 
 // Return status enum
@@ -51,6 +52,12 @@ export const orderReturn = pgTable(
         orderId: integer("order_id")
             .notNull()
             .references(() => order.id, { onDelete: "cascade" }),
+
+        // The invoice this return is for (returns are listed per invoice,
+        // client 2026-12-18). Null on older rider returns, which are per order.
+        invoiceId: integer("invoice_id").references(() => invoice.id, {
+            onDelete: "set null",
+        }),
 
         // User who requested return (customer)
         userId: text("user_id")
@@ -103,6 +110,7 @@ export const orderReturn = pgTable(
     },
     (table) => [
         index("orderReturn_orderId_idx").on(table.orderId),
+        index("orderReturn_invoiceId_idx").on(table.invoiceId),
         index("orderReturn_userId_idx").on(table.userId),
         index("orderReturn_status_idx").on(table.status),
         index("orderReturn_processedBy_idx").on(table.processedBy),
@@ -114,6 +122,10 @@ export const orderReturnRelations = relations(orderReturn, ({ one }) => ({
     order: one(order, {
         fields: [orderReturn.orderId],
         references: [order.id],
+    }),
+    invoice: one(invoice, {
+        fields: [orderReturn.invoiceId],
+        references: [invoice.id],
     }),
     user: one(user, {
         fields: [orderReturn.userId],

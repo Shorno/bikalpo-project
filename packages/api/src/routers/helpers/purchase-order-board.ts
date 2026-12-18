@@ -575,9 +575,11 @@ export async function purchaseOrderSummary(
       stage:
         inv.deliveryStatus === "delivered"
           ? ("delivered" as const)
-          : inv.deliveryStatus === "out_for_delivery"
-            ? ("delivering" as const)
-            : ("invoiced" as const),
+          : inv.deliveryStatus === "returned"
+            ? ("returned" as const)
+            : inv.deliveryStatus === "out_for_delivery"
+              ? ("delivering" as const)
+              : ("invoiced" as const),
       received: !!inv.receivedAt,
       canReceive:
         options.receiveByShipment &&

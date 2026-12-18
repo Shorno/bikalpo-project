@@ -11,6 +11,10 @@ import {
   loadPrintLabels,
   printLabelsInput,
 } from "./helpers/print-labels";
+import {
+  cancelInvoiceAsReturn,
+  completeInvoiceByOwner,
+} from "../services/invoice-owner-actions";
 import { brandProductName } from "./helpers/brand-product-name";
 import { withOwnerRetailPrices } from "./helpers/seller-variant-prices";
 import {
@@ -3555,11 +3559,12 @@ const orderQueries = {
               fulfillmentMode: row.fulfillmentMode,
               completionOtpVerifiedAt: row.completionOtpVerifiedAt,
               needsFulfillmentConfig:
-                !row.fulfillmentMode && row.deliveryStatus !== "delivered",
+                !row.fulfillmentMode &&
+                !["delivered", "returned"].includes(row.deliveryStatus),
               awaitingPickup:
                 row.fulfillmentMode === "self_pickup" &&
                 !row.completionOtpVerifiedAt &&
-                row.deliveryStatus !== "delivered",
+                !["delivered", "returned"].includes(row.deliveryStatus),
             })),
         };
       } catch {
@@ -4052,7 +4057,7 @@ const orderQueries = {
             completionOtpVerifiedAt: invoiceRow.completionOtpVerifiedAt,
             needsFulfillmentConfig:
               !invoiceRow.fulfillmentMode &&
-              invoiceRow.deliveryStatus !== "delivered",
+              !["delivered", "returned"].includes(invoiceRow.deliveryStatus),
             createdAt: invoiceRow.createdAt,
           })),
         }];
@@ -4158,6 +4163,51 @@ const orderQueries = {
             : "Invoice moved to delivery management.",
       };
     }),
+
+  /**
+   * Order Complete by the owner, no rider (client 2026-12-18): an
+   * internal-delivery invoice becomes delivered. Self pickup keeps its code.
+   */
+  completeInvoice: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/invoices/complete",
+      tags: ["Warehouse"],
+      summary: "Complete an invoice without a rider",
+    })
+    .input(z.object({ invoiceId: z.number().int().positive() }))
+    .handler(async ({ context, input }) =>
+      completeInvoiceByOwner({
+        warehouseId: context.session.user.id,
+        invoiceId: input.invoiceId,
+      }),
+    ),
+
+  /**
+   * Order Cancel by the owner (client 2026-12-18): an undelivered invoice
+   * becomes a full return.
+   */
+  cancelInvoice: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/invoices/cancel",
+      tags: ["Warehouse"],
+      summary: "Cancel an undelivered invoice as a full return",
+    })
+    .input(
+      z.object({
+        invoiceId: z.number().int().positive(),
+        reason: z.string().trim().min(3).max(500),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      cancelInvoiceAsReturn({
+        warehouseId: context.session.user.id,
+        actorId: context.session.user.id,
+        invoiceId: input.invoiceId,
+        reason: input.reason,
+      }),
+    ),
 
   confirmDispatch: warehouseProcedure
     .route({
@@ -5982,7 +6032,9 @@ const orderQueries = {
         const link = deliveryByInvoiceId.get(inv.id);
         // A delivered invoice shows no code, even while the rest of its
         // delivery run is still out (client 2026-12-18).
-        const delivered = inv.deliveryStatus === "delivered";
+        const delivered =
+          inv.deliveryStatus === "delivered" ||
+          inv.deliveryStatus === "returned";
         const isOutForDelivery =
           !delivered &&
           link?.groupStatus === "out_for_delivery" &&

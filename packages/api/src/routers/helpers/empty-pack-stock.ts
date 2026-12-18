@@ -13,9 +13,11 @@ export function warehouseExchangeEmptyCreditQty(line: {
   cylinderSaleMode?: string | null;
   modifiedQty?: number | null;
   quantity: number;
+  /** Returned units bring no empty back (client 2026-12-18). */
+  returnedQty?: number | null;
 }) {
   if (line.cylinderSaleMode !== "exchange") return 0;
-  return line.modifiedQty ?? line.quantity;
+  return Math.max(0, (line.modifiedQty ?? line.quantity) - (line.returnedQty ?? 0));
 }
 
 /**

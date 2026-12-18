@@ -14,6 +14,7 @@ type HandoffInvoice = {
   fulfillmentMode?: string | null;
   completionOtp?: string | null;
   completionOtpVerifiedAt?: Date | string | null;
+  deliveryStatus?: string | null;
 };
 
 type HandoffDeliveryLink = {
@@ -82,7 +83,10 @@ export function getRetailerHandoffOtps(
       seenInvoiceIds.has(item.id) ||
       item.fulfillmentMode !== "self_pickup" ||
       !item.completionOtp ||
-      item.completionOtpVerifiedAt
+      item.completionOtpVerifiedAt ||
+      // A cancelled (returned) invoice shows no code (client 2026-12-18).
+      item.deliveryStatus === "returned" ||
+      item.deliveryStatus === "delivered"
     ) {
       continue;
     }

@@ -356,6 +356,10 @@ export const orderItem = pgTable(
         // === Partial Delivery Tracking ===
         /** How many units have been delivered so far for this item */
         deliveredQty: integer("delivered_qty").default(0),
+        // Units returned by cancelling an invoice (client 2026-12-18): closed,
+        // never invoiced again; the order finishes once delivered + returned
+        // covers the accepted quantity.
+        returnedQty: integer("returned_qty").default(0).notNull(),
         /** Quantity explicitly confirmed by the buyer at receipt */
         receivedQty: integer("received_qty"),
 

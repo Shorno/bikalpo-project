@@ -31,6 +31,14 @@ import {
 import type { PurchaseOrderProof } from "@/components/features/purchases/purchase-order-notes";
 import { PurchaseOrderStatusBadge } from "@/components/features/purchases/purchase-order-status";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -50,6 +58,8 @@ import { ORDER_TYPE_LABELS } from "../../order-management/_components/order-colu
 import { BackLink } from "@/components/navigation/back-link";
 
 const LIST_HREF = "/warehouse/dashboard/invoicing";
+const formatMoney = (value: number) =>
+  `৳${(Number.isFinite(value) ? value : 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const MAX_PROOFS = 5;
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -58,6 +68,7 @@ type DeliveryOption = "self_pickup" | "internal_delivery" | "third_party";
 type Detail = Awaited<ReturnType<typeof orpc.warehouse.getOrderDetail.call>>;
 type Item = Detail["order"]["items"][number];
 type Invoicing = NonNullable<Detail["invoicing"]>;
+type OpenInvoice = Invoicing["invoices"][number];
 
 type Draft = {
   typed: Record<number, number>;
@@ -264,6 +275,34 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     onError: (error) => toast.error(error.message || "Invalid pickup code"),
   });
 
+  const [confirmComplete, setConfirmComplete] = useState<OpenInvoice | null>(
+    null,
+  );
+  const [cancelTarget, setCancelTarget] = useState<OpenInvoice | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const completeInvoice = useMutation({
+    mutationFn: (invoiceId: number) =>
+      orpc.warehouse.completeInvoice.call({ invoiceId }),
+    onSuccess: (result) => {
+      toast.success(result.message);
+      setConfirmComplete(null);
+      refresh();
+    },
+    onError: (error) =>
+      toast.error(error.message || "Could not complete the invoice"),
+  });
+  const cancelInvoice = useMutation({
+    mutationFn: (input: { invoiceId: number; reason: string }) =>
+      orpc.warehouse.cancelInvoice.call(input),
+    onSuccess: (result) => {
+      toast.success(result.message);
+      setCancelTarget(null);
+      refresh();
+    },
+    onError: (error) =>
+      toast.error(error.message || "Could not cancel the invoice"),
+  });
+
   if (detail.isLoading) {
     return (
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -303,7 +342,11 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   const lines = order.items.filter((item) => orderedOf(item) > 0);
 
   const invoices = invoicing?.invoices ?? [];
-  const pickupInvoices = invoices.filter((invoice) => invoice.awaitingPickup);
+  // Invoices still out: neither delivered nor returned (client 2026-12-18).
+  const openInvoices = invoices.filter(
+    (invoice) =>
+      !["delivered", "returned"].includes(invoice.deliveryStatus ?? ""),
+  );
   const unconfiguredInvoice = [...invoices]
     .reverse()
     .find((invoice) => invoice.needsFulfillmentConfig);
@@ -314,7 +357,12 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   // Another invoice can be made while earlier ones are still out for
   // delivery or waiting for pickup (client 2026-12-18).
   const canInvoice = !!invoicing?.eligible && totalRemaining > 0;
-  const busy = generate.isPending || verifyPickup.isPending || uploading;
+  const busy =
+    generate.isPending ||
+    verifyPickup.isPending ||
+    completeInvoice.isPending ||
+    cancelInvoice.isPending ||
+    uploading;
 
   const typedLines = lines
     .map((item) => ({ orderItemId: item.id, quantity: typed[item.id] ?? 0 }))
@@ -625,62 +673,6 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
         </section>
       ) : null}
 
-      {pickupInvoices.length > 0 ? (
-        <Panel title="Complete Self Pickup">
-          <div className="space-y-4">
-            {pickupInvoices.map((pickupInvoice) => {
-              const otp = otps[pickupInvoice.id] ?? "";
-              const verifying =
-                verifyPickup.isPending &&
-                verifyPickup.variables?.invoiceId === pickupInvoice.id;
-              return (
-                <div
-                  key={pickupInvoice.id}
-                  className="flex flex-wrap items-end gap-3"
-                >
-                  <label className="grid gap-1.5 text-sm">
-                    <span className="text-muted-foreground">
-                      Ask the customer for the pickup code of{" "}
-                      {pickupInvoice.invoiceNumber}
-                    </span>
-                    <input
-                      inputMode="numeric"
-                      maxLength={4}
-                      value={otp}
-                      onChange={(event) =>
-                        setOtps((current) => ({
-                          ...current,
-                          [pickupInvoice.id]: event.target.value
-                            .replace(/\D/g, "")
-                            .slice(0, 4),
-                        }))
-                      }
-                      placeholder="0000"
-                      aria-label={`Pickup code of ${pickupInvoice.invoiceNumber}`}
-                      className="h-10 w-36 rounded-lg border bg-background px-3 text-center font-mono text-lg tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                  </label>
-                  <Button
-                    disabled={busy || otp.length !== 4}
-                    onClick={() =>
-                      verifyPickup.mutate({ invoiceId: pickupInvoice.id, otp })
-                    }
-                    className="gap-2"
-                  >
-                    {verifying ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="size-4" />
-                    )}
-                    Complete Pickup
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
-        </Panel>
-      ) : null}
-
       {unconfiguredInvoice ? (
         <Panel title="Delivery Mode">
           <p className="mb-3 text-sm text-muted-foreground">
@@ -973,7 +965,193 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
           showTime
           splitOnMobile
         />
+        {openInvoices.length > 0 ? (
+          // Each invoice still out, with Order Complete and Order Cancel, under
+          // Order Tracking: the owner needs no rider (client 2026-12-18).
+          <ul className="mt-4 divide-y rounded-lg border">
+            {openInvoices.map((openInvoice) => {
+              const pickup = openInvoice.fulfillmentMode === "self_pickup";
+              const otp = otps[openInvoice.id] ?? "";
+              const completing =
+                (verifyPickup.isPending &&
+                  verifyPickup.variables?.invoiceId === openInvoice.id) ||
+                (completeInvoice.isPending &&
+                  completeInvoice.variables === openInvoice.id);
+              return (
+                <li
+                  key={openInvoice.id}
+                  className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 text-sm">
+                    <button
+                      type="button"
+                      onClick={() => setViewInvoiceId(openInvoice.id)}
+                      className="font-medium tabular-nums hover:underline"
+                    >
+                      {openInvoice.invoiceNumber}
+                    </button>
+                    <span className="block text-xs text-muted-foreground">
+                      {pickup
+                        ? "Self Pickup: ask the customer for the pickup code"
+                        : openInvoice.fulfillmentMode
+                          ? "Internal Delivery"
+                          : "No delivery mode yet"}
+                      {" · "}
+                      {formatMoney(Number(openInvoice.grandTotal))}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {pickup ? (
+                      <input
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={otp}
+                        onChange={(event) =>
+                          setOtps((current) => ({
+                            ...current,
+                            [openInvoice.id]: event.target.value
+                              .replace(/\D/g, "")
+                              .slice(0, 4),
+                          }))
+                        }
+                        placeholder="0000"
+                        aria-label={`Pickup code of ${openInvoice.invoiceNumber}`}
+                        className="h-9 w-24 rounded-lg border bg-background px-2 text-center font-mono tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    ) : null}
+                    <Button
+                      size="sm"
+                      className="gap-1.5 bg-emerald-600 hover:bg-emerald-700"
+                      disabled={
+                        busy ||
+                        !openInvoice.fulfillmentMode ||
+                        (pickup && otp.length !== 4)
+                      }
+                      title={
+                        openInvoice.fulfillmentMode
+                          ? undefined
+                          : "Choose the delivery mode first"
+                      }
+                      onClick={() =>
+                        pickup
+                          ? verifyPickup.mutate({
+                              invoiceId: openInvoice.id,
+                              otp,
+                            })
+                          : setConfirmComplete(openInvoice)
+                      }
+                    >
+                      {completing ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="size-4" />
+                      )}
+                      Order Complete
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+                      disabled={busy}
+                      onClick={() => {
+                        setCancelReason("");
+                        setCancelTarget(openInvoice);
+                      }}
+                    >
+                      <XCircle className="size-4" />
+                      Order Cancel
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
       </Panel>
+
+      <Dialog
+        open={!!confirmComplete}
+        onOpenChange={(open) => {
+          if (!open) setConfirmComplete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Complete {confirmComplete?.invoiceNumber}?</DialogTitle>
+            <DialogDescription>
+              It will be marked delivered without a delivery man. The customer
+              receives it from their Purchase Order.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmComplete(null)}>
+              Back
+            </Button>
+            <Button
+              className="bg-emerald-600 hover:bg-emerald-700"
+              disabled={completeInvoice.isPending}
+              onClick={() =>
+                confirmComplete && completeInvoice.mutate(confirmComplete.id)
+              }
+            >
+              {completeInvoice.isPending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : null}
+              Order Complete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!cancelTarget}
+        onOpenChange={(open) => {
+          if (!open) setCancelTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Cancel {cancelTarget?.invoiceNumber}?</DialogTitle>
+            <DialogDescription>
+              The whole invoice is returned: its stock goes back to your
+              warehouse, its amount comes off the customer's due, and its
+              quantities won't be invoiced again. It shows under Sales
+              Management → Return.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={cancelReason}
+            maxLength={500}
+            onChange={(event) => setCancelReason(event.target.value)}
+            placeholder="Reason, e.g. the customer didn't take the order"
+            aria-label="Reason"
+            className="min-h-20"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelTarget(null)}>
+              Back
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={
+                cancelInvoice.isPending || cancelReason.trim().length < 3
+              }
+              onClick={() =>
+                cancelTarget &&
+                cancelInvoice.mutate({
+                  invoiceId: cancelTarget.id,
+                  reason: cancelReason.trim(),
+                })
+              }
+            >
+              {cancelInvoice.isPending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : null}
+              Order Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {canInvoice ? (
         <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3">

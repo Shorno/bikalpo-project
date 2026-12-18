@@ -2,6 +2,7 @@ import {
   CheckCircle2,
   FileText,
   PackageCheck,
+  RotateCcw,
   Send,
   Truck,
 } from "lucide-react";
@@ -9,8 +10,11 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { PurchaseOrderStatus } from "./purchase-order-types";
 
+/** An invoice the seller cancelled as a full return (client 2026-12-18). */
+type BadgeStatus = PurchaseOrderStatus | "returned";
+
 const STATUS: Record<
-  PurchaseOrderStatus,
+  BadgeStatus,
   { label: string; icon: ReactNode; className: string }
 > = {
   submitted: {
@@ -38,6 +42,11 @@ const STATUS: Record<
     icon: <PackageCheck aria-hidden="true" className="size-3.5" />,
     className: "text-emerald-700 border-emerald-200 bg-emerald-50",
   },
+  returned: {
+    label: "Returned",
+    icon: <RotateCcw aria-hidden="true" className="size-3.5" />,
+    className: "text-red-700 border-red-200 bg-red-50",
+  },
 };
 
 /**
@@ -52,7 +61,7 @@ export function PurchaseOrderStatusBadge({
   partial,
   iconOnly,
 }: {
-  status: PurchaseOrderStatus;
+  status: BadgeStatus;
   edited?: boolean;
   partial?: boolean;
   iconOnly?: boolean;
