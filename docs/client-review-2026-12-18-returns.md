@@ -25,23 +25,25 @@ Source: the 2026-12-18 meeting with Rony, from "আপনার এখানে 
 
 ## Phases
 
-### Phase 1: owner actions on an invoice (wholesaler, API)
+### Phase 1: owner actions on an invoice (wholesaler, API) — done 82d68323
 - Migration 0113: `order_item.returned_qty` (default 0) and `order_return.invoice_id` (nullable, references the invoice).
 - Order completion counts returned units: "settled" = delivered + returned covers each line. Stock consumed and Exchange empties credited only for delivered units. Nothing delivered and everything returned leaves the order `returned`.
 - `cancelInvoice` (owner): undelivered invoice → full return. Releases that invoice's reserved stock (and dispatched cartons), adds its units to `returned_qty`, writes an `order_return` row (processed, by the owner), marks the invoice and any rider link `returned`, takes its open due off the order.
 - `completeInvoice` (owner): an undelivered, non-pickup invoice → delivered, as the rider would (rider link closed if there is one).
 
-### Phase 2: Invoicing page (wholesaler)
+### Phase 2: Invoicing page (wholesaler) — done 82d68323
 - An "Order Tracking" panel lists each invoice still out, with **Order Complete** (the pickup code box for self pickup) and **Order Cancel** (asks for a reason, then confirms).
 - The old standalone "Complete Self Pickup" panel moves into it.
 
-### Phase 3: Return pages (wholesaler)
+### Phase 3: Return pages (wholesaler) — done 45203b97 (5 columns 41950353)
 - Sales Management → **Return**: the seller's returns, one row per invoice (Return ID / Invoice, Customer, Items, Amount, Status), PO-style detail.
 - Purchase Management → **Return**: the buyer's returns on its purchases, view only. Purchase Management reads Estimate · Order · Return.
 - The rider's Returns page under Delivery stays.
 
-### Phase 4: retailer
+### Phase 4: retailer — done 8b5480d3
 - The same owner actions on the retailer's own invoices to consumers, and both Return pages in the retailer portal.
+- The retailer has no per-order Invoicing page: Order Complete / Order Cancel live in the Dispatch Orders modal ("Complete / Cancel", or "Complete Pickup" for self pickup). A delivery invoice is completed with the Exchange-empties and payment form, no rider; self pickup keeps its code.
+- Sales → Returns needs the Sales permission, Purchase Management → Returns the Purchase Orders permission (menu and API).
 
 ## Not in scope
 - Finance entries for returns or refunds (client: Finance later). A refund owed on a paid invoice is recorded on the return, not paid out.
