@@ -1,0 +1,240 @@
+import { db } from "@bikalpo-project/db";
+import { order, orderReturn, user } from "@bikalpo-project/db/schema";
+import { ORPCError } from "@orpc/server";
+import { and, desc, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
+import { orderLineSize } from "../routers/helpers/product-codes";
+
+/**
+ * Returns listed per invoice (client 2026-12-18), on both sides of a
+ * wholesaler: Sales Management → Return (what its customers returned to it)
+ * and Purchase Management → Return (what it returned to its suppliers, view
+ * only). The detail is laid out like the Purchase Order detail.
+ */
+
+export type ReturnSide = "sales" | "purchase";
+
+function sideScope(side: ReturnSide, warehouseId: string): SQL {
+  return side === "sales"
+    ? and(eq(order.warehouseId, warehouseId), eq(order.orderType, "b2b"))!
+    : and(
+        eq(order.userId, warehouseId),
+        eq(order.orderType, "b2b"),
+        isNotNull(order.warehouseId),
+      )!;
+}
+
+async function partyNames(ids: string[]) {
+  const names = new Map<string, { name: string; phone: string | null }>();
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return names;
+  const rows = await db
+    .select({
+      id: user.id,
+      name: user.name,
+      shopName: user.shopName,
+      warehouseName: user.warehouseName,
+      phone: user.phoneNumber,
+    })
+    .from(user)
+    .where(inArray(user.id, unique));
+  for (const row of rows) {
+    names.set(row.id, {
+      name: row.warehouseName || row.shopName || row.name,
+      phone: row.phone ?? null,
+    });
+  }
+  return names;
+}
+
+export function returnNumber(id: number, createdAt: Date) {
+  const day = createdAt.toISOString().slice(2, 10).replaceAll("-", "");
+  return `RET-${day}-${String(id).padStart(5, "0")}`;
+}
+
+export async function listOwnerReturns(input: {
+  warehouseId: string;
+  side: ReturnSide;
+  search?: string;
+}) {
+  const rows = await db
+    .select({
+      id: orderReturn.id,
+      createdAt: orderReturn.createdAt,
+      status: orderReturn.status,
+      returnType: orderReturn.returnType,
+      totalAmount: orderReturn.totalAmount,
+      items: orderReturn.items,
+      reason: orderReturn.reason,
+      invoiceId: orderReturn.invoiceId,
+      orderNumber: order.orderNumber,
+      buyerId: order.userId,
+      sellerId: order.warehouseId,
+    })
+    .from(orderReturn)
+    .innerJoin(order, eq(order.id, orderReturn.orderId))
+    .where(sideScope(input.side, input.warehouseId))
+    .orderBy(desc(orderReturn.createdAt))
+    .limit(500);
+
+  const invoiceIds = rows
+    .map((row) => row.invoiceId)
+    .filter((id): id is number => id != null);
+  const invoices = invoiceIds.length
+    ? await db.query.invoice.findMany({
+        where: (table, { inArray: within }) => within(table.id, invoiceIds),
+        columns: { id: true, invoiceNumber: true },
+      })
+    : [];
+  const invoiceNumbers = new Map(
+    invoices.map((row) => [row.id, row.invoiceNumber]),
+  );
+  const names = await partyNames(
+    rows.map((row) =>
+      input.side === "sales" ? row.buyerId : (row.sellerId ?? ""),
+    ),
+  );
+
+  const term = input.search?.trim().toLowerCase();
+  return rows
+    .map((row) => {
+      const party =
+        names.get(
+          input.side === "sales" ? row.buyerId : (row.sellerId ?? ""),
+        ) ?? null;
+      return {
+        id: row.id,
+        returnNumber: returnNumber(row.id, row.createdAt),
+        invoiceNumber: row.invoiceId
+          ? (invoiceNumbers.get(row.invoiceId) ?? "—")
+          : "—",
+        orderNumber: row.orderNumber,
+        party: party?.name ?? "Unknown",
+        partyPhone: party?.phone ?? null,
+        quantity: (row.items ?? []).reduce(
+          (sum, item) => sum + (Number(item.quantity) || 0),
+          0,
+        ),
+        amount: Number(row.totalAmount) || 0,
+        status: row.status,
+        returnType: row.returnType,
+        reason: row.reason,
+        createdAt: row.createdAt,
+      };
+    })
+    .filter(
+      (row) =>
+        !term ||
+        [row.returnNumber, row.invoiceNumber, row.orderNumber, row.party]
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+    );
+}
+
+export async function getOwnerReturnDetail(input: {
+  warehouseId: string;
+  returnId: number;
+}) {
+  const row = await db.query.orderReturn.findFirst({
+    where: eq(orderReturn.id, input.returnId),
+    with: {
+      order: true,
+      invoice: {
+        with: {
+          items: {
+            with: {
+              orderItem: { columns: { productSize: true } },
+              variant: {
+                columns: { unitLabel: true },
+                with: { sourceVariantOption: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  const parent = row?.order;
+  const side: ReturnSide | null = !parent
+    ? null
+    : parent.warehouseId === input.warehouseId
+      ? "sales"
+      : parent.userId === input.warehouseId
+        ? "purchase"
+        : null;
+  if (!row || !parent || !side) {
+    throw new ORPCError("NOT_FOUND", { message: "Return not found" });
+  }
+
+  const names = await partyNames([
+    parent.userId,
+    parent.warehouseId ?? "",
+    row.processedBy ?? "",
+  ]);
+  const inv = row.invoice;
+  const lines = inv
+    ? inv.items.map((line) => ({
+        product: line.productName,
+        variant: orderLineSize(line as never) ?? "—",
+        quantity: line.quantity,
+        rate: Number(line.unitPrice) || 0,
+        value: Number(line.lineTotal) || 0,
+      }))
+    : (row.items ?? []).map((line) => ({
+        product: line.productName,
+        variant: "—",
+        quantity: Number(line.quantity) || 0,
+        rate: Number(line.unitPrice) || 0,
+        value: (Number(line.unitPrice) || 0) * (Number(line.quantity) || 0),
+      }));
+  const num = (value: unknown) => Number(value ?? 0) || 0;
+
+  return {
+    id: row.id,
+    side,
+    returnNumber: returnNumber(row.id, row.createdAt),
+    status: row.status,
+    returnType: row.returnType,
+    reason: row.reason,
+    notes: row.notes,
+    refundNote: row.adminNotes,
+    createdAt: row.createdAt,
+    processedAt: row.processedAt,
+    processedBy: row.processedBy
+      ? (names.get(row.processedBy)?.name ?? null)
+      : null,
+    orderId: parent.id,
+    orderNumber: parent.orderNumber,
+    customer: names.get(parent.userId) ?? { name: "Unknown", phone: null },
+    supplier: parent.warehouseId
+      ? (names.get(parent.warehouseId) ?? { name: "Unknown", phone: null })
+      : { name: "Bikalpo", phone: null },
+    invoice: inv
+      ? {
+          id: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          createdAt: inv.createdAt,
+          fulfillmentMode: inv.fulfillmentMode,
+          paid: num(inv.paidAmount),
+        }
+      : null,
+    lines,
+    amounts: inv
+      ? {
+          subtotal: num(inv.subtotal),
+          discount: num(inv.discountAmount),
+          vat: num(inv.taxAmount),
+          delivery: num(inv.deliveryCharge),
+          other: num(inv.otherCharge),
+          total: num(inv.grandTotal),
+        }
+      : {
+          subtotal: num(row.totalAmount),
+          discount: 0,
+          vat: 0,
+          delivery: 0,
+          other: 0,
+          total: num(row.totalAmount),
+        },
+  };
+}

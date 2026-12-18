@@ -15,6 +15,10 @@ import {
   cancelInvoiceAsReturn,
   completeInvoiceByOwner,
 } from "../services/invoice-owner-actions";
+import {
+  getOwnerReturnDetail,
+  listOwnerReturns,
+} from "../services/owner-returns";
 import { brandProductName } from "./helpers/brand-product-name";
 import { withOwnerRetailPrices } from "./helpers/seller-variant-prices";
 import {
@@ -4168,6 +4172,46 @@ const orderQueries = {
    * Order Complete by the owner, no rider (client 2026-12-18): an
    * internal-delivery invoice becomes delivered. Self pickup keeps its code.
    */
+  /**
+   * Returns per invoice (client 2026-12-18): side "sales" under Sales
+   * Management, side "purchase" (view only) under Purchase Management.
+   */
+  getOwnerReturns: warehouseProcedure
+    .route({
+      method: "GET",
+      path: "/warehouse/owner-returns",
+      tags: ["Warehouse"],
+      summary: "Returns per invoice, sales or purchase side",
+    })
+    .input(
+      z.object({
+        side: z.enum(["sales", "purchase"]),
+        search: z.string().max(100).optional(),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      listOwnerReturns({
+        warehouseId: context.session.user.id,
+        side: input.side,
+        search: input.search,
+      }),
+    ),
+
+  getOwnerReturnDetail: warehouseProcedure
+    .route({
+      method: "GET",
+      path: "/warehouse/owner-returns/{returnId}",
+      tags: ["Warehouse"],
+      summary: "One return, laid out like the Purchase Order detail",
+    })
+    .input(z.object({ returnId: z.coerce.number().int().positive() }))
+    .handler(async ({ context, input }) =>
+      getOwnerReturnDetail({
+        warehouseId: context.session.user.id,
+        returnId: input.returnId,
+      }),
+    ),
+
   completeInvoice: warehouseProcedure
     .route({
       method: "POST",

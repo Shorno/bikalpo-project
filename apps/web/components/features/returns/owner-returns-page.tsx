@@ -1,0 +1,441 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Eye, FileText, RotateCcw, Search, X } from "lucide-react";
+import { useState } from "react";
+import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import {
+  Amount,
+  Field,
+  Panel,
+} from "@/components/features/purchases/purchase-order-detail-view";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import { orpc } from "@/utils/orpc";
+
+/**
+ * Returns per invoice (client 2026-12-18). "sales": what customers returned to
+ * this wholesaler, under Sales Management. "purchase": what it returned to its
+ * suppliers, under Purchase Management, view only. A row opens a full-screen
+ * detail laid out like the Purchase Order detail.
+ */
+export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
+  const isMobile = useIsMobile();
+  const [search, setSearch] = useState("");
+  const [openId, setOpenId] = useState<number | null>(null);
+  const partyLabel = side === "sales" ? "Customer" : "Supplier";
+
+  const list = useQuery(
+    orpc.warehouse.getOwnerReturns.queryOptions({
+      input: { side, search: search.trim() || undefined },
+    }),
+  );
+  const rows = list.data ?? [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="text-xl font-semibold">Returns</h1>
+        <p className="text-sm text-muted-foreground">
+          {side === "sales"
+            ? "Invoices returned by your customers, one row per invoice."
+            : "Invoices your suppliers took back, one row per invoice."}
+        </p>
+      </div>
+
+      <div className="relative max-w-sm">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={`Search return, invoice, order or ${partyLabel.toLowerCase()}`}
+          className="pl-9"
+        />
+      </div>
+
+      <div className="overflow-hidden rounded-lg border bg-card">
+        <Table
+          className={
+            isMobile
+              ? "table-fixed text-xs [&_td]:px-1.5 [&_th]:px-1.5"
+              : undefined
+          }
+        >
+          {isMobile ? (
+            <colgroup>
+              <col className="w-[34%]" />
+              <col className="w-[30%]" />
+              <col className="w-[24%]" />
+              <col className="w-[12%]" />
+            </colgroup>
+          ) : null}
+          <TableHeader>
+            <TableRow className="bg-muted/40 hover:bg-muted/40">
+              {isMobile ? null : <TableHead>Return ID</TableHead>}
+              <TableHead>Invoice</TableHead>
+              <TableHead>{partyLabel}</TableHead>
+              {isMobile ? null : (
+                <TableHead className="text-right">Qty</TableHead>
+              )}
+              <TableHead className="text-right">Amount</TableHead>
+              {isMobile ? null : <TableHead>Status</TableHead>}
+              <TableHead className="text-right">
+                {isMobile ? <span className="sr-only">View</span> : "Action"}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {list.isLoading ? (
+              Array.from({ length: 4 }).map((_, index) => (
+                <TableRow key={index}>
+                  <TableCell colSpan={isMobile ? 4 : 7}>
+                    <Skeleton className="h-5 w-full" />
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : rows.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  colSpan={isMobile ? 4 : 7}
+                  className="py-12 text-center"
+                >
+                  <RotateCcw className="mx-auto mb-2 size-8 text-muted-foreground/60" />
+                  <p className="font-medium">No returns yet</p>
+                  <p className="text-sm text-muted-foreground">
+                    {side === "sales"
+                      ? "Cancel an undelivered invoice with Order Cancel on its Invoicing page, and it shows here."
+                      : "When a supplier cancels one of your invoices, it shows here."}
+                  </p>
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  className="cursor-pointer"
+                  onClick={() => setOpenId(row.id)}
+                >
+                  {isMobile ? null : (
+                    <TableCell className="font-medium tabular-nums">
+                      {row.returnNumber}
+                    </TableCell>
+                  )}
+                  <TableCell className="whitespace-normal tabular-nums">
+                    {row.invoiceNumber}
+                    {isMobile ? (
+                      <span className="block text-muted-foreground">
+                        {row.returnNumber}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">
+                    {row.party}
+                  </TableCell>
+                  {isMobile ? null : (
+                    <TableCell className="text-right tabular-nums">
+                      {row.quantity}
+                    </TableCell>
+                  )}
+                  <TableCell className="text-right font-medium tabular-nums">
+                    {money(row.amount)}
+                  </TableCell>
+                  {isMobile ? null : (
+                    <TableCell>
+                      <StatusPill status={row.status} />
+                    </TableCell>
+                  )}
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size={isMobile ? "icon" : "sm"}
+                      className={isMobile ? "size-7" : "gap-1.5"}
+                      aria-label={`View ${row.returnNumber}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setOpenId(row.id);
+                      }}
+                    >
+                      <Eye className="size-4" />
+                      {isMobile ? null : "View"}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <Dialog
+        open={openId != null}
+        onOpenChange={(open) => {
+          if (!open) setOpenId(null);
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none"
+        >
+          {openId != null ? (
+            <ReturnDetail
+              returnId={openId}
+              isMobile={isMobile}
+              onClose={() => setOpenId(null)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function ReturnDetail({
+  returnId,
+  isMobile,
+  onClose,
+}: {
+  returnId: number;
+  isMobile: boolean;
+  onClose: () => void;
+}) {
+  const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null);
+  const query = useQuery(
+    orpc.warehouse.getOwnerReturnDetail.queryOptions({ input: { returnId } }),
+  );
+  const detail = query.data;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-3 border-b px-4 py-3 sm:px-6">
+        <DialogTitle className="min-w-0 flex-1 truncate text-base font-semibold sm:text-lg">
+          {detail?.returnNumber ?? "Return"}
+        </DialogTitle>
+        {detail ? <StatusPill status={detail.status} /> : null}
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          aria-label="Close"
+          className="shrink-0"
+        >
+          <X className="size-5" />
+        </Button>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto bg-muted/20">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 sm:p-6">
+          {query.isLoading ? (
+            <Skeleton className="h-64 w-full" />
+          ) : !detail ? (
+            <p className="text-sm text-muted-foreground">
+              {query.error?.message ?? "Return not found."}
+            </p>
+          ) : (
+            <>
+              <Panel title="Return Information">
+                <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+                  <Field label="Return ID" mono>
+                    {detail.returnNumber}
+                  </Field>
+                  <Field label="Invoice" mono>
+                    {detail.invoice?.invoiceNumber ?? "—"}
+                  </Field>
+                  <Field label="Order Ref" mono>
+                    {detail.orderNumber}
+                  </Field>
+                  <Field
+                    label={detail.side === "sales" ? "Customer" : "Supplier"}
+                  >
+                    {
+                      (detail.side === "sales"
+                        ? detail.customer
+                        : detail.supplier
+                      ).name
+                    }
+                    {(detail.side === "sales"
+                      ? detail.customer
+                      : detail.supplier
+                    ).phone ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        (
+                        {
+                          (detail.side === "sales"
+                            ? detail.customer
+                            : detail.supplier
+                          ).phone
+                        }
+                        )
+                      </span>
+                    ) : null}
+                  </Field>
+                  <Field label="Return Date">
+                    {formatDateTime(detail.createdAt)}
+                  </Field>
+                  <Field label="Invoice Date">
+                    {detail.invoice
+                      ? formatDateTime(detail.invoice.createdAt)
+                      : "—"}
+                  </Field>
+                  <Field label="Return Type">
+                    {detail.returnType === "full" ? "Full invoice" : "Partial"}
+                  </Field>
+                  <Field label="Returned By">{detail.processedBy ?? "—"}</Field>
+                  <Field label="Reason">{detail.reason}</Field>
+                  <Field label="Status">{statusLabel(detail.status)}</Field>
+                </dl>
+              </Panel>
+
+              <Panel title="Product Details" flush>
+                <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+                  {isMobile ? (
+                    <colgroup>
+                      <col className="w-[52%]" />
+                      <col className="w-[20%]" />
+                      <col className="w-[28%]" />
+                    </colgroup>
+                  ) : null}
+                  <TableHeader>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead>Product</TableHead>
+                      <TableHead>Variant</TableHead>
+                      {isMobile ? null : (
+                        <TableHead className="text-right">Qty</TableHead>
+                      )}
+                      <TableHead className="text-right">Rate</TableHead>
+                      {isMobile ? null : (
+                        <TableHead className="text-right">Value</TableHead>
+                      )}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {detail.lines.map((line, index) => (
+                      <TableRow key={`${line.product}-${index}`}>
+                        <TableCell className="whitespace-normal align-top font-medium">
+                          {line.product}
+                        </TableCell>
+                        <TableCell className="whitespace-normal align-top text-muted-foreground">
+                          {line.variant}
+                        </TableCell>
+                        {isMobile ? (
+                          <TableCell className="text-right align-top tabular-nums">
+                            {money(line.rate)}
+                            <span className="block text-muted-foreground">
+                              × {line.quantity}
+                            </span>
+                          </TableCell>
+                        ) : (
+                          <>
+                            <TableCell className="text-right align-top tabular-nums">
+                              {line.quantity}
+                            </TableCell>
+                            <TableCell className="text-right align-top tabular-nums">
+                              {money(line.rate)}
+                            </TableCell>
+                            <TableCell className="text-right align-top font-medium tabular-nums">
+                              {money(line.value)}
+                            </TableCell>
+                          </>
+                        )}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                <dl className="space-y-1 border-t px-4 py-3 text-sm md:ml-auto md:w-80">
+                  <Amount label="Subtotal" value={detail.amounts.subtotal} />
+                  <Amount label="Discount" value={-detail.amounts.discount} />
+                  <Amount label="VAT" value={detail.amounts.vat} />
+                  <Amount
+                    label="Delivery Charge"
+                    value={detail.amounts.delivery}
+                  />
+                  <Amount label="Other Charge" value={detail.amounts.other} />
+                  <Amount
+                    label="Return Amount"
+                    value={detail.amounts.total}
+                    total
+                  />
+                </dl>
+              </Panel>
+
+              {detail.refundNote ? (
+                <Panel title="Refund">
+                  <p className="text-sm">{detail.refundNote}</p>
+                </Panel>
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+
+      {detail?.invoice ? (
+        <footer className="flex shrink-0 justify-end gap-2 border-t bg-card px-4 py-3 sm:px-6">
+          <Button
+            variant="outline"
+            className="gap-2"
+            onClick={() => setViewInvoiceId(detail.invoice?.id ?? null)}
+          >
+            <FileText className="size-4" />
+            View Invoice
+          </Button>
+        </footer>
+      ) : null}
+
+      <InvoicePreviewDialog
+        invoiceId={viewInvoiceId}
+        onClose={() => setViewInvoiceId(null)}
+      />
+    </div>
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+        status === "processed" || status === "approved"
+          ? "bg-emerald-100 text-emerald-800"
+          : status === "rejected"
+            ? "bg-red-100 text-red-800"
+            : "bg-amber-100 text-amber-800",
+      )}
+    >
+      {statusLabel(status)}
+    </span>
+  );
+}
+
+function statusLabel(status: string) {
+  return status === "processed"
+    ? "Returned"
+    : status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function money(value: number) {
+  return `৳${(Number.isFinite(value) ? value : 0).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function formatDateTime(value: string | Date) {
+  return new Date(value).toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
