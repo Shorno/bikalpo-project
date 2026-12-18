@@ -7,6 +7,7 @@ import {
   BarChart3Icon,
   BookOpenIcon,
   BoxesIcon,
+  CalendarDaysIcon,
   ClipboardListIcon,
   CreditCardIcon,
   DollarSignIcon,
@@ -91,13 +92,26 @@ const shopOwnerNavGroups: NavGroup[] = [
         title: "Purchase Management",
         url: `${D}/orders`,
         icon: ShoppingCartIcon,
+        // Client's sidebar list (2026-12-19): Purchase Orders, Purchase
+        // Return, Purchase Estimate. Order Tracking left the sidebar; the
+        // Daybook still links to it.
         items: [
           { title: "Purchase Orders", url: `${D}/orders` },
-          // Estimates wholesalers sent: Accept or Reject (client 2026-12-14).
-          { title: "Estimates", url: `${D}/estimates` },
           // Invoices its suppliers took back, view only (client 2026-12-18).
-          { title: "Returns", url: `${D}/purchase-returns` },
-          { title: "Order Tracking", url: `${D}/orders/tracking` },
+          { title: "Purchase Return", url: `${D}/purchase-returns` },
+          // Estimates wholesalers sent: Accept or Reject (client 2026-12-14).
+          { title: "Purchase Estimate", url: `${D}/estimates` },
+        ],
+      },
+      {
+        // The day's work (client's sidebar list, 2026-12-19): the orders
+        // the shop's customers placed.
+        title: "Daily Operation",
+        url: `${D}/daybook`,
+        icon: CalendarDaysIcon,
+        items: [
+          { title: "Daybook", url: `${D}/daybook` },
+          { title: "Order List", url: `${D}/incoming-orders` },
         ],
       },
       {
@@ -154,7 +168,6 @@ const shopOwnerNavGroups: NavGroup[] = [
       { title: "Sales", url: `${D}/sales`, icon: ShoppingCartIcon },
       // Invoices its consumers returned (client 2026-12-18).
       { title: "Returns", url: `${D}/sales-returns`, icon: RotateCcwIcon },
-      { title: "Daybook", url: `${D}/daybook`, icon: BookOpenIcon },
       { title: "EMI Management", url: `${D}/emi`, icon: ReceiptIcon },
     ],
   },
@@ -224,11 +237,6 @@ const shopOwnerNavGroups: NavGroup[] = [
     label: "E-Commerce & Fulfillment",
     items: [
       { title: "Product Sync", url: `${D}/product-sync`, icon: PackageIcon },
-      {
-        title: "Order Management",
-        url: `${D}/incoming-orders`,
-        icon: ShoppingCartIcon,
-      },
       {
         title: "Open Orders",
         url: `${D}/open-orders`,
