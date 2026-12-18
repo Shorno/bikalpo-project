@@ -26,7 +26,9 @@ import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
 /**
- * Returns per invoice (client 2026-12-18). "sales": what customers returned to
+ * Returns per invoice (client 2026-12-18), at most five columns (client):
+ * Invoice (Return ID under it) · Customer/Supplier · Amount · Status ·
+ * Action; phones leave out Status. "sales": what customers returned to
  * this wholesaler, under Sales Management. "purchase": what it returned to its
  * suppliers, under Purchase Management, view only. A row opens a full-screen
  * detail laid out like the Purchase Order detail.
@@ -75,20 +77,16 @@ export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
         >
           {isMobile ? (
             <colgroup>
-              <col className="w-[34%]" />
-              <col className="w-[30%]" />
-              <col className="w-[24%]" />
-              <col className="w-[12%]" />
+              <col className="w-[42%]" />
+              <col className="w-[26%]" />
+              <col className="w-[22%]" />
+              <col className="w-[10%]" />
             </colgroup>
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              {isMobile ? null : <TableHead>Return ID</TableHead>}
               <TableHead>Invoice</TableHead>
               <TableHead>{partyLabel}</TableHead>
-              {isMobile ? null : (
-                <TableHead className="text-right">Qty</TableHead>
-              )}
               <TableHead className="text-right">Amount</TableHead>
               {isMobile ? null : <TableHead>Status</TableHead>}
               <TableHead className="text-right">
@@ -100,7 +98,7 @@ export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
             {list.isLoading ? (
               Array.from({ length: 4 }).map((_, index) => (
                 <TableRow key={index}>
-                  <TableCell colSpan={isMobile ? 4 : 7}>
+                  <TableCell colSpan={isMobile ? 4 : 5}>
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
@@ -108,7 +106,7 @@ export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
             ) : rows.length === 0 ? (
               <TableRow className="hover:bg-transparent">
                 <TableCell
-                  colSpan={isMobile ? 4 : 7}
+                  colSpan={isMobile ? 4 : 5}
                   className="py-12 text-center"
                 >
                   <RotateCcw className="mx-auto mb-2 size-8 text-muted-foreground/60" />
@@ -127,27 +125,15 @@ export function OwnerReturnsPage({ side }: { side: "sales" | "purchase" }) {
                   className="cursor-pointer"
                   onClick={() => setOpenId(row.id)}
                 >
-                  {isMobile ? null : (
-                    <TableCell className="font-medium tabular-nums">
-                      {row.returnNumber}
-                    </TableCell>
-                  )}
-                  <TableCell className="whitespace-normal tabular-nums">
+                  <TableCell className="whitespace-nowrap font-medium tabular-nums">
                     {row.invoiceNumber}
-                    {isMobile ? (
-                      <span className="block text-muted-foreground">
-                        {row.returnNumber}
-                      </span>
-                    ) : null}
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {row.returnNumber}
+                    </span>
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     {row.party}
                   </TableCell>
-                  {isMobile ? null : (
-                    <TableCell className="text-right tabular-nums">
-                      {row.quantity}
-                    </TableCell>
-                  )}
                   <TableCell className="text-right font-medium tabular-nums">
                     {money(row.amount)}
                   </TableCell>

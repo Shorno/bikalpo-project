@@ -94,10 +94,10 @@ const INVOICE_LABEL: Record<DispatchStatus, { label: string; tone: string }> = {
 };
 
 /**
- * Invoicing list (client layout, 2026-12-15): Order ID · Customer ·
- * Location · Items · Amount · Invoice, one value per cell. Phones leave out
- * Location so the order number fits. The row opens the order's invoicing
- * page.
+ * Invoicing list (client layout, 2026-12-15): Order ID · Customer · Items ·
+ * Amount · Invoice. At most five columns (client): the Location reads under
+ * the customer on desktop and is left out on phones. The row opens the
+ * order's invoicing page.
  */
 export function getDispatchColumns(
   isMobile: boolean,
@@ -119,20 +119,17 @@ export function getDispatchColumns(
     {
       id: "customer",
       header: "Customer",
-      cell: ({ row }) => (
-        <span className={cell} title={customerName(row.original)}>
-          {customerName(row.original)}
-        </span>
-      ),
-    },
-    {
-      id: "location",
-      header: "Location",
       cell: ({ row }) => {
         const { area, city } = row.original.shipping;
+        const location = area || (city && city !== "N/A" ? city : "");
         return (
-          <span className={cell}>
-            {area || (city && city !== "N/A" ? city : "—")}
+          <span className={cell} title={customerName(row.original)}>
+            {customerName(row.original)}
+            {!isMobile && location ? (
+              <span className="block truncate text-xs text-muted-foreground">
+                {location}
+              </span>
+            ) : null}
           </span>
         );
       },
@@ -184,7 +181,5 @@ export function getDispatchColumns(
       },
     },
   ];
-  return isMobile
-    ? columns.filter((column) => column.id !== "location")
-    : columns;
+  return columns;
 }
