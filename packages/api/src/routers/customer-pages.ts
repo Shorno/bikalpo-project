@@ -4,6 +4,7 @@ import {
   order,
   orderItem,
   payment,
+  paymentAllocation,
   sellerApplication,
   user,
   warehouseApplication,
@@ -17,6 +18,7 @@ import { and, count, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { shopOrWarehousePermissionProcedure } from "../index";
 import {
+  type PaymentPiece,
   type SplitInvoice,
   splitPaymentsByInvoice,
 } from "./helpers/payment-invoice-split";
@@ -26,6 +28,7 @@ import {
   payCustomerSale,
 } from "../services/customer-pay";
 import { normalizePosPhone } from "../services/owner-pos";
+import { orderInvoiceDues } from "../services/supplier-order-pay";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
 /**
@@ -554,6 +557,21 @@ export const customerPagesRouter = {
       const live = customer.orders.filter((row) => row.status !== "cancelled");
       const billed = (row: OrderRow) =>
         BILLED_STATUSES.has(row.status) || invoicesByOrder.has(row.id);
+      // What is owed is what is left on the invoices issued so far, the
+      // figure the buyer's supplier page and both Pay forms use (2026-12-18).
+      // An order billed with no invoice (an older consumer order) owes its
+      // own due; one not billed yet owes nothing.
+      const invoiceDues = await orderInvoiceDues(db, orderIds);
+      const orderDue = (row: OrderRow): number | null => {
+        const dues = invoiceDues.get(row.id);
+        if (dues && dues.length > 0) {
+          return (
+            Math.round(dues.reduce((sum, item) => sum + item.due, 0) * 100) /
+            100
+          );
+        }
+        return billed(row) ? toNumber(row.dueAmount) : null;
+      };
       const purchases = [
         ...customer.orders.map((row) => ({
           id: `o${row.id}`,
@@ -561,7 +579,7 @@ export const customerPagesRouter = {
           date: row.createdAt,
           items: itemsByOrder.get(row.id) ?? 0,
           amount: toNumber(row.total),
-          due: billed(row) ? toNumber(row.dueAmount) : null,
+          due: orderDue(row),
           cancelled: row.status === "cancelled",
           // What customer Pay records against (client 2026-12-18).
           pay: { kind: "order" as "order" | "pos", id: row.id },
@@ -600,6 +618,30 @@ export const customerPagesRouter = {
         list.push({ id: row.id, total: toNumber(row.total) });
         splitInvoicesByOrder.set(row.orderId, list);
       }
+      // A payment's recorded share per invoice wins over the oldest-first
+      // split, as on the buyer's supplier page (2026-12-18).
+      const allocations = payments.length
+        ? await db
+            .select({
+              paymentId: paymentAllocation.paymentId,
+              invoiceId: paymentAllocation.invoiceId,
+              amount: paymentAllocation.amount,
+            })
+            .from(paymentAllocation)
+            .where(
+              inArray(
+                paymentAllocation.paymentId,
+                payments.map((row) => row.id),
+              ),
+            )
+        : [];
+      const allocationsByPayment = new Map<number, PaymentPiece[]>();
+      for (const row of allocations) {
+        if (!invoiceById.has(row.invoiceId)) continue;
+        const list = allocationsByPayment.get(row.paymentId) ?? [];
+        list.push({ invoiceId: row.invoiceId, amount: toNumber(row.amount) });
+        allocationsByPayment.set(row.paymentId, list);
+      }
       const pieces = splitPaymentsByInvoice(
         payments.map((row) => ({
           id: row.id,
@@ -608,6 +650,7 @@ export const customerPagesRouter = {
           date: row.completedAt ?? row.createdAt,
         })),
         splitInvoicesByOrder,
+        allocationsByPayment,
       );
       const paymentRows = [
         ...payments.flatMap((row) =>
@@ -667,9 +710,7 @@ export const customerPagesRouter = {
       ].sort((a, b) => b.date.getTime() - a.date.getTime());
 
       const due =
-        live
-          .filter(billed)
-          .reduce((sum, row) => sum + toNumber(row.dueAmount), 0) +
+        live.reduce((sum, row) => sum + (orderDue(row) ?? 0), 0) +
         sales.reduce((sum, sale) => sum + toNumber(sale.due), 0);
       const roundedDue = Math.round(due * 100) / 100;
 
