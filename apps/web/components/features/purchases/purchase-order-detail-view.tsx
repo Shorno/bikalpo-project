@@ -161,8 +161,16 @@ export function PurchaseOrderDetailView({
       .filter((invoice) => invoice.stage !== "delivered")
       .map((invoice) => invoice.id),
   );
+  // A delivered invoice's code never shows (client 2026-12-18).
+  const deliveredInvoiceIds = new Set(
+    purchase.invoices
+      .filter((invoice) => invoice.stage === "delivered")
+      .map((invoice) => invoice.id),
+  );
   const trackingOtps = handoffOtps.filter(
-    (handoff) => !listedInvoiceIds.has(handoff.invoiceId),
+    (handoff) =>
+      !listedInvoiceIds.has(handoff.invoiceId) &&
+      !deliveredInvoiceIds.has(handoff.invoiceId),
   );
   const showInvoiceActions =
     !!actions.onReceiveInvoice &&

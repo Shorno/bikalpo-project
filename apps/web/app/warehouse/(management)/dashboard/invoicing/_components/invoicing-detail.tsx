@@ -167,7 +167,8 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   const [proofs, setProofs] = useState<PurchaseOrderProof[]>([]);
   const [uploading, setUploading] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
-  const [otp, setOtp] = useState("");
+  // One pickup code box per invoice waiting for pickup.
+  const [otps, setOtps] = useState<Record<number, string>>({});
   const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null);
   const [created, setCreated] = useState<{
     id: number;
@@ -246,7 +247,6 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
           mode: result.fulfillmentMode,
         });
       }
-      setOtp("");
       refresh();
     },
     onError: (error) =>
@@ -256,9 +256,9 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   const verifyPickup = useMutation({
     mutationFn: (input: { invoiceId: number; otp: string }) =>
       orpc.warehouse.verifySelfPickupOtp.call(input),
-    onSuccess: (result) => {
+    onSuccess: (result, input) => {
       toast.success(result.message || "Self pickup completed");
-      setOtp("");
+      setOtps((current) => ({ ...current, [input.invoiceId]: "" }));
       refresh();
     },
     onError: (error) => toast.error(error.message || "Invalid pickup code"),
@@ -303,7 +303,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   const lines = order.items.filter((item) => orderedOf(item) > 0);
 
   const invoices = invoicing?.invoices ?? [];
-  const pickupInvoice = invoices.find((invoice) => invoice.awaitingPickup);
+  const pickupInvoices = invoices.filter((invoice) => invoice.awaitingPickup);
   const unconfiguredInvoice = [...invoices]
     .reverse()
     .find((invoice) => invoice.needsFulfillmentConfig);
@@ -311,8 +311,9 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     (sum, item) => sum + remainingOf(item),
     0,
   );
-  const canInvoice =
-    !!invoicing?.eligible && totalRemaining > 0 && !pickupInvoice;
+  // Another invoice can be made while earlier ones are still out for
+  // delivery or waiting for pickup (client 2026-12-18).
+  const canInvoice = !!invoicing?.eligible && totalRemaining > 0;
   const busy = generate.isPending || verifyPickup.isPending || uploading;
 
   const typedLines = lines
@@ -624,42 +625,63 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
         </section>
       ) : null}
 
-      {pickupInvoice ? (
+      {pickupInvoices.length > 0 ? (
         <Panel title="Complete Self Pickup">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="grid gap-1.5 text-sm">
-              <span className="text-muted-foreground">
-                Ask the customer for the pickup code of{" "}
-                {pickupInvoice.invoiceNumber}
-              </span>
-              <input
-                inputMode="numeric"
-                maxLength={4}
-                value={otp}
-                onChange={(event) =>
-                  setOtp(event.target.value.replace(/\D/g, "").slice(0, 4))
-                }
-                placeholder="0000"
-                className="h-10 w-36 rounded-lg border bg-background px-3 text-center font-mono text-lg tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </label>
-            <Button
-              disabled={busy || otp.length !== 4}
-              onClick={() =>
-                verifyPickup.mutate({ invoiceId: pickupInvoice.id, otp })
-              }
-              className="gap-2"
-            >
-              {verifyPickup.isPending ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <CheckCircle2 className="size-4" />
-              )}
-              Complete Pickup
-            </Button>
+          <div className="space-y-4">
+            {pickupInvoices.map((pickupInvoice) => {
+              const otp = otps[pickupInvoice.id] ?? "";
+              const verifying =
+                verifyPickup.isPending &&
+                verifyPickup.variables?.invoiceId === pickupInvoice.id;
+              return (
+                <div
+                  key={pickupInvoice.id}
+                  className="flex flex-wrap items-end gap-3"
+                >
+                  <label className="grid gap-1.5 text-sm">
+                    <span className="text-muted-foreground">
+                      Ask the customer for the pickup code of{" "}
+                      {pickupInvoice.invoiceNumber}
+                    </span>
+                    <input
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={otp}
+                      onChange={(event) =>
+                        setOtps((current) => ({
+                          ...current,
+                          [pickupInvoice.id]: event.target.value
+                            .replace(/\D/g, "")
+                            .slice(0, 4),
+                        }))
+                      }
+                      placeholder="0000"
+                      aria-label={`Pickup code of ${pickupInvoice.invoiceNumber}`}
+                      className="h-10 w-36 rounded-lg border bg-background px-3 text-center font-mono text-lg tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </label>
+                  <Button
+                    disabled={busy || otp.length !== 4}
+                    onClick={() =>
+                      verifyPickup.mutate({ invoiceId: pickupInvoice.id, otp })
+                    }
+                    className="gap-2"
+                  >
+                    {verifying ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="size-4" />
+                    )}
+                    Complete Pickup
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         </Panel>
-      ) : unconfiguredInvoice ? (
+      ) : null}
+
+      {unconfiguredInvoice ? (
         <Panel title="Delivery Mode">
           <p className="mb-3 text-sm text-muted-foreground">
             Choose how {unconfiguredInvoice.invoiceNumber} reaches the customer.

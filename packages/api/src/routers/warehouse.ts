@@ -5948,6 +5948,7 @@ const orderQueries = {
               groupId: deliveryGroup.id,
               groupName: deliveryGroup.groupName,
               groupStatus: deliveryGroup.status,
+              invoiceStatus: deliveryGroupInvoice.status,
               assignedAt: deliveryGroup.assignedAt,
               deliveryOtp: deliveryGroupInvoice.deliveryOtp,
               deliverymanName: user.name,
@@ -5979,8 +5980,15 @@ const orderQueries = {
 
       const shipments = invoices.map((inv) => {
         const link = deliveryByInvoiceId.get(inv.id);
-        const isOutForDelivery = link?.groupStatus === "out_for_delivery";
+        // A delivered invoice shows no code, even while the rest of its
+        // delivery run is still out (client 2026-12-18).
+        const delivered = inv.deliveryStatus === "delivered";
+        const isOutForDelivery =
+          !delivered &&
+          link?.groupStatus === "out_for_delivery" &&
+          link.invoiceStatus === "pending";
         const isSelfPickup =
+          !delivered &&
           inv.fulfillmentMode === "self_pickup" &&
           !!inv.completionOtp &&
           !inv.completionOtpVerifiedAt;

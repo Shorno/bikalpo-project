@@ -138,14 +138,24 @@ export function getDispatchColumns(
       },
     },
     {
-      // Products the seller accepted, as the Orders list counts Items.
+      // Units still to invoice of those accepted, so a fully invoiced order
+      // reads 0 (client 2026-12-14, 2026-12-18).
       id: "items",
       header: () => <div className="text-right">Items</div>,
-      cell: ({ row }) => (
-        <span className={cn(cell, "text-right tabular-nums")}>
-          {row.original.items.filter((item) => item.approvedQty > 0).length}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const { remainingQty, approvedQty } = row.original.progress;
+        return (
+          <span
+            className={cn(cell, "text-right tabular-nums")}
+            title={`${remainingQty} of ${approvedQty} accepted still to invoice`}
+          >
+            <span className={cn(remainingQty > 0 && "font-semibold")}>
+              {remainingQty}
+            </span>
+            <span className="text-muted-foreground"> / {approvedQty}</span>
+          </span>
+        );
+      },
     },
     {
       id: "amount",
