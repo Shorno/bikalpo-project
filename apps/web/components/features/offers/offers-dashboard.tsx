@@ -9,7 +9,6 @@ import {
   Pause,
   Pencil,
   Plus,
-  Search,
   Store,
   XCircle,
 } from "lucide-react";
@@ -18,6 +17,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
+import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,12 +28,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { useDebounce } from "@/hooks/use-debounce";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 import {
   type CreationOptions,
-  FieldLabel,
   OFFER_PORTALS,
   type OfferDetail,
   OfferFormSteps,
@@ -48,26 +48,27 @@ import {
   useOfferCustomers,
 } from "./offer-shared";
 
-const STATUS_OPTIONS: Array<{ value: OfferStatus | "all"; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "active", label: "Active" },
-  { value: "scheduled", label: "Scheduled" },
-  { value: "expired", label: "Expired" },
-  { value: "draft", label: "Draft" },
+const ALL = "all";
+
+// FilterSelect adds the "All" choice itself.
+const STATUS_OPTIONS: Array<{ id: OfferStatus; name: string }> = [
+  { id: "active", name: "Active" },
+  { id: "scheduled", name: "Scheduled" },
+  { id: "expired", name: "Expired" },
+  { id: "draft", name: "Draft" },
 ];
 
-const TYPE_OPTIONS: Array<{ value: OfferType | "all"; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "percentage", label: "Discount %" },
-  { value: "flat", label: "Flat Discount" },
-  { value: "buy_x_get_y", label: "Buy X Get Y" },
+const TYPE_OPTIONS: Array<{ id: OfferType; name: string }> = [
+  { id: "percentage", name: "Discount %" },
+  { id: "flat", name: "Flat Discount" },
+  { id: "buy_x_get_y", name: "Buy X Get Y" },
 ];
 
-const DATE_OPTIONS = [
-  { value: "today", label: "Today" },
-  { value: "week", label: "This Week" },
-  { value: "month", label: "This Month" },
-] as const;
+const DATE_OPTIONS: Array<{ id: "today" | "week" | "month"; name: string }> = [
+  { id: "today", name: "Today" },
+  { id: "week", name: "This Week" },
+  { id: "month", name: "This Month" },
+];
 
 /** The offer list; View opens the offer read-only in the create form's modal. */
 export function OffersDashboard({ portal }: { portal: OfferPortal }) {
@@ -76,19 +77,24 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<OfferStatus | "all">("all");
-  const [type, setType] = useState<OfferType | "all">("all");
-  const [dateRange, setDateRange] = useState<"today" | "week" | "month" | null>(
-    null,
-  );
+  const [status, setStatus] = useState(ALL);
+  const [type, setType] = useState(ALL);
+  const [dateRange, setDateRange] = useState(ALL);
+  const isMobile = useIsMobile();
+  const debouncedSearch = useDebounce(search.trim(), 300);
+  const hasFilters =
+    Boolean(search) || status !== ALL || type !== ALL || dateRange !== ALL;
 
   const dashboardQuery = useQuery(
     api.getDashboard.queryOptions({
       input: {
-        search: search || undefined,
-        status: status === "all" ? undefined : status,
-        type: type === "all" ? undefined : type,
-        dateRange: dateRange ?? undefined,
+        search: debouncedSearch || undefined,
+        status: status === ALL ? undefined : (status as OfferStatus),
+        type: type === ALL ? undefined : (type as OfferType),
+        dateRange:
+          dateRange === ALL
+            ? undefined
+            : (dateRange as "today" | "week" | "month"),
       },
     }),
   );
@@ -134,48 +140,43 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
         </div>
       </header>
 
-      <section className="overflow-hidden rounded-xl border bg-card">
-        <div className="border-b p-4">
-          <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
-            <Search className="size-4 text-muted-foreground" />
-            Search &amp; filter
-          </div>
-          <div className="grid gap-4 xl:grid-cols-[minmax(18rem,1.25fr)_1fr_1fr_1fr]">
-            <div>
-              <FieldLabel>Offer name or product</FieldLabel>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search offers…"
-                  className="pl-9"
-                />
-              </div>
-            </div>
-            <FilterGroup
-              label="Status"
-              options={STATUS_OPTIONS}
-              value={status}
-              onChange={setStatus}
-            />
-            <FilterGroup
-              label="Type"
-              options={TYPE_OPTIONS}
-              value={type}
-              onChange={setType}
-            />
-            <FilterGroup
-              label="Date range"
-              options={DATE_OPTIONS}
-              value={dateRange}
-              onChange={(value) =>
-                setDateRange(value === dateRange ? null : value)
-              }
-            />
-          </div>
-        </div>
+      {/* Search and three filters, the Purchase Order list's layout (client 2026-12-20). */}
+      <CatalogFilterPanel
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search by offer name or product"
+        hasFilters={hasFilters}
+        onClear={() => {
+          setSearch("");
+          setStatus(ALL);
+          setType(ALL);
+          setDateRange(ALL);
+        }}
+      >
+        <FilterSelect
+          compact={isMobile}
+          label="Date Range"
+          value={dateRange}
+          options={DATE_OPTIONS}
+          onValueChange={setDateRange}
+        />
+        <FilterSelect
+          compact={isMobile}
+          label="Status"
+          value={status}
+          options={STATUS_OPTIONS}
+          onValueChange={setStatus}
+        />
+        <FilterSelect
+          compact={isMobile}
+          label="Type"
+          value={type}
+          options={TYPE_OPTIONS}
+          onValueChange={setType}
+        />
+      </CatalogFilterPanel>
 
+      <section className="overflow-hidden rounded-xl border bg-card">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold">Offer list</h2>
@@ -436,42 +437,6 @@ function OfferViewDialog({
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function FilterGroup<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: ReadonlyArray<{ value: T; label: string }>;
-  value: T | null;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div>
-      <FieldLabel>{label}</FieldLabel>
-      <div className="flex flex-wrap gap-1.5">
-        {options.map((option) => (
-          <button
-            type="button"
-            key={option.value}
-            onClick={() => onChange(option.value)}
-            aria-pressed={value === option.value}
-            className={cn(
-              "rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
-              value === option.value
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-background text-muted-foreground hover:border-foreground/25 hover:text-foreground",
-            )}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }
 
