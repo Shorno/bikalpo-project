@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -124,9 +124,6 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
                   <Store className="size-3" /> {data?.shop.name ?? "Store"}
                 </Badge>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Showing {data?.showing ?? "All Offers"}
-              </p>
             </div>
           </div>
           <Button asChild className="shrink-0 gap-2">
@@ -134,12 +131,6 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
               <Plus className="size-4" /> Create offer
             </Link>
           </Button>
-        </div>
-        <div className="grid grid-cols-2 border-t bg-muted/20 [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(2n)]:border-r-0 md:grid-cols-4 md:[&>*]:border-b-0 md:[&>*:nth-child(2n)]:border-r md:[&>*:last-child]:border-r-0">
-          <Metric label="Total Offers" value={data?.kpis.total ?? 0} />
-          <Metric label="Active" value={data?.kpis.active ?? 0} />
-          <Metric label="Scheduled" value={data?.kpis.scheduled ?? 0} />
-          <Metric label="Expired" value={data?.kpis.expired ?? 0} />
         </div>
       </header>
 
@@ -479,17 +470,6 @@ function FilterGroup<T extends string>({
             {option.label}
           </button>
         ))}
-      </div>
-    </div>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="border-r px-5 py-4">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-1 font-mono text-2xl font-semibold tabular-nums">
-        {value}
       </div>
     </div>
   );

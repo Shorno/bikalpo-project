@@ -86,16 +86,10 @@ export const INVOICING_STATUS: Record<
 const money = (value: string | number) =>
   `৳${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
-/** The Invoice column: Full, Partial, or nothing before the first invoice. */
-const INVOICE_LABEL: Record<DispatchStatus, { label: string; tone: string }> = {
-  ready_for_dispatch: { label: "", tone: "" },
-  partially_invoiced: { label: "Partial", tone: "text-amber-700" },
-  invoiced: { label: "Full", tone: "text-emerald-700" },
-};
-
 /**
  * Invoicing list (client layout, 2026-12-15): Order ID · Customer · Items ·
- * Amount · Invoice. At most five columns (client): the Location reads under
+ * Amount. The Invoice column was dropped (client 2026-12-20): Items already
+ * says what is left to invoice. The Location reads under
  * the customer on desktop and is left out on phones. The row opens the
  * order's invoicing page.
  */
@@ -167,18 +161,6 @@ export function getDispatchColumns(
             : money(row.original.progress.approvedTotal)}
         </span>
       ),
-    },
-    {
-      id: "invoice",
-      header: "Invoice",
-      cell: ({ row }) => {
-        const shown = INVOICE_LABEL[row.original.status];
-        return (
-          <span className={cn(cell, "font-medium", shown.tone)}>
-            {shown.label}
-          </span>
-        );
-      },
     },
   ];
   return columns;

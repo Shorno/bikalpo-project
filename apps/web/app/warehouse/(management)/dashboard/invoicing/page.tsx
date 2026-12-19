@@ -140,8 +140,8 @@ function generatePageNumbers(
 /**
  * Invoicing, formerly Dispatch Orders (client 2026-12-14): accepted orders
  * waiting to be invoiced, partly invoiced, or fully invoiced. No KPI cards;
- * the filters and tabs stay. Columns: ID No (the order), Customer, Location,
- * Item (still to invoice of accepted), Amount, Status; phones drop Amount.
+ * the filters and tabs stay. Columns: Order ID, Customer (location under it
+ * on desktop), Items (still to invoice of accepted), Amount.
  * Opens on All, and an order whose invoices are all delivered (or that was
  * cancelled after invoicing) stays on the list, faded (client 2026-12-18).
  */
