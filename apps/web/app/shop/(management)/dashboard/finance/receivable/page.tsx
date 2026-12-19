@@ -59,7 +59,7 @@ export default function ReceivablePage() {
   const [paymentKey, setPaymentKey] = useState(() => crypto.randomUUID());
   const [form, setForm] = useState({
     amount: "",
-    paymentMethod: "cash" as "cash" | "bkash" | "nagad" | "bank",
+    paymentMethod: "cash" as "cash" | "bank" | "online",
     transactionRef: "",
     note: "",
   });
@@ -271,9 +271,8 @@ export default function ReceivablePage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="bkash">bKash</SelectItem>
-                  <SelectItem value="nagad">Nagad</SelectItem>
                   <SelectItem value="bank">Bank</SelectItem>
+                  <SelectItem value="online">Online Payment</SelectItem>
                 </SelectContent>
               </Select>
             </div>

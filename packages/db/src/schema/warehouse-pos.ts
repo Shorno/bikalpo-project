@@ -37,6 +37,8 @@ export const warehousePosPaymentMethodEnum = pgEnum("warehouse_pos_payment_metho
     "nagad",
     "bank",
     "due",
+    // POS "Online Payment" (client 2026-12-20); bkash/nagad stay for old rows.
+    "online",
 ]);
 
 export const warehousePosSaleStatusEnum = pgEnum("warehouse_pos_sale_status", [

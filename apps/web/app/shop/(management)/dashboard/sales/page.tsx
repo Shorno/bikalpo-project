@@ -86,7 +86,7 @@ export default function RetailerSalesPage() {
     "all" | "completed" | "due" | "cancelled"
   >("all");
   const [payment, setPayment] = useState<
-    "all" | "cash" | "bkash" | "nagad" | "bank" | "due"
+    "all" | "cash" | "bank" | "online" | "due"
   >("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -97,7 +97,7 @@ export default function RetailerSalesPage() {
   const collectRequestId = useRef<string | null>(null);
   const [collectForm, setCollectForm] = useState({
     amount: "",
-    paymentMethod: "cash" as "cash" | "bkash" | "nagad" | "bank",
+    paymentMethod: "cash" as "cash" | "bank" | "online",
     transactionRef: "",
     note: "",
   });
@@ -500,9 +500,8 @@ export default function RetailerSalesPage() {
               label="All payments"
               options={[
                 { value: "cash", label: "Cash" },
-                { value: "bkash", label: "bKash" },
-                { value: "nagad", label: "Nagad" },
                 { value: "bank", label: "Bank" },
+                { value: "online", label: "Online Payment" },
                 { value: "due", label: "Due" },
               ]}
             />
@@ -717,9 +716,8 @@ export default function RetailerSalesPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="bkash">bKash</SelectItem>
-                  <SelectItem value="nagad">Nagad</SelectItem>
                   <SelectItem value="bank">Bank</SelectItem>
+                  <SelectItem value="online">Online Payment</SelectItem>
                 </SelectContent>
               </Select>
             </div>

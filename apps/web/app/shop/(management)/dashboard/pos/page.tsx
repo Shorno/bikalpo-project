@@ -112,6 +112,12 @@ function receiptHtml(detail: any) {
   <div class="rule"></div><div class="center muted">Counter sale · Served by ${sale.soldBy?.name || detail.shop.ownerName}</div></body></html>`;
 }
 
+const PAYMENT_METHODS = [
+  { value: "cash", label: "Cash" },
+  { value: "bank", label: "Bank" },
+  { value: "online", label: "Online Payment" },
+] as const;
+
 export default function RetailerPosPage() {
   const queryClient = useQueryClient();
   const access = useShopMyAccess();
@@ -140,7 +146,7 @@ export default function RetailerPosPage() {
   });
   const [tax, setTax] = useState<Adjustment>({ mode: "fixed", value: 0 });
   const [paymentMethod, setPaymentMethod] = useState<
-    "cash" | "bkash" | "nagad" | "bank"
+    "cash" | "bank" | "online"
   >("cash");
   const [tendered, setTendered] = useState("");
   const [transactionRef, setTransactionRef] = useState("");
@@ -835,20 +841,21 @@ export default function RetailerPosPage() {
               <Label className="mb-2 block text-xs uppercase tracking-wide text-[#68736d]">
                 Payment method
               </Label>
-              <div className="grid grid-cols-4 gap-2">
-                {(["cash", "bkash", "nagad", "bank"] as const).map((method) => (
+              {/* Cash, Bank, Online Payment; Cash by default (client 2026-12-20). */}
+              <div className="grid grid-cols-3 gap-2">
+                {PAYMENT_METHODS.map(({ value: method, label }) => (
                   <button
                     key={method}
                     type="button"
                     onClick={() => setPaymentMethod(method)}
                     className={cn(
-                      "rounded-lg border px-2 py-2 text-xs font-semibold capitalize transition",
+                      "rounded-lg border px-2 py-2 text-xs font-semibold transition",
                       paymentMethod === method
                         ? "border-[#10241d] bg-[#10241d] text-white"
                         : "border-[#d8d2c6] bg-white hover:border-emerald-700",
                     )}
                   >
-                    {method === "bkash" ? "bKash" : method}
+                    {label}
                   </button>
                 ))}
               </div>

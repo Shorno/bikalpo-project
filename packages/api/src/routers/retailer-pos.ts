@@ -67,7 +67,10 @@ const cartItemSchema = z.object({
   expectedUnitPrice: z.number().nonnegative().optional(),
 });
 
-const paymentMethodSchema = z.enum(["cash", "bkash", "nagad", "bank"]);
+// POS takes Cash, Bank or Online Payment (client 2026-12-20). Older sales may
+// still carry bkash/nagad; they read as Online Payment.
+const paymentMethodSchema = z.enum(["cash", "bank", "online"]);
+const ONLINE_METHODS = new Set(["online", "bkash", "nagad"]);
 
 function shopOwner(context: {
   session: { user: { id: string; role?: string | null } };
@@ -124,8 +127,7 @@ function assertExpectedPrices(
 }
 
 function paymentLabel(method: string | null | undefined) {
-  if (method === "bkash") return "bKash";
-  if (method === "nagad") return "Nagad";
+  if (method && ONLINE_METHODS.has(method)) return "Online Payment";
   if (method === "bank" || method === "bank_transfer") return "Bank";
   if (method === "due") return "Due";
   return "Cash";
@@ -182,7 +184,7 @@ export const retailerPosRouter = {
           phone: walkIn.phone,
           isDefault: true,
         },
-        paymentMethods: ["cash", "bkash", "nagad", "bank"] as const,
+        paymentMethods: ["cash", "bank", "online"] as const,
       };
     }),
 
@@ -1003,7 +1005,7 @@ export const retailerPosRouter = {
             .enum(["all", "completed", "due", "cancelled"])
             .default("all"),
           payment: z
-            .enum(["all", "cash", "bkash", "nagad", "bank", "due"])
+            .enum(["all", "cash", "bank", "online", "due"])
             .default("all"),
           dateFrom: z.string().optional(),
           dateTo: z.string().optional(),
@@ -1114,6 +1116,10 @@ export const retailerPosRouter = {
               !(
                 filter.payment === "bank" &&
                 row.paymentMethod === "bank_transfer"
+              ) &&
+              !(
+                filter.payment === "online" &&
+                ONLINE_METHODS.has(row.paymentMethod ?? "")
               )
             )
               return false;
