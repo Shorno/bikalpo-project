@@ -11,6 +11,7 @@ import {
   KeyRound,
   Package,
   PackageCheck,
+  Pencil,
   Phone,
   X,
   XCircle,
@@ -24,6 +25,7 @@ import {
   getRetailerOrderItemEffectiveQty,
   getRetailerOrderItemOrderedQty,
 } from "@/components/features/orders/retailer-order-fulfillment";
+import { BackLink } from "@/components/navigation/back-link";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -44,7 +46,6 @@ import {
   type PurchaseOrderProof,
 } from "./purchase-order-notes";
 import { PurchaseOrderStatusBadge } from "./purchase-order-status";
-import { BackLink } from "@/components/navigation/back-link";
 
 /** The same for a retailer and a wholesaler (one server helper builds it). */
 export type PurchaseOrderSummary = Awaited<
@@ -86,6 +87,8 @@ export type PurchaseOrderDetailModel = {
 
 export type PurchaseOrderDetailActions = {
   paymentHref: string;
+  /** Buyer edits quantities while the supplier has not accepted. */
+  onEdit?: () => void;
   onCancel?: () => void;
   onReceive?: () => void;
   onAcceptEdit?: () => void;
@@ -484,6 +487,16 @@ export function PurchaseOrderDetailView({
               <CreditCard className="size-4" />
               Payment
             </Link>
+          </Button>
+        ) : null}
+        {actions.onEdit ? (
+          <Button
+            variant="outline"
+            className={ACTION_BUTTON}
+            onClick={actions.onEdit}
+          >
+            <Pencil className="size-4" />
+            Edit
           </Button>
         ) : null}
         {actions.onCancel ? (

@@ -3003,8 +3003,9 @@ const mutations = {
     }),
 
   /**
-   * Edit line quantities while the wholesaler has not accepted yet
-   * (client 2026-12-20).
+   * Edit the order while the wholesaler has not accepted yet (client rules
+   * 2026-12-20, case 0): change quantities or remove lines (quantity 0).
+   * Stock is reserved only at acceptance, so nothing else moves.
    */
   editPendingPurchaseOrder: permission("shop_purchase_orders", "update")
     .route({
@@ -3020,7 +3021,8 @@ const mutations = {
           .array(
             z.object({
               orderItemId: z.number().int().positive(),
-              quantity: z.number().int().min(1),
+              /** 0 removes the line; at least one line must stay. */
+              quantity: z.number().int().min(0).max(100_000),
             }),
           )
           .min(1),
@@ -3050,25 +3052,56 @@ const mutations = {
       }
 
       const lines = new Map(existingOrder.items.map((item) => [item.id, item]));
-      if (input.items.length !== existingOrder.items.length) {
+      const sent = new Set(input.items.map((row) => row.orderItemId));
+      if (
+        sent.size !== input.items.length ||
+        input.items.length !== existingOrder.items.length ||
+        existingOrder.items.some((item) => !sent.has(item.id))
+      ) {
         throw new ORPCError("BAD_REQUEST", {
-          message: "Update quantities on every existing line",
+          message: "Send every line of the order once (0 removes a line)",
+        });
+      }
+      if (!input.items.some((row) => row.quantity > 0)) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Keep at least one item, or cancel the order instead",
         });
       }
 
       let subtotal = 0;
       await db.transaction(async (tx) => {
+        // Lock the order first: if the supplier accepted meanwhile, stop.
+        const stillPending = await tx
+          .update(order)
+          .set({ updatedAt: new Date() })
+          .where(and(eq(order.id, input.orderId), eq(order.status, "pending")))
+          .returning({ id: order.id });
+        if (stillPending.length === 0) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "The supplier has already accepted this order",
+          });
+        }
         for (const row of input.items) {
           const item = lines.get(row.orderItemId);
           if (!item) {
             throw new ORPCError("BAD_REQUEST", { message: "Unknown order line" });
           }
+          if (row.quantity === 0) {
+            await tx.delete(orderItem).where(eq(orderItem.id, item.id));
+            continue;
+          }
           const lineTotal = Number(item.unitPrice) * row.quantity;
           subtotal += lineTotal;
+          // Base units follow the sale qty (e.g. pieces per carton).
+          const oldQty = Number(item.quantity) || 1;
+          const inventoryQty =
+            (Number(item.inventoryQty ?? item.quantity) / oldQty) *
+            row.quantity;
           await tx
             .update(orderItem)
             .set({
               quantity: row.quantity,
+              inventoryQty: inventoryQty.toFixed(2),
               modifiedQty: null,
               modifiedUnitPrice: null,
               totalPrice: lineTotal.toFixed(2),
@@ -3077,11 +3110,17 @@ const mutations = {
         }
         const shipping = Number(existingOrder.shippingCost ?? 0);
         const other = Number(existingOrder.otherCharge ?? 0);
-        const grand = subtotal + shipping + other;
+        const tax = Number(existingOrder.taxAmount ?? 0);
+        const discount = Math.min(
+          subtotal,
+          Number(existingOrder.discount ?? 0),
+        );
+        const grand = subtotal + shipping + other + tax - discount;
         await tx
           .update(order)
           .set({
             subtotal: subtotal.toFixed(2),
+            discount: discount.toFixed(2),
             total: grand.toFixed(2),
             dueAmount: grand.toFixed(2),
             updatedAt: new Date(),
@@ -3093,7 +3132,7 @@ const mutations = {
           description: "Purchase order updated before supplier acceptance",
           eventType: "submitted",
           fromState: "pending",
-          idempotencyKey: `order:${input.orderId}:buyer-edited`,
+          idempotencyKey: `order:${input.orderId}:buyer-edited:${Date.now()}`,
           orderId: input.orderId,
           ownerId: userId,
           reference: existingOrder.orderNumber,

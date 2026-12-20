@@ -6,22 +6,24 @@ import { toast } from "sonner";
 import {
   useAcceptPurchaseModification,
   useCancelPurchaseOrder,
+  useEditPendingPurchaseOrder,
   useMarkPurchaseReceived,
   usePurchaseOrderDetail,
   useRejectPurchaseModification,
   useSavePurchaseOrderNotes,
 } from "@/hooks/use-shop-owner-api";
 import {
-  type BatchDetails,
-  CancelOrderDialog,
-  ReceiveOrderDialog,
-} from "./purchase-order-dialogs";
-import {
   PurchaseOrderDetailSkeleton,
   PurchaseOrderDetailView,
   type PurchaseOrderHandoffOtp,
   PurchaseOrderNotFound,
 } from "./purchase-order-detail-view";
+import {
+  type BatchDetails,
+  CancelOrderDialog,
+  EditPendingOrderDialog,
+  ReceiveOrderDialog,
+} from "./purchase-order-dialogs";
 
 const CANCELLABLE_STATUSES = [
   "pending",
@@ -45,6 +47,9 @@ export function RetailerPurchaseOrderDetail({
   const acceptEdit = useAcceptPurchaseModification();
   const rejectEdit = useRejectPurchaseModification();
   const saveNotes = useSavePurchaseOrderNotes();
+  const editMutation = useEditPendingPurchaseOrder();
+  const [showEdit, setShowEdit] = useState(false);
+  const [editQty, setEditQty] = useState<Record<number, number>>({});
   const [showReceive, setShowReceive] = useState(false);
   const [showCancel, setShowCancel] = useState(false);
   const [receivedItems, setReceivedItems] = useState<Record<number, number>>(
@@ -61,6 +66,15 @@ export function RetailerPurchaseOrderDetail({
   const items = (order.items ?? []) as any[];
   const isCancellable = CANCELLABLE_STATUSES.includes(order.status);
   const isReceivable = order.status === "delivered" && !order.receivedAt;
+  // Case 0 of the client's rules: edit until the supplier accepts.
+  const isEditable =
+    order.status === "pending" && !purchase.awaitingEditApproval;
+  const openEdit = () => {
+    setEditQty(
+      Object.fromEntries(items.map((item) => [item.id, Number(item.quantity)])),
+    );
+    setShowEdit(true);
+  };
 
   const openReceive = () => {
     const initial: Record<number, number> = {};
@@ -127,6 +141,7 @@ export function RetailerPurchaseOrderDetail({
         paymentHref: "/dashboard/finance/payable",
         onSaveNotes: (input) =>
           saveNotes.mutateAsync({ orderId: order.id, ...input }),
+        onEdit: isEditable ? openEdit : undefined,
         onCancel: isCancellable ? () => setShowCancel(true) : undefined,
         onReceive: isReceivable ? openReceive : undefined,
         onAcceptEdit: () => acceptEdit.mutate({ orderId: order.id }),
@@ -144,6 +159,26 @@ export function RetailerPurchaseOrderDetail({
         setBatchDetails={setBatchDetails}
         pending={receiveMutation.isPending}
         onConfirm={confirmReceive}
+      />
+      <EditPendingOrderDialog
+        open={showEdit}
+        onOpenChange={setShowEdit}
+        items={items}
+        quantities={editQty}
+        setQuantities={setEditQty}
+        pending={editMutation.isPending}
+        onConfirm={() =>
+          editMutation.mutate(
+            {
+              orderId: order.id,
+              items: items.map((item) => ({
+                orderItemId: item.id,
+                quantity: editQty[item.id] ?? 0,
+              })),
+            },
+            { onSuccess: () => setShowEdit(false) },
+          )
+        }
       />
       <CancelOrderDialog
         open={showCancel}

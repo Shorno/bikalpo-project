@@ -551,28 +551,24 @@ export function useCancelPurchaseOrder() {
   });
 }
 
-/** Purchase order tracking with delivery progress and timelines */
-export function usePurchaseTracking(params?: {
-  search?: string;
-  status?: "pending" | "confirmed" | "processing" | "delivered" | "cancelled";
-  dateFrom?: string;
-  dateTo?: string;
-  page?: number;
-  limit?: number;
-}) {
-  return useQuery(
-    orpc.shopOwner.getPurchaseTracking.queryOptions({
-      input: {
-        search: params?.search || undefined,
-        status: params?.status,
-        dateFrom: params?.dateFrom,
-        dateTo: params?.dateTo,
-        page: params?.page ?? 1,
-        limit: params?.limit ?? 20,
-      },
-      staleTime: 1000 * 15,
-    }),
-  );
+/** Buyer edits a purchase order before the supplier accepts (client 2026-12-20). */
+export function useEditPendingPurchaseOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (
+      input: Parameters<typeof orpc.shopOwner.editPendingPurchaseOrder.call>[0],
+    ) => orpc.shopOwner.editPendingPurchaseOrder.call(input),
+    onSuccess: () => {
+      toast.success("Order updated");
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOrderDetail.key(),
+      });
+      qc.invalidateQueries({
+        queryKey: orpc.shopOwner.getPurchaseOrderList.key(),
+      });
+    },
+    onError: (err: any) => toast.error(err.message || "Could not update"),
+  });
 }
 
 /** Accept wholesaler's modifications */
