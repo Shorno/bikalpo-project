@@ -8,6 +8,7 @@ export type PosCheckoutCalculation = {
 	discount: number;
 	taxableAmount: number;
 	tax: number;
+	deliveryCharge: number;
 	total: number;
 	paid: number;
 	due: number;
@@ -147,6 +148,8 @@ export function calculatePosCheckout(input: {
 	discount?: PosAdjustment;
 	tax?: PosAdjustment;
 	tenderedAmount?: number;
+	/** Added after discount and VAT (client POS layout, 2026-12-20). */
+	deliveryCharge?: number;
 }): PosCheckoutCalculation {
 	if (input.lines.length === 0) {
 		throw new Error("A POS sale requires at least one item");
@@ -168,7 +171,11 @@ export function calculatePosCheckout(input: {
 	const discount = adjustmentAmount(subtotal, input.discount, "Discount");
 	const taxableAmount = money(subtotal - discount);
 	const tax = adjustmentAmount(taxableAmount, input.tax, "VAT");
-	const total = money(taxableAmount + tax);
+	const deliveryCharge = money(Math.max(0, input.deliveryCharge ?? 0));
+	if (!Number.isFinite(deliveryCharge)) {
+		throw new Error("Delivery charge must be a valid amount");
+	}
+	const total = money(taxableAmount + tax + deliveryCharge);
 	const tendered = money(Math.max(0, input.tenderedAmount ?? total));
 	const paid = money(Math.min(total, tendered));
 
@@ -177,6 +184,7 @@ export function calculatePosCheckout(input: {
 		discount,
 		taxableAmount,
 		tax,
+		deliveryCharge,
 		total,
 		paid,
 		due: money(Math.max(0, total - paid)),

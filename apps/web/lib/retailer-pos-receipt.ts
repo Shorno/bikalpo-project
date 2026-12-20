@@ -87,11 +87,10 @@ export async function downloadRetailerPosReceipt(detail: any) {
   line("Subtotal", `BDT ${money(detail.sale.subtotal)}`);
   line("Discount", `- BDT ${money(detail.sale.discount)}`);
   line("VAT", `BDT ${money(detail.sale.tax)}`);
+  if (value(detail.sale.deliveryCharge) > 0)
+    line("Delivery", `BDT ${money(detail.sale.deliveryCharge)}`);
   line("Total", `BDT ${money(detail.sale.total)}`, true);
   line("Paid", `BDT ${money(detail.sale.paid)}`);
-  line("Due", `BDT ${money(detail.sale.due)}`);
-  if (value(detail.sale.changeAmount) > 0)
-    line("Change", `BDT ${money(detail.sale.changeAmount)}`);
   rule();
   centered(
     `Served by ${detail.sale.soldBy?.name || detail.shop.ownerName || "Shop Owner"}`,

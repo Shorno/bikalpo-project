@@ -846,6 +846,7 @@ export const warehousePosRouter = {
                         discount,
                         taxableAmount: total,
                         tax: 0,
+                        deliveryCharge: 0,
                         total,
                         paid: splitPayment.appliedTotal,
                         due: splitPayment.due,

@@ -80,6 +80,7 @@ export type WarehousePosCartData = {
     note?: string | null;
     discount?: { mode: "fixed" | "percentage"; value: number };
     tax?: { mode: "fixed" | "percentage"; value: number };
+    deliveryCharge?: number;
 };
 
 export const warehousePosCustomer = pgTable(
@@ -207,6 +208,10 @@ export const warehousePosSale = pgTable(
             .notNull(),
         deliveryMethod: varchar("delivery_method", { length: 80 })
             .default("Self Pickup")
+            .notNull(),
+        // Delivery switch on the retailer POS (client 2026-12-20); in total.
+        deliveryCharge: decimal("delivery_charge", { precision: 12, scale: 2 })
+            .default("0")
             .notNull(),
         responsiblePersonId: text("responsible_person_id").references(() => user.id, {
             onDelete: "set null",

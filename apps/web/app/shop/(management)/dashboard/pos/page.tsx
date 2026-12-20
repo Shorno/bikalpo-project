@@ -8,11 +8,19 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  Check,
+  ChevronDown,
+  ChevronsUpDown,
+  Clock,
   Download,
   Minus,
   Plus,
+  PlusCircle,
   Printer,
   Search,
+  ShoppingCart,
+  SlidersHorizontal,
+  Trash2,
   UserPlus,
   X,
 } from "lucide-react";
@@ -20,6 +28,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import {
   Dialog,
   DialogContent,
@@ -31,13 +47,20 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useShopMyAccess } from "@/hooks/use-shop-staff-api";
+import { authClient } from "@/lib/auth-client";
 import { downloadRetailerPosReceipt } from "@/lib/retailer-pos-receipt";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
@@ -92,14 +115,15 @@ function receiptHtml(detail: any) {
   </style></head><body><div class="center"><h1>${detail.shop.name}</h1><div>${detail.shop.address || ""}</div><div>${detail.shop.phone || ""}</div></div>
   <div class="rule"></div><div><b>${sale.invoiceNo}</b></div><div>${new Date(sale.createdAt).toLocaleString("en-BD")}</div><div>${sale.customerName}${sale.customerPhone ? ` · ${sale.customerPhone}` : ""}</div>
   <div class="rule"></div><table>${sale.items.map((item: any) => `<tr><td>${item.productName}<br><span class="muted">${item.quantity} ${item.unitLabel} × BDT ${formatMoney(item.unitPrice)}</span></td><td class="right">${formatMoney(item.lineTotal)}</td></tr>`).join("")}</table>
-  <div class="rule"></div><table><tr><td>Subtotal</td><td class="right">BDT ${formatMoney(sale.subtotal)}</td></tr><tr><td>Discount</td><td class="right">− BDT ${formatMoney(sale.discount)}</td></tr><tr><td>VAT</td><td class="right">BDT ${formatMoney(sale.tax)}</td></tr><tr class="total"><td>Total</td><td class="right">BDT ${formatMoney(sale.total)}</td></tr><tr><td>Paid</td><td class="right">BDT ${formatMoney(sale.paid)}</td></tr><tr><td>Due</td><td class="right">BDT ${formatMoney(sale.due)}</td></tr>${Number(sale.changeAmount) > 0 ? `<tr><td>Change</td><td class="right">BDT ${formatMoney(sale.changeAmount)}</td></tr>` : ""}</table>
+  <div class="rule"></div><table><tr><td>Subtotal</td><td class="right">BDT ${formatMoney(sale.subtotal)}</td></tr><tr><td>Discount</td><td class="right">− BDT ${formatMoney(sale.discount)}</td></tr><tr><td>VAT</td><td class="right">BDT ${formatMoney(sale.tax)}</td></tr>${Number(sale.deliveryCharge) > 0 ? `<tr><td>Delivery</td><td class="right">BDT ${formatMoney(sale.deliveryCharge)}</td></tr>` : ""}<tr class="total"><td>Total</td><td class="right">BDT ${formatMoney(sale.total)}</td></tr><tr><td>Paid</td><td class="right">BDT ${formatMoney(sale.paid)}</td></tr></table>
   <div class="rule"></div><div class="center muted">Counter sale · Served by ${sale.soldBy?.name || detail.shop.ownerName}</div></body></html>`;
 }
 
+// Order as the client's POS layout shows it (2026-12-20).
 const PAYMENT_METHODS = [
   { value: "cash", label: "Cash" },
-  { value: "bank", label: "Bank" },
   { value: "online", label: "Online Payment" },
+  { value: "bank", label: "Bank" },
 ] as const;
 
 export default function RetailerPosPage() {
@@ -137,6 +161,13 @@ export default function RetailerPosPage() {
     address: "",
   });
   const [receiptSaleId, setReceiptSaleId] = useState<number | null>(null);
+  // Client POS layout (2026-12-20): a Delivery switch with a charge,
+  // filters folded away on phones.
+  const [deliveryOn, setDeliveryOn] = useState(false);
+  const [deliveryInput, setDeliveryInput] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
+  const { data: session } = authClient.useSession();
   const checkoutRequestId = useRef<string | null>(null);
 
   const bootstrapQuery = useQuery(
@@ -205,9 +236,16 @@ export default function RetailerPosPage() {
     quantity,
     expectedUnitPrice: unitPrice,
   }));
+  const deliveryCharge = deliveryOn
+    ? Math.max(0, Number(deliveryInput) || 0)
+    : 0;
   const previewQuery = useQuery({
     ...orpc.retailerPos.previewSale.queryOptions({
-      input: { customerId: selectedCustomer?.id, items: previewItems },
+      input: {
+        customerId: selectedCustomer?.id,
+        deliveryCharge,
+        items: previewItems,
+      },
     }),
     enabled: cart.length > 0,
     placeholderData: keepPreviousData,
@@ -217,9 +255,12 @@ export default function RetailerPosPage() {
     cart.length > 0
       ? Math.min(subtotal, Math.max(0, previewQuery.data?.discount ?? 0))
       : 0;
-  const total = Math.max(0, subtotal - discountAmount);
-  // No due and no Tendered box in POS (client 2026-12-20): every sale is
-  // paid in full at the total, by the method picked.
+  const total =
+    cart.length > 0
+      ? Math.max(0, subtotal - discountAmount) + deliveryCharge
+      : 0;
+  // POS sales are always paid in full (client 2026-12-20): no Paid box, no
+  // due, no change; the total is what is paid.
 
   const resetCart = () => {
     setCart([]);
@@ -228,6 +269,8 @@ export default function RetailerPosPage() {
     setTransactionRef("");
     setNote("");
     setActiveHeldCartId(null);
+    setDeliveryOn(false);
+    setDeliveryInput("");
   };
 
   const createCustomerMutation = useMutation({
@@ -277,6 +320,7 @@ export default function RetailerPosPage() {
       orpc.retailerPos.holdCart.call({
         customerId: selectedCustomer?.id,
         note: note || undefined,
+        deliveryCharge,
         items: cart.map(({ variantId, quantity, unitPrice }) => ({
           variantId,
           quantity,
@@ -301,6 +345,7 @@ export default function RetailerPosPage() {
         customerId: selectedCustomer?.id,
         paymentMethod,
         tenderedAmount: total,
+        deliveryCharge,
         transactionRef:
           paymentMethod === "cash" ? undefined : transactionRef || undefined,
         note: note || undefined,
@@ -387,6 +432,9 @@ export default function RetailerPosPage() {
     }
     setCart(restored);
     setNote(held.cartData.note ?? "");
+    const heldDelivery = Number(held.cartData.deliveryCharge ?? 0);
+    setDeliveryOn(heldDelivery > 0);
+    setDeliveryInput(heldDelivery > 0 ? String(heldDelivery) : "");
     setSelectedCustomer(
       held.customer ?? bootstrapQuery.data?.defaultCustomer ?? null,
     );
@@ -411,31 +459,80 @@ export default function RetailerPosPage() {
     cart.length > 0 && previewQuery.isSuccess && !previewQuery.isFetching;
 
   // Plain dashboard styling (2026-12-20): app tokens, no custom palette, no
-  // hero, flat cards; no SKU anywhere (Product ID replaced it).
-  const units = cart.reduce((sum, line) => sum + line.quantity, 0);
+  // hero, flat cards; no SKU anywhere (Product ID replaced it). Layout per the
+  // client's POS document (2026-12-20).
   const heldCarts = heldQuery.data?.carts ?? [];
   const variants = catalogQuery.data?.variants ?? [];
+  const activeFilters = Object.values(filters).filter(
+    (value) => value !== "all",
+  ).length;
+  const cashierName = session?.user?.name ?? "";
 
   return (
     <div className="flex flex-col gap-4">
-      <header>
-        <h1 className="text-xl font-bold tracking-tight">Point of Sale</h1>
+      <header className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight">POS</h1>
+          {cashierName && (
+            <p className="truncate text-sm text-muted-foreground">
+              {cashierName}
+            </p>
+          )}
+        </div>
+        <div className="flex items-start gap-5 text-right">
+          <span className="inline-flex items-center gap-1.5 pt-1 text-sm text-muted-foreground">
+            <Clock className="size-4" />
+            {heldCarts.length} held
+          </span>
+          <div>
+            <p className="text-xs text-muted-foreground">Total Amount</p>
+            <p className="text-lg font-semibold tabular-nums">
+              ৳{formatMoney(total)}
+            </p>
+          </div>
+        </div>
       </header>
 
-      <main className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+      <main className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start">
         <section className="min-w-0 space-y-4">
-          <div className="rounded-xl border bg-card p-4 max-md:p-3">
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                autoFocus
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search product, brand or size"
-                className="h-11 pl-10"
-              />
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search product"
+                  className="h-10 pl-10"
+                />
+              </div>
+              {/* Phones: filters stay folded until opened (client doc). */}
+              <Button
+                type="button"
+                variant="outline"
+                className="h-10 md:hidden"
+                aria-expanded={filtersOpen}
+                aria-label="Filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <SlidersHorizontal className="size-4" />
+                {activeFilters > 0 && (
+                  <span className="tabular-nums">{activeFilters}</span>
+                )}
+                <ChevronDown
+                  className={cn(
+                    "size-4 transition-transform",
+                    filtersOpen && "rotate-180",
+                  )}
+                />
+              </Button>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3">
+            <div
+              className={cn(
+                "grid grid-cols-2 gap-2 md:grid-cols-3",
+                !filtersOpen && "max-md:hidden",
+              )}
+            >
               {(
                 [
                   ["typeId", "Type", catalogQuery.data?.options.types],
@@ -446,7 +543,7 @@ export default function RetailerPosPage() {
                   ],
                   [
                     "subCategoryId",
-                    "Subcategory",
+                    "Sub-category",
                     catalogQuery.data?.options.subCategories,
                   ],
                 ] as const
@@ -456,11 +553,11 @@ export default function RetailerPosPage() {
                   value={filters[key]}
                   onValueChange={(value) => setFilter(key, value)}
                 >
-                  <SelectTrigger className="h-9 w-full text-xs">
+                  <SelectTrigger className="h-9 w-full text-sm">
                     <SelectValue placeholder={label} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All {label}</SelectItem>
+                    <SelectItem value="all">{label}</SelectItem>
                     {options?.map((option) => (
                       <SelectItem key={option.id} value={String(option.id)}>
                         {option.name}
@@ -469,57 +566,63 @@ export default function RetailerPosPage() {
                   </SelectContent>
                 </Select>
               ))}
+              {activeFilters > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setFilters(emptyFilters)}
+                  className="h-9 justify-start px-2 text-xs md:col-span-3 md:w-fit"
+                >
+                  <X className="size-3.5" /> Clear filters
+                </Button>
+              )}
             </div>
-            {Object.values(filters).some((value) => value !== "all") && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setFilters(emptyFilters)}
-                className="mt-2 h-8 px-2 text-xs"
-              >
-                <X className="size-3.5" /> Clear filters
-              </Button>
-            )}
           </div>
 
           {heldCarts.length > 0 && (
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {heldCarts.map((held) => (
-                <div
-                  key={held.id}
-                  className="flex min-w-56 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2"
-                >
-                  <button
-                    type="button"
-                    className="min-w-0 text-left"
-                    onClick={() => restoreHeldCart(held)}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
+              {heldCarts.map((held) => {
+                const name =
+                  held.customer && !held.customer.isDefault
+                    ? held.customer.name
+                    : held.heldRef;
+                return (
+                  <div
+                    key={held.id}
+                    className="flex items-center gap-1 rounded-lg border bg-card py-1 pl-3 pr-1"
                   >
-                    <div className="truncate text-sm font-medium">
-                      Held · {held.customer?.name || "Walk-in"}
-                    </div>
-                    <div className="truncate text-xs tabular-nums text-muted-foreground">
-                      ৳{formatMoney(held.total)} · {held.heldRef}
-                    </div>
-                  </button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-8 shrink-0 text-muted-foreground"
-                    aria-label={`Cancel held sale ${held.heldRef}`}
-                    disabled={!canDeleteHeldCart}
-                    onClick={() => cancelHeldMutation.mutate(held.id)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-              ))}
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 py-1.5 text-left"
+                      onClick={() => restoreHeldCart(held)}
+                    >
+                      <span className="block truncate text-sm font-medium">
+                        {name}
+                      </span>
+                      <span className="block text-xs tabular-nums text-muted-foreground">
+                        ৳{formatMoney(held.total)}
+                      </span>
+                    </button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8 shrink-0 text-muted-foreground"
+                      aria-label={`Cancel held sale ${held.heldRef}`}
+                      disabled={!canDeleteHeldCart}
+                      onClick={() => cancelHeldMutation.mutate(held.id)}
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  </div>
+                );
+              })}
             </div>
           )}
 
           <div>
             <div className="mb-2 flex items-baseline justify-between">
-              <h2 className="text-sm font-semibold">Products</h2>
+              <h2 className="text-sm font-semibold">Available Stock</h2>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {variants.length}
               </span>
@@ -553,18 +656,15 @@ export default function RetailerPosPage() {
                     <span className="line-clamp-2 text-sm font-medium leading-snug">
                       {variant.productName}
                     </span>
+                    {/* New only for now; Exchange cards come later. */}
                     <span className="mt-0.5 truncate text-xs text-muted-foreground">
-                      {[variant.brandName, variant.pack]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      New · {variantSize(variant.variantLabel)}
                     </span>
-                    <span className="mt-auto flex items-baseline justify-between gap-2 pt-2">
+                    <span className="mt-auto flex items-center justify-between gap-2 pt-3">
                       <span className="whitespace-nowrap text-sm font-semibold tabular-nums">
                         ৳{formatMoney(variant.unitPrice)}
                       </span>
-                      <span className="truncate text-xs tabular-nums text-muted-foreground">
-                        {variant.availableQty} {variant.unitLabel}
-                      </span>
+                      <PlusCircle className="size-5 shrink-0 text-muted-foreground" />
                     </span>
                   </button>
                 ))}
@@ -575,225 +675,297 @@ export default function RetailerPosPage() {
 
         {/* No scroll of its own (client 2026-12-20): the cart grows and the
             page scrolls. */}
-        <aside className="rounded-xl border bg-card">
-          <div className="flex items-center justify-between border-b px-4 py-3">
-            <div>
-              <h2 className="text-sm font-semibold">Current sale</h2>
-              <p className="text-xs tabular-nums text-muted-foreground">
-                {cart.length} {cart.length === 1 ? "line" : "lines"} · {units}{" "}
-                {units === 1 ? "unit" : "units"}
-              </p>
-            </div>
-            {cart.length > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-xs text-muted-foreground hover:text-destructive"
-                onClick={resetCart}
-              >
-                Clear
-              </Button>
-            )}
-          </div>
+        <aside className="space-y-4 rounded-xl border bg-card p-4">
+          <h2 className="text-sm font-semibold">Order details</h2>
 
-          <div className="border-b p-4">
-            {cart.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                Tap a product to add it.
-              </p>
-            ) : (
-              // Sales Entry as the client's mobile document shows it:
-              // Product | Variant | Rate, the Product ID under the name and
-              // the − qty + stepper under the rate.
-              <div className="overflow-hidden rounded-lg border">
-                <div className="grid grid-cols-[minmax(0,1fr)_3.75rem_6.5rem] gap-2 border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground">
-                  <span>Product</span>
-                  <span>Variant</span>
-                  <span className="text-right">Rate</span>
-                </div>
-                <div className="divide-y">
-                  {cart.map((line) => (
-                    <div
-                      key={line.variantId}
-                      className="grid grid-cols-[minmax(0,1fr)_3.75rem_6.5rem] gap-x-2 gap-y-1.5 px-3 py-2.5 text-sm"
-                    >
-                      <span className="min-w-0 font-medium leading-snug">
-                        {line.productName}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {variantSize(line.variantLabel)}
-                      </span>
-                      <span className="text-right font-medium tabular-nums">
-                        ৳
-                        {line.unitPrice.toLocaleString("en-US", {
-                          maximumFractionDigits: 2,
-                        })}
-                      </span>
-                      <span className="col-span-2 self-center text-xs tabular-nums text-muted-foreground">
-                        {line.productCode ?? ""}
-                      </span>
-                      <div className="flex items-center justify-end">
-                        <div className="flex items-center rounded-md border">
-                          <button
-                            type="button"
-                            aria-label={`One less ${line.productName}`}
-                            className="p-1.5 hover:bg-muted"
-                            onClick={() =>
-                              updateQuantity(line.variantId, line.quantity - 1)
-                            }
-                          >
-                            <Minus className="size-3.5" />
-                          </button>
-                          <span className="min-w-8 text-center text-sm font-medium tabular-nums">
-                            {line.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`One more ${line.productName}`}
-                            className="p-1.5 hover:bg-muted"
-                            onClick={() =>
-                              updateQuantity(line.variantId, line.quantity + 1)
-                            }
-                          >
-                            <Plus className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-4 p-4">
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <Label className="text-xs">Customer</Label>
+          <div className="rounded-lg border">
+            <div className="flex items-center justify-between border-b px-3 py-2">
+              <span className="inline-flex items-center gap-2 text-sm font-medium">
+                <ShoppingCart className="size-4" /> Current sale
+              </span>
+              {cart.length > 0 && (
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-7 px-2 text-xs"
-                  disabled={!canCreateCustomer}
-                  onClick={() => setCustomerDialog(true)}
+                  className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                  onClick={resetCart}
                 >
-                  <UserPlus className="size-3.5" /> Add
+                  <Trash2 className="size-3.5" /> Clear
                 </Button>
-              </div>
-              <Select
-                value={selectedCustomer ? `pos:${selectedCustomer.id}` : ""}
-                onValueChange={(value) => {
-                  const customer = customersQuery.data?.customers.find(
-                    (item) => item.key === value,
-                  );
-                  if (customer) selectCustomerMutation.mutate(customer);
-                }}
-              >
-                <SelectTrigger className="h-10 w-full">
-                  <SelectValue placeholder="Select customer" />
-                </SelectTrigger>
-                <SelectContent>
-                  <div className="p-2">
-                    <Input
-                      value={customerSearch}
-                      onChange={(event) =>
-                        setCustomerSearch(event.target.value)
-                      }
-                      placeholder="Search name or phone"
-                      className="h-8"
-                    />
+              )}
+            </div>
+            {cart.length === 0 ? (
+              <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+                Tap a product to add it.
+              </p>
+            ) : (
+              <div className="divide-y">
+                {cart.map((line) => (
+                  <div key={line.variantId} className="space-y-2 px-3 py-2.5">
+                    <div className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1 text-sm font-medium leading-snug">
+                        {line.productName} - New
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {variantSize(line.variantLabel)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${line.productName}`}
+                        className="-mr-1 -mt-0.5 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => updateQuantity(line.variantId, 0)}
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+                      <span className="truncate text-xs tabular-nums text-muted-foreground">
+                        {line.productCode ?? ""}
+                      </span>
+                      <div className="flex items-center rounded-md border">
+                        <button
+                          type="button"
+                          aria-label={`One less ${line.productName}`}
+                          className="p-1.5 hover:bg-muted"
+                          onClick={() =>
+                            updateQuantity(line.variantId, line.quantity - 1)
+                          }
+                        >
+                          <Minus className="size-3.5" />
+                        </button>
+                        <span className="min-w-8 text-center text-sm font-medium tabular-nums">
+                          {line.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`One more ${line.productName}`}
+                          className="p-1.5 hover:bg-muted"
+                          onClick={() =>
+                            updateQuantity(line.variantId, line.quantity + 1)
+                          }
+                        >
+                          <Plus className="size-3.5" />
+                        </button>
+                      </div>
+                      <span className="text-right text-xs tabular-nums text-muted-foreground">
+                        {line.quantity} {line.unitLabel} / ৳
+                        {formatMoney(line.unitPrice)}
+                      </span>
+                    </div>
                   </div>
-                  {customersQuery.data?.customers.map((customer) => (
-                    <SelectItem key={customer.key} value={customer.key}>
-                      {customer.name}
-                      {customer.phone ? ` · ${customer.phone}` : ""}
-                      {customer.source === "online" ? " · Online" : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {customerDue !== undefined && (
-                <p
-                  className={cn(
-                    "mt-1.5 text-right text-xs tabular-nums",
-                    customerDue > 0
-                      ? "text-amber-700"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {customerDue > 0
-                    ? `Due ৳${formatMoney(customerDue)}`
-                    : "No due"}
-                </p>
-              )}
-            </div>
-
-            <div className="border-y py-3 text-sm">
-              <SummaryRow label="Subtotal" value={subtotal} />
-              <SummaryRow label="Discount" value={-discountAmount} muted />
-              {offer && (
-                <p className="text-xs text-muted-foreground">
-                  Offer: {offer.name}
-                </p>
-              )}
-              <div className="mt-2 border-t pt-2">
-                <SummaryRow label="Total" value={total} strong />
-              </div>
-            </div>
-
-            <div>
-              <Label className="mb-1.5 block text-xs">Payment method</Label>
-              {/* Cash, Bank, Online Payment; Cash by default (client 2026-12-20). */}
-              <div className="grid grid-cols-3 gap-2">
-                {PAYMENT_METHODS.map(({ value: method, label }) => (
-                  <Button
-                    key={method}
-                    type="button"
-                    size="sm"
-                    variant={paymentMethod === method ? "default" : "outline"}
-                    aria-pressed={paymentMethod === method}
-                    onClick={() => setPaymentMethod(method)}
-                    className="text-xs"
-                  >
-                    {label}
-                  </Button>
                 ))}
               </div>
-            </div>
+            )}
+          </div>
 
-            {/* A transaction number only for Bank and Online Payment. */}
-            {paymentMethod !== "cash" && (
-              <div>
-                <Label className="mb-1.5 block text-xs">Reference</Label>
-                <Input
-                  value={transactionRef}
-                  onChange={(event) => setTransactionRef(event.target.value)}
-                  placeholder="Transaction number (optional)"
-                />
+          <div>
+            <div className="flex items-center gap-2">
+              <Popover
+                open={customerPickerOpen}
+                onOpenChange={setCustomerPickerOpen}
+              >
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={customerPickerOpen}
+                    aria-label="Customer"
+                    className="h-10 min-w-0 flex-1 justify-between font-normal"
+                  >
+                    <span
+                      className={cn(
+                        "truncate",
+                        (!selectedCustomer || selectedCustomer.isDefault) &&
+                          "text-muted-foreground",
+                      )}
+                    >
+                      {selectedCustomer && !selectedCustomer.isDefault
+                        ? `${selectedCustomer.name}${selectedCustomer.phone ? ` · ${selectedCustomer.phone}` : ""}`
+                        : "Enter name or phone number"}
+                    </span>
+                    <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  className="w-(--radix-popover-trigger-width) min-w-72 p-0"
+                  align="start"
+                >
+                  <Command shouldFilter={false}>
+                    <CommandInput
+                      placeholder="Search name or phone"
+                      value={customerSearch}
+                      onValueChange={setCustomerSearch}
+                    />
+                    <CommandList>
+                      <CommandEmpty>No customer found.</CommandEmpty>
+                      <CommandGroup>
+                        {customersQuery.data?.customers.map((customer) => (
+                          <CommandItem
+                            key={customer.key}
+                            value={customer.key}
+                            onSelect={() => {
+                              selectCustomerMutation.mutate(customer);
+                              setCustomerPickerOpen(false);
+                            }}
+                          >
+                            <Check
+                              className={cn(
+                                "size-4",
+                                selectedCustomer &&
+                                  customer.key === `pos:${selectedCustomer.id}`
+                                  ? "opacity-100"
+                                  : "opacity-0",
+                              )}
+                            />
+                            <span className="min-w-0 flex-1 truncate">
+                              {customer.name}
+                              {customer.phone ? ` · ${customer.phone}` : ""}
+                            </span>
+                            {customer.source === "online" && (
+                              <span className="text-xs text-muted-foreground">
+                                Online
+                              </span>
+                            )}
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-10 shrink-0"
+                aria-label="Add customer"
+                disabled={!canCreateCustomer}
+                onClick={() => setCustomerDialog(true)}
+              >
+                <UserPlus className="size-4" />
+              </Button>
+            </div>
+            {customerDue !== undefined && (
+              <div
+                className={cn(
+                  "mt-2 flex items-center justify-between rounded-md px-3 py-2 text-sm",
+                  customerDue > 0
+                    ? "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                    : "text-muted-foreground",
+                )}
+              >
+                <span>
+                  {customerDue > 0 ? "This customer has a due" : "No due"}
+                </span>
+                {customerDue > 0 && (
+                  <span className="font-medium tabular-nums">
+                    ৳{formatMoney(customerDue)} Due
+                  </span>
+                )}
               </div>
             )}
+          </div>
 
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1"
-                disabled={
-                  !canCreateSale || cart.length === 0 || holdMutation.isPending
-                }
-                onClick={() => holdMutation.mutate()}
-              >
-                Hold
-              </Button>
-              <Button
-                className="flex-[1.6]"
-                disabled={
-                  !canCreateSale || !canComplete || checkoutMutation.isPending
-                }
-                onClick={() => checkoutMutation.mutate()}
-              >
-                {checkoutMutation.isPending ? "Completing…" : "Complete sale"}
-              </Button>
+          <div className="space-y-0.5 border-y py-3 text-sm">
+            <SummaryRow label="Sub-total" value={subtotal} />
+            <SummaryRow label="Discount" value={-discountAmount} muted />
+            {offer && (
+              <p className="text-xs text-muted-foreground">
+                Offer: {offer.name}
+              </p>
+            )}
+            <SummaryRow label="VAT" value={0} muted />
+            <div className="flex min-h-8 items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2">
+                <span>Delivery</span>
+                <Switch
+                  checked={deliveryOn}
+                  onCheckedChange={(checked) => {
+                    setDeliveryOn(checked);
+                    if (!checked) setDeliveryInput("");
+                  }}
+                  aria-label="Delivery"
+                />
+              </label>
+              {deliveryOn ? (
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="decimal"
+                  value={deliveryInput}
+                  onChange={(event) => setDeliveryInput(event.target.value)}
+                  placeholder="0.00"
+                  aria-label="Delivery charge"
+                  className="h-8 w-28 text-right tabular-nums"
+                />
+              ) : (
+                <span className="tabular-nums text-muted-foreground">
+                  ৳{formatMoney(0)}
+                </span>
+              )}
             </div>
+            <div className="mt-1 border-t pt-2">
+              <SummaryRow label="Total" value={total} strong />
+            </div>
+          </div>
+
+          <div>
+            <Label className="mb-1.5 block text-xs">Payment method</Label>
+            {/* Cash, Online Payment, Bank; Cash by default (client 2026-12-20). */}
+            <div className="grid grid-cols-3 gap-2">
+              {PAYMENT_METHODS.map(({ value: method, label }) => (
+                <Button
+                  key={method}
+                  type="button"
+                  size="sm"
+                  variant={paymentMethod === method ? "default" : "outline"}
+                  aria-pressed={paymentMethod === method}
+                  onClick={() => setPaymentMethod(method)}
+                  className="text-xs"
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          {/* A transaction number only for Bank and Online Payment. */}
+          {paymentMethod !== "cash" && (
+            <div>
+              <Label htmlFor="pos-ref" className="mb-1.5 block text-xs">
+                Reference
+              </Label>
+              <Input
+                id="pos-ref"
+                value={transactionRef}
+                onChange={(event) => setTransactionRef(event.target.value)}
+                placeholder="Transaction number (optional)"
+              />
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              className="flex-1"
+              disabled={
+                !canCreateSale || cart.length === 0 || holdMutation.isPending
+              }
+              onClick={() => holdMutation.mutate()}
+            >
+              Hold
+            </Button>
+            <Button
+              className="flex-[1.6]"
+              disabled={
+                !canCreateSale || !canComplete || checkoutMutation.isPending
+              }
+              onClick={() => checkoutMutation.mutate()}
+            >
+              {checkoutMutation.isPending ? "Completing…" : "Complete sale"}
+            </Button>
           </div>
         </aside>
       </main>
@@ -803,8 +975,7 @@ export default function RetailerPosPage() {
           <DialogHeader>
             <DialogTitle>Add POS Customer</DialogTitle>
             <DialogDescription>
-              Phone is required so Due payments stay attached to the right
-              person.
+              Name and phone, so the sale is saved under this customer.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
@@ -902,6 +1073,12 @@ export default function RetailerPosPage() {
                 </div>
               ))}
               <div className="my-4 border-t border-dashed" />
+              {Number(receiptQuery.data.sale.deliveryCharge) > 0 && (
+                <SummaryRow
+                  label="Delivery"
+                  value={Number(receiptQuery.data.sale.deliveryCharge)}
+                />
+              )}
               <SummaryRow
                 label="Total"
                 value={Number(receiptQuery.data.sale.total)}
@@ -910,10 +1087,6 @@ export default function RetailerPosPage() {
               <SummaryRow
                 label="Paid"
                 value={Number(receiptQuery.data.sale.paid)}
-              />
-              <SummaryRow
-                label="Due"
-                value={Number(receiptQuery.data.sale.due)}
               />
             </div>
           )}

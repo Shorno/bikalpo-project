@@ -95,6 +95,9 @@ function adjustmentOrDefault(value?: PosAdjustment) {
   return value ?? { mode: "fixed" as const, value: 0 };
 }
 
+// Delivery switch on the POS (client 2026-12-20): a charge added to the total.
+const deliveryChargeSchema = z.number().min(0).max(1_000_000).optional();
+
 function calculateRetailerCheckout(
   input: Parameters<typeof calculatePosCheckout>[0],
 ) {
@@ -635,6 +638,7 @@ export const retailerPosRouter = {
     .input(
       z.object({
         customerId: z.number().int().positive().optional(),
+        deliveryCharge: deliveryChargeSchema,
         items: z.array(cartItemSchema).min(1),
       }),
     )
@@ -651,10 +655,13 @@ export const retailerPosRouter = {
         discount: offer
           ? { mode: "fixed", value: offer.discountAmount }
           : undefined,
+        deliveryCharge: input.deliveryCharge,
       });
       return {
         subtotal: totals.subtotal,
         discount: totals.discount,
+        tax: totals.tax,
+        deliveryCharge: totals.deliveryCharge,
         total: totals.total,
         offer: offer ? { name: offer.name, code: offer.code } : null,
       };
@@ -671,6 +678,7 @@ export const retailerPosRouter = {
         customerId: z.number().int().positive().optional(),
         discount: adjustmentSchema.optional(),
         tax: adjustmentSchema.optional(),
+        deliveryCharge: deliveryChargeSchema,
         note: z.string().trim().max(500).optional(),
         items: z.array(cartItemSchema).min(1),
       }),
@@ -682,7 +690,10 @@ export const retailerPosRouter = {
       const lines = await resolveOwnerPosSaleLines(owner, input.items);
       assertExpectedPrices(input.items, lines);
       // No manual discount or VAT; the offer is applied at checkout.
-      const totals = calculateRetailerCheckout({ lines });
+      const totals = calculateRetailerCheckout({
+        lines,
+        deliveryCharge: input.deliveryCharge,
+      });
       const [cart] = await db
         .insert(posCart)
         .values({
@@ -699,6 +710,7 @@ export const retailerPosRouter = {
             })),
             discount: adjustmentOrDefault(undefined),
             tax: adjustmentOrDefault(undefined),
+            deliveryCharge: totals.deliveryCharge,
             note: input.note || null,
           },
           subtotal: money(totals.subtotal),
@@ -751,6 +763,7 @@ export const retailerPosRouter = {
         transactionRef: z.string().trim().max(100).optional(),
         discount: adjustmentSchema.optional(),
         tax: adjustmentSchema.optional(),
+        deliveryCharge: deliveryChargeSchema,
         note: z.string().trim().max(500).optional(),
         heldCartId: z.number().int().positive().optional(),
         items: z.array(cartItemSchema).min(1),
@@ -804,6 +817,7 @@ export const retailerPosRouter = {
       const offerTotals = calculateRetailerCheckout({
         lines,
         discount: checkoutDiscount,
+        deliveryCharge: input.deliveryCharge,
       });
       const effectiveTenderedAmount =
         appliedOffer && input.paymentMethod !== "cash"
@@ -813,6 +827,7 @@ export const retailerPosRouter = {
         lines,
         discount: checkoutDiscount,
         tenderedAmount: effectiveTenderedAmount,
+        deliveryCharge: input.deliveryCharge,
       });
       // No due in POS (client 2026-12-20): the sale is paid in full.
       if (totals.due > 0) {
@@ -882,6 +897,9 @@ export const retailerPosRouter = {
             tax: money(totals.tax),
             taxMode: tax.mode,
             taxValue: money(tax.value),
+            deliveryCharge: money(totals.deliveryCharge),
+            deliveryMethod:
+              totals.deliveryCharge > 0 ? "Home Delivery" : "Self Pickup",
             total: money(totals.total),
             paid: money(totals.paid),
             due: money(totals.due),
