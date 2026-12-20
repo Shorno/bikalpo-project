@@ -31,7 +31,6 @@ import {
   normalizePosPhone,
   type PosAdjustment,
   type PosOwner,
-  validatePosDueCustomer,
 } from "../services/owner-pos";
 import {
   createHeldCartReference,
@@ -792,14 +791,10 @@ export const retailerPosRouter = {
         tax: input.tax,
         tenderedAmount: effectiveTenderedAmount,
       });
-      try {
-        validatePosDueCustomer(customer, totals);
-      } catch (error) {
+      // No due in POS (client 2026-12-20): the sale is paid in full.
+      if (totals.due > 0) {
         throw new ORPCError("BAD_REQUEST", {
-          message:
-            error instanceof Error
-              ? error.message
-              : "Named customer required for Due sale",
+          message: `POS sales are paid in full. ${totals.due.toFixed(2)} BDT is still unpaid.`,
         });
       }
       if (input.paymentMethod !== "cash" && totals.change > 0) {

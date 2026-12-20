@@ -206,7 +206,10 @@ export default function RetailerPosPage() {
   const taxable = Math.max(0, subtotal - discountAmount);
   const taxAmount = Math.max(0, amount(taxable, tax));
   const total = taxable + taxAmount;
-  const tenderedNumber = Math.max(0, Number(tendered || 0));
+  // No due in POS (client 2026-12-20): a blank Tendered box is the exact
+  // total, and a sale completes only when it is paid in full.
+  const tenderedNumber =
+    tendered === "" ? total : Math.max(0, Number(tendered));
   const paid = Math.min(total, tenderedNumber);
   const due = Math.max(0, total - paid);
   const change = Math.max(0, tenderedNumber - total);
@@ -413,15 +416,7 @@ export default function RetailerPosPage() {
     }));
   };
 
-  const canComplete =
-    cart.length > 0 &&
-    tendered !== "" &&
-    (due <= 0 ||
-      Boolean(
-        selectedCustomer &&
-          !selectedCustomer.isDefault &&
-          selectedCustomer.phone,
-      ));
+  const canComplete = cart.length > 0 && due <= 0;
 
   // Plain dashboard styling (2026-12-20): app tokens, no custom palette, no
   // hero, flat cards; no SKU anywhere (Product ID replaced it).
@@ -745,12 +740,6 @@ export default function RetailerPosPage() {
                   ))}
                 </SelectContent>
               </Select>
-              {due > 0 && selectedCustomer?.isDefault && (
-                <p className="mt-1.5 text-xs text-amber-700">
-                  Select a named customer with phone to leave an Outstanding
-                  Balance.
-                </p>
-              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -821,7 +810,7 @@ export default function RetailerPosPage() {
                   due > 0 ? "text-amber-700" : "text-foreground",
                 )}
               >
-                <span>{due > 0 ? "Outstanding Balance" : "Change"}</span>
+                <span>{due > 0 ? "Short by" : "Change"}</span>
                 <span className="tabular-nums">
                   ৳{formatMoney(due || change)}
                 </span>
