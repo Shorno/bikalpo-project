@@ -67,13 +67,12 @@ type SelectedCustomer = {
   isDefault?: boolean;
 };
 
+// Type, Category and Subcategory only (client 2026-12-20); search covers
+// brand and size.
 const emptyFilters = {
   typeId: "all",
   categoryId: "all",
   subCategoryId: "all",
-  coreProductId: "all",
-  brandId: "all",
-  pack: "all",
 };
 
 function formatMoney(value: number | string | null | undefined) {
@@ -153,12 +152,6 @@ export default function RetailerPosPage() {
         filters.subCategoryId === "all"
           ? undefined
           : Number(filters.subCategoryId),
-      coreProductId:
-        filters.coreProductId === "all"
-          ? undefined
-          : Number(filters.coreProductId),
-      brandId: filters.brandId === "all" ? undefined : Number(filters.brandId),
-      pack: filters.pack === "all" ? undefined : filters.pack,
     }),
     [filters, search],
   );
@@ -402,14 +395,7 @@ export default function RetailerPosPage() {
   };
 
   const setFilter = (key: keyof typeof filters, value: string) => {
-    const order = [
-      "typeId",
-      "categoryId",
-      "subCategoryId",
-      "coreProductId",
-      "brandId",
-      "pack",
-    ] as const;
+    const order = ["typeId", "categoryId", "subCategoryId"] as const;
     const index = order.indexOf(key);
     setFilters((current) => ({
       ...current,
@@ -449,7 +435,7 @@ export default function RetailerPosPage() {
                 className="h-11 pl-10"
               />
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-6">
+            <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3">
               {(
                 [
                   ["typeId", "Type", catalogQuery.data?.options.types],
@@ -463,12 +449,6 @@ export default function RetailerPosPage() {
                     "Subcategory",
                     catalogQuery.data?.options.subCategories,
                   ],
-                  [
-                    "coreProductId",
-                    "Identity",
-                    catalogQuery.data?.options.coreProducts,
-                  ],
-                  ["brandId", "Brand", catalogQuery.data?.options.brands],
                 ] as const
               ).map(([key, label, options]) => (
                 <Select
@@ -489,22 +469,6 @@ export default function RetailerPosPage() {
                   </SelectContent>
                 </Select>
               ))}
-              <Select
-                value={filters.pack}
-                onValueChange={(value) => setFilter("pack", value)}
-              >
-                <SelectTrigger className="h-9 w-full text-xs">
-                  <SelectValue placeholder="Pack / weight" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All packs</SelectItem>
-                  {catalogQuery.data?.options.packs.map((pack) => (
-                    <SelectItem key={pack} value={pack}>
-                      {pack}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
             {Object.values(filters).some((value) => value !== "all") && (
               <Button
