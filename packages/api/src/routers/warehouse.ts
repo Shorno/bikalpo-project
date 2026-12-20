@@ -12,8 +12,9 @@ import {
   printLabelsInput,
 } from "./helpers/print-labels";
 import {
-  cancelInvoiceAsReturn,
   completeInvoiceByOwner,
+  sellerCancelInvoice,
+  sellerCancelPurchaseOrder,
 } from "../services/invoice-owner-actions";
 import {
   acceptBuyerReturnRequest,
@@ -4374,10 +4375,36 @@ const orderQueries = {
       }),
     )
     .handler(async ({ context, input }) =>
-      cancelInvoiceAsReturn({
-        owner: { kind: "warehouse", id: context.session.user.id },
+      sellerCancelInvoice({
+        warehouseId: context.session.user.id,
         actorId: context.session.user.id,
         invoiceId: input.invoiceId,
+        reason: input.reason,
+      }),
+    ),
+
+  /**
+   * Cancel Order by the wholesaler from an invoice (client rules case 4):
+   * every open invoice and the un-invoiced rest of the order are cancelled.
+   */
+  cancelOrderFromInvoice: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/orders/cancel-from-invoice",
+      tags: ["Warehouse"],
+      summary: "Cancel a whole invoiced order",
+    })
+    .input(
+      z.object({
+        orderId: z.number().int().positive(),
+        reason: z.string().trim().min(3).max(500),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      sellerCancelPurchaseOrder({
+        warehouseId: context.session.user.id,
+        actorId: context.session.user.id,
+        orderId: input.orderId,
         reason: input.reason,
       }),
     ),

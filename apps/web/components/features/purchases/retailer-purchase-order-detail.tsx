@@ -70,7 +70,8 @@ export function RetailerPurchaseOrderDetail({
     (invoice) => invoice.stage === "delivered",
   );
   const openInvoices = purchase.invoices.filter(
-    (invoice) => invoice.stage !== "returned",
+    (invoice) =>
+      invoice.stage !== "returned" && invoice.stage !== "cancel_invoice",
   );
   const isInvoiced = openInvoices.length > 0;
   const isCancellable =

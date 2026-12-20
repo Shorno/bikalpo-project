@@ -11,7 +11,7 @@ import {
   orderReturn,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
 import type { FulfillmentOwner } from "../routers/helpers/fulfillment-owner";
 import {
   settleOrderProgress,
@@ -197,6 +197,8 @@ export type CancelInvoiceInput = {
   actorId: string;
   invoiceId: number;
   reason: string;
+  /** B2B cancels record why (client rules 2026-12-20). */
+  cancelKind?: "cancel_invoice" | "cancel_order";
 };
 
 export async function cancelInvoiceAsReturn(input: CancelInvoiceInput) {
@@ -221,49 +223,178 @@ export async function buyerCancelInvoicedPurchaseOrder(input: {
     if (!parent?.warehouseId || parent.orderType !== "b2b") {
       throw new ORPCError("NOT_FOUND", { message: "Order not found" });
     }
-    // `order` has no invoices relation: load them by order id.
-    const orderInvoices = await tx.query.invoice.findMany({
-      where: eq(invoice.orderId, parent.id),
-      columns: { id: true, deliveryStatus: true },
+    const invoiceCount = await cancelWholeOrderTx(tx, {
+      orderId: parent.id,
+      warehouseId: parent.warehouseId,
+      actorId: input.actorId,
+      reason: input.reason,
+      requireOpenInvoice: true,
     });
-    const open = orderInvoices.filter(
-      (row) => !ENDED.has(row.deliveryStatus ?? ""),
-    );
-    // Client rules case 3: cancel only before anything is delivered; goods
-    // already received come back through Create Return.
-    if (orderInvoices.some((row) => row.deliveryStatus === "delivered")) {
-      throw new ORPCError("BAD_REQUEST", {
-        message:
-          "Part of this order is already delivered. Use Create Return for delivered goods.",
-      });
-    }
-    if (open.length === 0) {
-      throw new ORPCError("BAD_REQUEST", {
-        message:
-          "This order has no open invoices to cancel. Use Create Return for delivered goods.",
-      });
-    }
-    for (const inv of open) {
-      await cancelInvoiceAsReturnTx(tx, {
-        owner: { kind: "warehouse", id: parent.warehouseId },
-        actorId: input.actorId,
-        invoiceId: inv.id,
-        reason: input.reason,
-      });
-    }
-    await releaseUninvoicedReservations(tx, parent.id, parent.warehouseId);
-    await tx
-      .update(order)
-      .set({
-        status: "cancelled",
-        cancelledAt: new Date(),
-        cancelKind: "cancel_order",
-        // Nothing is owed on a cancelled order, the un-invoiced part included.
-        dueAmount: "0.00",
-      })
-      .where(eq(order.id, input.orderId));
-    return { success: true, invoiceCount: open.length };
+    return { success: true, invoiceCount };
   });
+}
+
+/**
+ * Client rules case 4: the customer doesn't receive or respond, so the
+ * wholesaler cancels the whole order from one of its invoices. Every open
+ * invoice and the un-invoiced rest are cancelled; both sides read Cancel
+ * Order and each invoice is a return on the wholesaler's side only.
+ */
+export async function sellerCancelPurchaseOrder(input: {
+  warehouseId: string;
+  actorId: string;
+  orderId: number;
+  reason: string;
+}) {
+  return db.transaction(async (tx) => {
+    const parent = await tx.query.order.findFirst({
+      where: and(
+        eq(order.id, input.orderId),
+        eq(order.warehouseId, input.warehouseId),
+        eq(order.orderType, "b2b"),
+      ),
+      columns: { id: true, orderNumber: true, status: true },
+    });
+    if (!parent) {
+      throw new ORPCError("NOT_FOUND", { message: "Order not found" });
+    }
+    if (parent.status === "cancelled") {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "This order is already cancelled",
+      });
+    }
+    const invoiceCount = await cancelWholeOrderTx(tx, {
+      orderId: parent.id,
+      warehouseId: input.warehouseId,
+      actorId: input.actorId,
+      reason: input.reason,
+      requireOpenInvoice: false,
+    });
+    return {
+      success: true,
+      invoiceCount,
+      message: `Order ${parent.orderNumber} cancelled`,
+    };
+  });
+}
+
+/**
+ * Client rules case 4, invoice only: the wholesaler cancels one undelivered
+ * invoice. The rest of the order goes on; when nothing is left on it, the
+ * order itself becomes Cancel Order.
+ */
+export async function sellerCancelInvoice(input: {
+  warehouseId: string;
+  actorId: string;
+  invoiceId: number;
+  reason: string;
+}) {
+  return db.transaction(async (tx) => {
+    const result = await cancelInvoiceAsReturnTx(tx, {
+      owner: { kind: "warehouse", id: input.warehouseId },
+      actorId: input.actorId,
+      invoiceId: input.invoiceId,
+      reason: input.reason,
+      cancelKind: "cancel_invoice",
+    });
+    const row = await tx.query.invoice.findFirst({
+      where: eq(invoice.id, input.invoiceId),
+      columns: { orderId: true },
+    });
+    if (row?.orderId) {
+      // settleOrderProgress marks an order with every unit cancelled and
+      // none delivered as "returned": that is a Cancel Order.
+      await tx
+        .update(order)
+        .set({
+          status: "cancelled",
+          cancelledAt: new Date(),
+          cancelKind: "cancel_order",
+          dueAmount: "0.00",
+        })
+        .where(and(eq(order.id, row.orderId), eq(order.status, "returned")));
+      // No open invoice left but quantity still to invoice: the order goes
+      // back to Accepted instead of reading Invoiced (Partial).
+      const open = await tx.query.invoice.findFirst({
+        where: and(
+          eq(invoice.orderId, row.orderId),
+          ne(invoice.deliveryStatus, "returned"),
+        ),
+        columns: { id: true },
+      });
+      if (!open) {
+        await tx
+          .update(order)
+          .set({ status: "ready_for_dispatch" })
+          .where(
+            and(
+              eq(order.id, row.orderId),
+              inArray(order.status, ["partially_invoiced", "invoiced"]),
+            ),
+          );
+      }
+    }
+    return { ...result, message: `${result.invoiceNumber} is cancelled` };
+  });
+}
+
+/**
+ * Cancels a B2B order after invoicing: every open invoice becomes a full
+ * return on the seller's side, stock held for un-invoiced units goes back,
+ * and the order reads Cancel Order with nothing owed. Refused once any
+ * invoice is delivered (delivered goods come back through Create Return).
+ */
+async function cancelWholeOrderTx(
+  tx: Tx,
+  input: {
+    orderId: number;
+    warehouseId: string;
+    actorId: string;
+    reason: string;
+    requireOpenInvoice: boolean;
+  },
+) {
+  // `order` has no invoices relation: load them by order id.
+  const orderInvoices = await tx.query.invoice.findMany({
+    where: eq(invoice.orderId, input.orderId),
+    columns: { id: true, deliveryStatus: true },
+  });
+  if (orderInvoices.some((row) => row.deliveryStatus === "delivered")) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "Part of this order is already delivered. Use Create Return for delivered goods.",
+    });
+  }
+  const open = orderInvoices.filter(
+    (row) => !ENDED.has(row.deliveryStatus ?? ""),
+  );
+  if (input.requireOpenInvoice && open.length === 0) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "This order has no open invoices to cancel. Use Create Return for delivered goods.",
+    });
+  }
+  for (const inv of open) {
+    await cancelInvoiceAsReturnTx(tx, {
+      owner: { kind: "warehouse", id: input.warehouseId },
+      actorId: input.actorId,
+      invoiceId: inv.id,
+      reason: input.reason,
+      cancelKind: "cancel_order",
+    });
+  }
+  await releaseUninvoicedReservations(tx, input.orderId, input.warehouseId);
+  await tx
+    .update(order)
+    .set({
+      status: "cancelled",
+      cancelledAt: new Date(),
+      cancelKind: "cancel_order",
+      // Nothing is owed on a cancelled order, the un-invoiced part included.
+      dueAmount: "0.00",
+    })
+    .where(eq(order.id, input.orderId));
+  return open.length;
 }
 
 /**
@@ -440,6 +571,7 @@ export async function cancelInvoiceAsReturnTx(
       .update(invoice)
       .set({
         deliveryStatus: "returned",
+        ...(input.cancelKind ? { cancelKind: input.cancelKind } : {}),
         dueAmount: "0.00",
         returnAmount: round(Number(row.returnAmount) + invoiceDue).toFixed(2),
       })

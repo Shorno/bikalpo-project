@@ -30,6 +30,7 @@ import {
 } from "@/components/features/purchases/purchase-order-detail-view";
 import type { PurchaseOrderProof } from "@/components/features/purchases/purchase-order-notes";
 import { PurchaseOrderStatusBadge } from "@/components/features/purchases/purchase-order-status";
+import { BackLink } from "@/components/navigation/back-link";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -53,9 +54,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { fileToDataUrl } from "@/lib/cloudinary";
 import { cn } from "@/lib/utils";
 import { client, orpc } from "@/utils/orpc";
-import { OrderChargesEditor } from "../../order-management/[id]/_components/order-charges-editor";
 import { ORDER_TYPE_LABELS } from "../../order-management/_components/order-columns";
-import { BackLink } from "@/components/navigation/back-link";
+import { OrderChargesEditor } from "../../order-management/[id]/_components/order-charges-editor";
 
 const LIST_HREF = "/warehouse/dashboard/invoicing";
 const formatMoney = (value: number) =>
@@ -172,8 +172,9 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   const isMobile = useIsMobile();
   const [typed, setTyped] = useState<Record<number, number>>({});
   const [mode, setMode] = useState<DeliveryOption>("self_pickup");
-  const [chargeEntries, setChargeEntries] =
-    useState<OrderChargeEntries | null>(null);
+  const [chargeEntries, setChargeEntries] = useState<OrderChargeEntries | null>(
+    null,
+  );
   const [note, setNote] = useState("");
   const [proofs, setProofs] = useState<PurchaseOrderProof[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -279,6 +280,8 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     null,
   );
   const [cancelTarget, setCancelTarget] = useState<OpenInvoice | null>(null);
+  // Client rules case 4: cancel only this invoice, or the whole order.
+  const [cancelWhole, setCancelWhole] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const completeInvoice = useMutation({
     mutationFn: (invoiceId: number) =>
@@ -301,6 +304,18 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     },
     onError: (error) =>
       toast.error(error.message || "Could not cancel the invoice"),
+  });
+  const cancelOrder = useMutation({
+    mutationFn: (input: { orderId: number; reason: string }) =>
+      orpc.warehouse.cancelOrderFromInvoice.call(input),
+    onSuccess: (result) => {
+      toast.success(result.message);
+      setCancelTarget(null);
+      setCreated(null);
+      refresh();
+    },
+    onError: (error) =>
+      toast.error(error.message || "Could not cancel the order"),
   });
 
   if (detail.isLoading) {
@@ -362,6 +377,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     verifyPickup.isPending ||
     completeInvoice.isPending ||
     cancelInvoice.isPending ||
+    cancelOrder.isPending ||
     uploading;
 
   const typedLines = lines
@@ -403,7 +419,9 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     : null;
   const entries = chargeEntries ?? shareEntries;
   const typedCharges =
-    chargeEntries && charges ? computeOrderCharges(subtotal, chargeEntries) : null;
+    chargeEntries && charges
+      ? computeOrderCharges(subtotal, chargeEntries)
+      : null;
   const shown = charges
     ? typedCharges
       ? {
@@ -435,11 +453,13 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       .join(", ") || "—";
   const payment = purchase.payment;
   const paymentState =
-    payment.total > 0 && payment.due <= 0
-      ? "Paid"
-      : payment.paid > 0
-        ? "Partial"
-        : "Unpaid";
+    order.status === "cancelled"
+      ? "Cancelled"
+      : payment.total > 0 && payment.due <= 0
+        ? "Paid"
+        : payment.paid > 0
+          ? "Partial"
+          : "Unpaid";
 
   const setTypedQty = (item: Item, raw: string) => {
     setTyped((current) => {
@@ -860,6 +880,8 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
           This order's invoices don't match its lines, so it can't be invoiced
           here. Check it in Order Management.
         </Notice>
+      ) : order.status === "cancelled" ? (
+        <Notice tone="amber">This order is cancelled.</Notice>
       ) : !invoicing.eligible ? (
         <Notice tone="amber">
           This order can't be invoiced yet. Accept it in Order Management first
@@ -1067,11 +1089,26 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
                       disabled={busy}
                       onClick={() => {
                         setCancelReason("");
+                        setCancelWhole(false);
                         setCancelTarget(openInvoice);
                       }}
                     >
                       <XCircle className="size-4" />
-                      Order Cancel
+                      Cancel Invoice
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+                      disabled={busy}
+                      onClick={() => {
+                        setCancelReason("");
+                        setCancelWhole(true);
+                        setCancelTarget(openInvoice);
+                      }}
+                    >
+                      <XCircle className="size-4" />
+                      Cancel Order
                     </Button>
                   </div>
                 </li>
@@ -1089,7 +1126,9 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Complete {confirmComplete?.invoiceNumber}?</DialogTitle>
+            <DialogTitle>
+              Complete {confirmComplete?.invoiceNumber}?
+            </DialogTitle>
             <DialogDescription>
               It will be marked delivered without a delivery man. The customer
               receives it from their Purchase Order.
@@ -1123,12 +1162,15 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Cancel {cancelTarget?.invoiceNumber}?</DialogTitle>
+            <DialogTitle>
+              {cancelWhole
+                ? `Cancel order ${order?.orderNumber ?? ""}?`
+                : `Cancel ${cancelTarget?.invoiceNumber}?`}
+            </DialogTitle>
             <DialogDescription>
-              The whole invoice is returned: its stock goes back to your
-              warehouse, its amount comes off the customer's due, and its
-              quantities won't be invoiced again. It shows under Sales
-              Management → Return.
+              {cancelWhole
+                ? "Every open invoice and the rest of the order are cancelled. Stock goes back to your warehouse and the customer owes nothing."
+                : "Only this invoice is cancelled. Its stock goes back to your warehouse and its quantities won't be invoiced again."}
             </DialogDescription>
           </DialogHeader>
           <Textarea
@@ -1146,20 +1188,29 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
             <Button
               variant="destructive"
               disabled={
-                cancelInvoice.isPending || cancelReason.trim().length < 3
+                cancelInvoice.isPending ||
+                cancelOrder.isPending ||
+                cancelReason.trim().length < 3
               }
-              onClick={() =>
-                cancelTarget &&
-                cancelInvoice.mutate({
-                  invoiceId: cancelTarget.id,
-                  reason: cancelReason.trim(),
-                })
-              }
+              onClick={() => {
+                if (!cancelTarget || !order) return;
+                if (cancelWhole) {
+                  cancelOrder.mutate({
+                    orderId: order.id,
+                    reason: cancelReason.trim(),
+                  });
+                } else {
+                  cancelInvoice.mutate({
+                    invoiceId: cancelTarget.id,
+                    reason: cancelReason.trim(),
+                  });
+                }
+              }}
             >
-              {cancelInvoice.isPending ? (
+              {cancelInvoice.isPending || cancelOrder.isPending ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : null}
-              Order Cancel
+              {cancelWhole ? "Cancel Order" : "Cancel Invoice"}
             </Button>
           </DialogFooter>
         </DialogContent>

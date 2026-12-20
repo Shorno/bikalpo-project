@@ -4012,6 +4012,7 @@ const orderQueries = {
           deliveredAt: true,
           receivedAt: true,
           deliveryStatus: true,
+          cancelKind: true,
           fulfillmentMode: true,
           completionOtp: true,
           completionOtpVerifiedAt: true,

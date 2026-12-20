@@ -89,6 +89,10 @@ export const invoice = pgTable(
         deliveryStatus: invoiceDeliveryStatusEnum("delivery_status")
             .default("not_assigned")
             .notNull(),
+        // Why a "returned" invoice was cancelled (client rules 2026-12-20):
+        // "cancel_invoice" (the seller cancelled only this invoice) or
+        // "cancel_order" (the whole order was cancelled). Null on older rows.
+        cancelKind: varchar("cancel_kind", { length: 20 }),
         fulfillmentMode: invoiceFulfillmentModeEnum("fulfillment_mode"),
 
         // OTP used to complete pickup/delivery handoff

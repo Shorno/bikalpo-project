@@ -524,6 +524,7 @@ type SummaryInvoice = {
   returnAmount: string | number | null;
   createdAt: Date | string;
   deliveryStatus: string | null;
+  cancelKind?: string | null;
   deliveredAt?: Date | string | null;
   receivedAt?: Date | string | null;
   items: SummaryInvoiceLine[];
@@ -601,7 +602,13 @@ export async function purchaseOrderSummary(
         inv.deliveryStatus === "delivered"
           ? ("delivered" as const)
           : inv.deliveryStatus === "returned"
-            ? ("returned" as const)
+            ? // Cancel Invoice when the seller cancelled only this invoice,
+              // Cancel Order when the whole order was cancelled (client rules
+              // case 4). Older rows: by the order's status.
+              inv.cancelKind === "cancel_invoice" ||
+              (!inv.cancelKind && result.status !== "cancelled")
+              ? ("cancel_invoice" as const)
+              : ("returned" as const)
             : inv.deliveryStatus === "out_for_delivery"
               ? ("delivering" as const)
               : ("invoiced" as const),

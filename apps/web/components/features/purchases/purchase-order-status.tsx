@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import type { PurchaseOrderStatus } from "./purchase-order-types";
 
 /** An invoice the seller cancelled as a full return (client 2026-12-18). */
-type BadgeStatus = PurchaseOrderStatus | "returned";
+type BadgeStatus = PurchaseOrderStatus | "returned" | "cancel_invoice";
 
 const STATUS: Record<
   BadgeStatus,
@@ -56,6 +56,11 @@ const STATUS: Record<
   rejected: {
     label: "Rejected",
     icon: <XCircle aria-hidden="true" className="size-3.5" />,
+    className: "text-red-700 border-red-200 bg-red-50",
+  },
+  cancel_invoice: {
+    label: "Cancel Invoice",
+    icon: <Ban aria-hidden="true" className="size-3.5" />,
     className: "text-red-700 border-red-200 bg-red-50",
   },
   // An invoice cancelled as a whole (by the buyer or the seller) reads
