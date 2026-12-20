@@ -1,7 +1,12 @@
 "use client";
 
 import { authorizeShopPermission } from "@bikalpo-project/auth/shop-permissions";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Download,
   Minus,
@@ -49,8 +54,6 @@ type CartLine = {
   quantity: number;
 };
 
-type Adjustment = { mode: "fixed" | "percentage"; value: number };
-
 /** "12 KG cylinder" → "12KG": the size, as the client's document shows it. */
 function variantSize(label: string) {
   const match = label.match(/(\d+(?:\.\d+)?)\s*([a-z]+)/i);
@@ -72,12 +75,6 @@ const emptyFilters = {
   brandId: "all",
   pack: "all",
 };
-
-function amount(base: number, adjustment: Adjustment) {
-  return adjustment.mode === "percentage"
-    ? base * (adjustment.value / 100)
-    : adjustment.value;
-}
 
 function formatMoney(value: number | string | null | undefined) {
   return new Intl.NumberFormat("en-BD", {
@@ -128,11 +125,6 @@ export default function RetailerPosPage() {
   const [selectedCustomer, setSelectedCustomer] =
     useState<SelectedCustomer | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
-  const [discount, setDiscount] = useState<Adjustment>({
-    mode: "fixed",
-    value: 0,
-  });
-  const [tax, setTax] = useState<Adjustment>({ mode: "fixed", value: 0 });
   const [paymentMethod, setPaymentMethod] = useState<
     "cash" | "bank" | "online"
   >("cash");
@@ -199,13 +191,26 @@ export default function RetailerPosPage() {
     (sum, line) => sum + line.unitPrice * line.quantity,
     0,
   );
-  const discountAmount = Math.min(
-    subtotal,
-    Math.max(0, amount(subtotal, discount)),
-  );
-  const taxable = Math.max(0, subtotal - discountAmount);
-  const taxAmount = Math.max(0, amount(taxable, tax));
-  const total = taxable + taxAmount;
+  // No manual discount or VAT (client 2026-12-20): the discount is the best
+  // automatic offer, worked out by the server; VAT is 0 for now.
+  const previewItems = cart.map(({ variantId, quantity, unitPrice }) => ({
+    variantId,
+    quantity,
+    expectedUnitPrice: unitPrice,
+  }));
+  const previewQuery = useQuery({
+    ...orpc.retailerPos.previewSale.queryOptions({
+      input: { customerId: selectedCustomer?.id, items: previewItems },
+    }),
+    enabled: cart.length > 0,
+    placeholderData: keepPreviousData,
+  });
+  const offer = cart.length > 0 ? previewQuery.data?.offer : null;
+  const discountAmount =
+    cart.length > 0
+      ? Math.min(subtotal, Math.max(0, previewQuery.data?.discount ?? 0))
+      : 0;
+  const total = Math.max(0, subtotal - discountAmount);
   // No due in POS (client 2026-12-20): a blank Tendered box is the exact
   // total, and a sale completes only when it is paid in full.
   const tenderedNumber =
@@ -217,8 +222,6 @@ export default function RetailerPosPage() {
   const resetCart = () => {
     setCart([]);
     setSelectedCustomer(bootstrapQuery.data?.defaultCustomer ?? null);
-    setDiscount({ mode: "fixed", value: 0 });
-    setTax({ mode: "fixed", value: 0 });
     setPaymentMethod("cash");
     setTendered("");
     setTransactionRef("");
@@ -272,8 +275,6 @@ export default function RetailerPosPage() {
     mutationFn: () =>
       orpc.retailerPos.holdCart.call({
         customerId: selectedCustomer?.id,
-        discount,
-        tax,
         note: note || undefined,
         items: cart.map(({ variantId, quantity, unitPrice }) => ({
           variantId,
@@ -300,8 +301,6 @@ export default function RetailerPosPage() {
         paymentMethod,
         tenderedAmount: tenderedNumber,
         transactionRef: transactionRef || undefined,
-        discount,
-        tax,
         note: note || undefined,
         heldCartId: activeHeldCartId ?? undefined,
         items: cart.map(({ variantId, quantity, unitPrice }) => ({
@@ -385,10 +384,6 @@ export default function RetailerPosPage() {
       restored.push({ ...current, quantity: Number(item.quantity) });
     }
     setCart(restored);
-    setDiscount(
-      held.cartData.discount ?? { mode: "fixed", value: Number(held.discount) },
-    );
-    setTax(held.cartData.tax ?? { mode: "fixed", value: Number(held.tax) });
     setNote(held.cartData.note ?? "");
     setSelectedCustomer(
       held.customer ?? bootstrapQuery.data?.defaultCustomer ?? null,
@@ -416,7 +411,12 @@ export default function RetailerPosPage() {
     }));
   };
 
-  const canComplete = cart.length > 0 && due <= 0;
+  // Wait for the offer preview so the total paid matches the server's.
+  const canComplete =
+    cart.length > 0 &&
+    due <= 0 &&
+    previewQuery.isSuccess &&
+    !previewQuery.isFetching;
 
   // Plain dashboard styling (2026-12-20): app tokens, no custom palette, no
   // hero, flat cards; no SKU anywhere (Product ID replaced it).
@@ -742,19 +742,14 @@ export default function RetailerPosPage() {
               </Select>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <AdjustmentField
-                label="Discount"
-                value={discount}
-                onChange={setDiscount}
-              />
-              <AdjustmentField label="VAT" value={tax} onChange={setTax} />
-            </div>
-
             <div className="border-y py-3 text-sm">
               <SummaryRow label="Subtotal" value={subtotal} />
               <SummaryRow label="Discount" value={-discountAmount} muted />
-              <SummaryRow label="VAT" value={taxAmount} muted />
+              {offer && (
+                <p className="text-xs text-muted-foreground">
+                  Offer: {offer.name}
+                </p>
+              )}
               <div className="mt-2 border-t pt-2">
                 <SummaryRow label="Total" value={total} strong />
               </div>
@@ -990,49 +985,6 @@ export default function RetailerPosPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function AdjustmentField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: Adjustment;
-  onChange: (value: Adjustment) => void;
-}) {
-  return (
-    <div>
-      <Label className="mb-1.5 block text-xs">{label}</Label>
-      <div className="flex">
-        <Select
-          value={value.mode}
-          onValueChange={(mode: "fixed" | "percentage") =>
-            onChange({ ...value, mode })
-          }
-        >
-          <SelectTrigger className="w-20 rounded-r-none px-2">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="fixed">BDT</SelectItem>
-            <SelectItem value="percentage">%</SelectItem>
-          </SelectContent>
-        </Select>
-        <Input
-          type="number"
-          min="0"
-          max={value.mode === "percentage" ? 100 : undefined}
-          step="0.01"
-          value={value.value || ""}
-          onChange={(event) =>
-            onChange({ ...value, value: Number(event.target.value || 0) })
-          }
-          className="rounded-l-none border-l-0"
-        />
-      </div>
     </div>
   );
 }

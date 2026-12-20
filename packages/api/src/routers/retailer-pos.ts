@@ -624,6 +624,42 @@ export const retailerPosRouter = {
       }),
     })),
 
+  // The POS has no manual discount or VAT (client 2026-12-20): the discount is
+  // the best automatic offer, VAT is 0. This shows it before checkout.
+  previewSale: shopPermissionProcedure("shop_pos", "view")
+    .route({
+      method: "POST",
+      path: "/retailer-pos/preview",
+      tags: ["Retailer POS"],
+    })
+    .input(
+      z.object({
+        customerId: z.number().int().positive().optional(),
+        items: z.array(cartItemSchema).min(1),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const owner = shopOwner(context);
+      const lines = await resolveOwnerPosSaleLines(owner, input.items);
+      const offer = await evaluateRetailerOffer({
+        shopId: owner.id,
+        lines,
+        customerKey: input.customerId ? `pos:${input.customerId}` : null,
+      });
+      const totals = calculateRetailerCheckout({
+        lines,
+        discount: offer
+          ? { mode: "fixed", value: offer.discountAmount }
+          : undefined,
+      });
+      return {
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        total: totals.total,
+        offer: offer ? { name: offer.name, code: offer.code } : null,
+      };
+    }),
+
   holdCart: shopPermissionProcedure("shop_pos", "create")
     .route({
       method: "POST",
@@ -645,11 +681,8 @@ export const retailerPosRouter = {
         await getOwnedPosCustomer(owner.id, input.customerId);
       const lines = await resolveOwnerPosSaleLines(owner, input.items);
       assertExpectedPrices(input.items, lines);
-      const totals = calculateRetailerCheckout({
-        lines,
-        discount: input.discount,
-        tax: input.tax,
-      });
+      // No manual discount or VAT; the offer is applied at checkout.
+      const totals = calculateRetailerCheckout({ lines });
       const [cart] = await db
         .insert(posCart)
         .values({
@@ -664,8 +697,8 @@ export const retailerPosRouter = {
               unitPrice: money(line.unitPrice),
               lineTotal: money(line.lineTotal),
             })),
-            discount: adjustmentOrDefault(input.discount),
-            tax: adjustmentOrDefault(input.tax),
+            discount: adjustmentOrDefault(undefined),
+            tax: adjustmentOrDefault(undefined),
             note: input.note || null,
           },
           subtotal: money(totals.subtotal),
@@ -758,28 +791,19 @@ export const retailerPosRouter = {
       }
       const lines = await resolveOwnerPosSaleLines(owner, input.items);
       assertExpectedPrices(input.items, lines);
-      const manualTotals = calculateRetailerCheckout({
-        lines,
-        discount: input.discount,
-        tax: input.tax,
-        tenderedAmount: input.tenderedAmount,
-      });
-      const automaticOffer = await evaluateRetailerOffer({
+      // No manual discount or VAT (client 2026-12-20): the discount is the
+      // best automatic offer and VAT is 0. Older clients' values are ignored.
+      const appliedOffer = await evaluateRetailerOffer({
         shopId: owner.id,
         lines,
         customerKey: `pos:${customer.id}`,
       });
-      const appliedOffer =
-        automaticOffer && automaticOffer.discountAmount >= manualTotals.discount
-          ? automaticOffer
-          : null;
       const checkoutDiscount = appliedOffer
         ? { mode: "fixed" as const, value: appliedOffer.discountAmount }
-        : input.discount;
+        : undefined;
       const offerTotals = calculateRetailerCheckout({
         lines,
         discount: checkoutDiscount,
-        tax: input.tax,
       });
       const effectiveTenderedAmount =
         appliedOffer && input.paymentMethod !== "cash"
@@ -788,7 +812,6 @@ export const retailerPosRouter = {
       const totals = calculateRetailerCheckout({
         lines,
         discount: checkoutDiscount,
-        tax: input.tax,
         tenderedAmount: effectiveTenderedAmount,
       });
       // No due in POS (client 2026-12-20): the sale is paid in full.
@@ -840,7 +863,7 @@ export const retailerPosRouter = {
         }
 
         const discount = adjustmentOrDefault(checkoutDiscount);
-        const tax = adjustmentOrDefault(input.tax);
+        const tax = adjustmentOrDefault(undefined);
         const [created] = await tx
           .insert(posSale)
           .values({
