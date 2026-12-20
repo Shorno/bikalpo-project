@@ -46,6 +46,7 @@ export const editableOfferSchema = z
   .object({
     name: z.string().trim().min(3).max(255),
     applyTo: applyToSchema,
+    productId: z.number().int().positive().nullable().optional(),
     variantId: z.number().int().positive().nullable().optional(),
     categoryId: z.number().int().positive().nullable().optional(),
     discountValue: z.coerce.number().positive().nullable().optional(),
@@ -76,11 +77,11 @@ export const editableOfferSchema = z
         message: "End date must be after the start date",
       });
     }
-    if (value.applyTo === "product" && !value.variantId) {
+    if (value.applyTo === "product" && !value.productId && !value.variantId) {
       context.addIssue({
         code: "custom",
-        path: ["variantId"],
-        message: "Select a sellable product variant",
+        path: ["productId"],
+        message: "Select a product",
       });
     }
     if (value.applyTo === "category" && !value.categoryId) {
@@ -294,7 +295,14 @@ function productSummary(offer: typeof retailerOffer.$inferSelect) {
   }
   if (offer.applyTo === "all_products") return "All Products";
   if (offer.applyTo === "category") return offer.categoryName ?? "Category";
-  return [offer.productName, offer.variantName].filter(Boolean).join(" · ");
+  // Product only: an offer covers all its variants (client 2026-12-20).
+  return withoutRepeatedBrand(offer.productName) ?? "Product";
+}
+
+// "Omera Omera LPG Gas Cylinder" → "Omera LPG Gas Cylinder": the brand was
+// put in front of a name that already starts with it.
+function withoutRepeatedBrand(name: string | null) {
+  return name?.replace(/^(.+?) \1\b/i, "$1") ?? null;
 }
 
 function dateWindow(value: "today" | "week" | "month" | undefined) {
@@ -415,18 +423,24 @@ async function resolveSelection(
   }
   const catalog = await ownerCatalog(owner);
   if (input.applyTo === "product") {
-    const variant = catalog.find((row) => row.variantId === input.variantId);
+    // An offer is on a product and covers all its variants (client
+    // 2026-12-20); a variant sent by an older page names its product.
+    const productId =
+      input.productId ??
+      catalog.find((row) => row.variantId === input.variantId)?.productId;
+    const variant = catalog.find((row) => row.productId === productId);
     if (!variant) {
       throw new ORPCError("BAD_REQUEST", {
-        message: "Select a sellable variant from this store",
+        message: "Select a product from this store",
       });
     }
     return {
       productId: variant.productId,
-      variantId: variant.variantId,
-      productName:
+      variantId: null,
+      productName: withoutRepeatedBrand(
         `${variant.brandName ? `${variant.brandName} ` : ""}${variant.productName}`.trim(),
-      variantName: variant.variantLabel,
+      ),
+      variantName: null,
       categoryId: variant.categoryId,
       categoryName: variant.categoryName,
     };

@@ -143,7 +143,9 @@ export function offerPayload(form: OfferForm) {
   return {
     name: form.name,
     applyTo: form.applyTo,
-    variantId: form.applyTo === "product" ? form.variantId : null,
+    // An offer is on a product and covers all its variants (client 2026-12-20).
+    productId: form.applyTo === "product" ? form.productId : null,
+    variantId: null,
     categoryId: form.applyTo === "category" ? form.categoryId : null,
     discountValue: form.discountValue ? Number(form.discountValue) : null,
     minimumQuantity: Number(form.minimumQuantity),
@@ -255,6 +257,7 @@ export function OfferFormSteps({
           ...(liveTemplate && { expectedOrders: liveTemplate.expectedOrders }),
         }
       : liveTemplate;
+  // Older offers were saved on one variant; they still open on its product.
   const variant = options?.variants.find((item) => item.id === form.variantId);
   const selectedProductId = form.productId ?? variant?.productId ?? null;
   const products = [
@@ -263,7 +266,14 @@ export function OfferFormSteps({
         item.productId,
         {
           id: item.productId,
-          name: `${item.brandName ? `${item.brandName} ` : ""}${item.productName}`,
+          // No brand in front when the name already starts with it.
+          name:
+            item.brandName &&
+            !item.productName
+              .toLowerCase()
+              .startsWith(item.brandName.toLowerCase())
+              ? `${item.brandName} ${item.productName}`
+              : item.productName,
         },
       ]) ?? [],
     ).values(),
@@ -271,6 +281,14 @@ export function OfferFormSteps({
   const productVariants =
     options?.variants.filter((item) => item.productId === selectedProductId) ??
     [];
+  const selectedProduct = products.find(
+    (item) => item.id === selectedProductId,
+  );
+  // The offer covers every variant, so the estimate uses their average price.
+  const averagePrice = productVariants.length
+    ? productVariants.reduce((sum, item) => sum + item.price, 0) /
+      productVariants.length
+    : 0;
   const category = options?.categories.find(
     (item) => item.id === form.categoryId,
   );
@@ -300,9 +318,7 @@ export function OfferFormSteps({
       ? "All Products"
       : form.applyTo === "category"
         ? (category?.name ?? detail?.categoryName ?? "Select category")
-        : variant
-          ? `${variant.brandName ? `${variant.brandName} ` : ""}${variant.productName} · ${variant.variantName}`
-          : (detail?.product ?? "Select product");
+        : (selectedProduct?.name ?? detail?.product ?? "Select product");
   const discountLabel =
     template?.type === "percentage"
       ? `${form.discountValue || 0}% OFF`
@@ -310,11 +326,11 @@ export function OfferFormSteps({
         ? `৳ ${form.discountValue || 0} OFF`
         : `Buy ${form.minimumQuantity || 0} Get ${template?.getProducts.reduce((sum, item) => sum + item.quantity, 0) || 1}`;
   const averageDiscount =
-    template?.type === "percentage" && variant
-      ? (variant.price * Number(form.discountValue || 0)) / 100
+    template?.type === "percentage"
+      ? (averagePrice * Number(form.discountValue || 0)) / 100
       : template?.type === "flat"
         ? Number(form.discountValue || 0)
-        : (variant?.price ?? 0);
+        : averagePrice;
 
   const selectTemplate = (id: number) => {
     const selected = options?.templates.find((item) => item.id === id);
@@ -368,19 +384,6 @@ export function OfferFormSteps({
           { id: selectedProductId, name: detail?.productName ?? "" },
         ]
       : products;
-  const variantOptions =
-    readOnly &&
-    form.variantId &&
-    !productVariants.some((item) => item.id === form.variantId)
-      ? [
-          ...productVariants,
-          {
-            id: form.variantId,
-            variantName: detail?.variantName ?? "",
-            sku: null as string | null,
-          },
-        ]
-      : productVariants;
   const categoryOptions =
     readOnly &&
     form.categoryId &&
@@ -521,29 +524,6 @@ export function OfferFormSteps({
                     </option>
                   ))}
                 </select>
-                <div className="mt-4">
-                  <FieldLabel>Variant</FieldLabel>
-                  <select
-                    aria-label="Select variant"
-                    value={form.variantId ?? ""}
-                    onChange={(event) =>
-                      update({
-                        variantId: event.target.value
-                          ? Number(event.target.value)
-                          : null,
-                      })
-                    }
-                    disabled={readOnly || !selectedProductId}
-                    className={SELECT_CLASS}
-                  >
-                    <option value="">Select variant</option>
-                    {variantOptions.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.variantName} — {item.sku ?? "No SKU"}
-                      </option>
-                    ))}
-                  </select>
-                </div>
               </div>
             )}
             {form.applyTo === "category" && (
