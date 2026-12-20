@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { Check, ChevronsUpDown, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -9,8 +9,21 @@ import { toast } from "sonner";
 import ImageUploader from "@/components/ImageUploader";
 import { BackLink } from "@/components/navigation/back-link";
 import { Button } from "@/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -63,6 +76,7 @@ export function BuyerCreateReturnForm({
   const [pickedInvoiceId, setPickedInvoiceId] = useState<number | null>(
     invoiceId ?? null,
   );
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [returnRef, setReturnRef] = useState("");
   const [reason, setReason] = useState<Reason>("damaged");
   const [notes, setNotes] = useState("");
@@ -71,6 +85,9 @@ export function BuyerCreateReturnForm({
 
   const invoices = useQuery(
     orpc.shopOwner.listReturnableInvoices.queryOptions({ input: undefined }),
+  );
+  const pickedInvoice = invoices.data?.find(
+    (row) => row.invoiceId === pickedInvoiceId,
   );
 
   const existing = useQuery({
@@ -197,7 +214,8 @@ export function BuyerCreateReturnForm({
     readOnly ||
     existing.data?.readOnly ||
     (existing.data != null && existing.data.status !== "draft");
-  const pending = saveDraft.isPending || submit.isPending || cancelReq.isPending;
+  const pending =
+    saveDraft.isPending || submit.isPending || cancelReq.isPending;
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
@@ -216,23 +234,89 @@ export function BuyerCreateReturnForm({
 
       {!invoiceId && !returnId ? (
         <div className="space-y-2">
-          <Label>Invoice</Label>
-          <Select
-            value={pickedInvoiceId ? String(pickedInvoiceId) : ""}
-            onValueChange={(value) => setPickedInvoiceId(Number(value))}
-            disabled={locked}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Pick a delivered invoice" />
-            </SelectTrigger>
-            <SelectContent>
-              {(invoices.data ?? []).map((row) => (
-                <SelectItem key={row.invoiceId} value={String(row.invoiceId)}>
-                  {row.invoiceNumber} · {row.supplierName} · {money(row.amount)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Label htmlFor="return-invoice">Invoice</Label>
+          {/* Searchable: a buyer can have many delivered invoices. */}
+          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                id="return-invoice"
+                type="button"
+                variant="outline"
+                role="combobox"
+                aria-expanded={pickerOpen}
+                disabled={locked || invoices.isLoading}
+                className="w-full justify-between font-normal sm:max-w-md"
+              >
+                <span
+                  className={cn(
+                    "truncate",
+                    !pickedInvoice && "text-muted-foreground",
+                  )}
+                >
+                  {pickedInvoice
+                    ? `${pickedInvoice.invoiceNumber} · ${pickedInvoice.supplierName}`
+                    : invoices.isLoading
+                      ? "Loading invoices…"
+                      : "Pick a delivered invoice"}
+                </span>
+                <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              className="w-(--radix-popover-trigger-width) min-w-72 p-0"
+              align="start"
+            >
+              {/* Plain "contains" match: a typed number finds that number. */}
+              <Command
+                filter={(value, search) =>
+                  value.toLowerCase().includes(search.trim().toLowerCase())
+                    ? 1
+                    : 0
+                }
+              >
+                <CommandInput placeholder="Search invoice, order or supplier" />
+                <CommandList>
+                  <CommandEmpty>No delivered invoice found.</CommandEmpty>
+                  <CommandGroup>
+                    {(invoices.data ?? []).map((row) => (
+                      <CommandItem
+                        key={row.invoiceId}
+                        value={`${row.invoiceNumber} ${row.orderNumber} ${row.supplierName}`}
+                        onSelect={() => {
+                          setPickedInvoiceId(row.invoiceId);
+                          setPickerOpen(false);
+                        }}
+                        className="items-start"
+                      >
+                        <Check
+                          className={cn(
+                            "mt-0.5 size-4",
+                            row.invoiceId === pickedInvoiceId
+                              ? "opacity-100"
+                              : "opacity-0",
+                          )}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium">
+                            {row.invoiceNumber}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {row.orderNumber} · {row.supplierName} ·{" "}
+                            {new Date(row.createdAt).toLocaleDateString(
+                              "en-GB",
+                            )}
+                          </p>
+                        </div>
+                        <span className="shrink-0 tabular-nums">
+                          {money(row.amount)}
+                        </span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
         </div>
       ) : null}
 
@@ -395,7 +479,9 @@ export function BuyerCreateReturnForm({
 
           <div className="flex items-center justify-between rounded-lg border bg-card px-4 py-3">
             <span className="text-sm font-medium">Subtotal</span>
-            <span className="font-semibold tabular-nums">{money(subtotal)}</span>
+            <span className="font-semibold tabular-nums">
+              {money(subtotal)}
+            </span>
           </div>
 
           <footer
