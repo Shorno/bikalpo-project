@@ -1,7 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Eye, FileText, RotateCcw, Search, X } from "lucide-react";
+import { Eye, FileText, Plus, RotateCcw, Search, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import {
@@ -48,9 +50,17 @@ export function OwnerReturnsPage({
   portal?: Portal;
 }) {
   const isMobile = useIsMobile();
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
   const partyLabel = side === "sales" ? "Customer" : "Supplier";
+  const buyerReturns = side === "purchase" && portal === "shopOwner";
+  const sellerBuyerReturns = side === "sales" && portal === "warehouse";
+
+  const pendingBuyer = useQuery({
+    ...orpc.warehouse.listPendingBuyerReturns.queryOptions({ input: undefined }),
+    enabled: sellerBuyerReturns,
+  });
 
   const list = useQuery(
     returnsApi(portal).getOwnerReturns.queryOptions({
@@ -61,14 +71,48 @@ export function OwnerReturnsPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold">Returns</h1>
-        <p className="text-sm text-muted-foreground">
-          {side === "sales"
-            ? "Invoices returned by your customers, one row per invoice."
-            : "Invoices your suppliers took back, one row per invoice."}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">Returns</h1>
+          <p className="text-sm text-muted-foreground">
+            {side === "sales"
+              ? "Invoices returned by your customers, one row per invoice."
+              : buyerReturns
+                ? "Your return requests to suppliers and supplier-side cancels."
+                : "Invoices your suppliers took back, one row per invoice."}
+          </p>
+        </div>
+        {buyerReturns ? (
+          <Button asChild className="gap-1.5">
+            <Link href="/dashboard/purchase-returns/create">
+              <Plus className="size-4" />
+              Create Return
+            </Link>
+          </Button>
+        ) : null}
       </div>
+
+      {sellerBuyerReturns && (pendingBuyer.data?.length ?? 0) > 0 ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3">
+          <p className="text-sm font-medium text-amber-900">
+            Pending retailer return requests
+          </p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {pendingBuyer.data?.map((row) => (
+              <li key={row.returnId}>
+                <Link
+                  href={`/dashboard/sales-returns/${row.returnId}`}
+                  className="font-medium text-amber-950 underline-offset-2 hover:underline"
+                >
+                  {row.returnNumber}
+                </Link>
+                {" · "}
+                {row.buyerName} · {money(row.amount)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="relative max-w-sm">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -138,7 +182,32 @@ export function OwnerReturnsPage({
                 <TableRow
                   key={row.id}
                   className="cursor-pointer"
-                  onClick={() => setOpenId(row.id)}
+                  onClick={() => {
+                    if (
+                      sellerBuyerReturns &&
+                      row.requestedByBuyer &&
+                      ["pending", "approved", "collected"].includes(row.status)
+                    ) {
+                      router.push(`/dashboard/sales-returns/${row.id}`);
+                      return;
+                    }
+                    if (buyerReturns && row.status === "draft") {
+                      router.push(
+                        `/dashboard/purchase-returns/${row.id}/edit`,
+                      );
+                      return;
+                    }
+                    if (
+                      buyerReturns &&
+                      ["pending", "approved", "collected", "rejected"].includes(
+                        row.status,
+                      )
+                    ) {
+                      router.push(`/dashboard/purchase-returns/${row.id}`);
+                      return;
+                    }
+                    setOpenId(row.id);
+                  }}
                 >
                   <TableCell className="whitespace-nowrap font-medium tabular-nums">
                     {row.invoiceNumber}
@@ -434,11 +503,15 @@ function StatusPill({ status }: { status: string }) {
     <span
       className={cn(
         "inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-        status === "processed" || status === "approved"
+        status === "processed" ||
+          status === "approved" ||
+          status === "collected"
           ? "bg-emerald-100 text-emerald-800"
           : status === "rejected"
             ? "bg-red-100 text-red-800"
-            : "bg-amber-100 text-amber-800",
+            : status === "draft"
+              ? "bg-zinc-100 text-zinc-800"
+              : "bg-amber-100 text-amber-800",
       )}
     >
       {statusLabel(status)}
@@ -447,9 +520,22 @@ function StatusPill({ status }: { status: string }) {
 }
 
 function statusLabel(status: string) {
-  return status === "processed"
-    ? "Returned"
-    : status.charAt(0).toUpperCase() + status.slice(1);
+  switch (status) {
+    case "processed":
+      return "Returned";
+    case "approved":
+      return "Accepted";
+    case "pending":
+      return "Pending";
+    case "collected":
+      return "Collected";
+    case "draft":
+      return "Draft";
+    case "rejected":
+      return "Rejected";
+    default:
+      return status.charAt(0).toUpperCase() + status.slice(1);
+  }
 }
 
 function money(value: number) {

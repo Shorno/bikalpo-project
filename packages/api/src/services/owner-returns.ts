@@ -80,6 +80,7 @@ export async function listOwnerReturns(input: {
       totalAmount: orderReturn.totalAmount,
       items: orderReturn.items,
       reason: orderReturn.reason,
+      requestedByBuyer: orderReturn.requestedByBuyer,
       invoiceId: orderReturn.invoiceId,
       orderNumber: order.orderNumber,
       buyerId: order.userId,
@@ -130,6 +131,7 @@ export async function listOwnerReturns(input: {
         status: row.status,
         returnType: row.returnType,
         reason: row.reason,
+        requestedByBuyer: row.requestedByBuyer,
         createdAt: row.createdAt,
       };
     })
