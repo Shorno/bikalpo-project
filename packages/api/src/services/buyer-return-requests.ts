@@ -185,20 +185,30 @@ export async function listBuyerReturnableInvoices(buyerId: string) {
       sql`${order.warehouseId} IS NOT NULL`,
     ),
     columns: { id: true, orderNumber: true, warehouseId: true },
-    with: {
-      invoices: {
+    orderBy: [desc(order.createdAt)],
+    limit: 200,
+  });
+  // `order` has no invoices relation: load them by order id.
+  const orderIds = orders.map((row) => row.id);
+  const invoiceRows = orderIds.length
+    ? await db.query.invoice.findMany({
+        where: inArray(invoice.orderId, orderIds),
         columns: {
           id: true,
+          orderId: true,
           invoiceNumber: true,
           deliveryStatus: true,
           grandTotal: true,
           createdAt: true,
         },
-      },
-    },
-    orderBy: [desc(order.createdAt)],
-    limit: 200,
-  });
+      })
+    : [];
+  const invoicesByOrder = new Map<number, typeof invoiceRows>();
+  for (const row of invoiceRows) {
+    const list = invoicesByOrder.get(row.orderId) ?? [];
+    list.push(row);
+    invoicesByOrder.set(row.orderId, list);
+  }
   const warehouseIds = [
     ...new Set(orders.map((row) => row.warehouseId).filter(Boolean) as string[]),
   ];
@@ -222,7 +232,7 @@ export async function listBuyerReturnableInvoices(buyerId: string) {
   );
 
   return orders.flatMap((parent) =>
-    parent.invoices
+    (invoicesByOrder.get(parent.id) ?? [])
       .filter((inv) => inv.deliveryStatus === "delivered")
       .map((inv) => ({
       invoiceId: inv.id,
@@ -345,17 +355,14 @@ function subtotal(items: ReturnItem[]) {
   );
 }
 
-const saveInputShape = {
-  invoiceId: 0,
-  returnId: 0 as number | undefined,
-  returnRef: "" as string | undefined,
-  reason: "" as BuyerReturnReason,
-  notes: "" as string | null | undefined,
-  attachments: [] as string[] | undefined,
-  lines: [] as Array<{ orderItemId: number; returnQty: number }>,
-};
-
-export type SaveBuyerReturnDraftInput = typeof saveInputShape & {
+export type SaveBuyerReturnDraftInput = {
+  invoiceId: number;
+  returnId?: number;
+  returnRef?: string;
+  reason: BuyerReturnReason;
+  notes?: string | null;
+  attachments?: string[];
+  lines: Array<{ orderItemId: number; returnQty: number }>;
   buyerId: string;
   actorId: string;
 };

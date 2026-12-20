@@ -216,12 +216,16 @@ export async function buyerCancelInvoicedPurchaseOrder(input: {
   return db.transaction(async (tx) => {
     const parent = await tx.query.order.findFirst({
       where: and(eq(order.id, input.orderId), eq(order.userId, input.buyerId)),
-      with: { invoices: true },
     });
     if (!parent?.warehouseId || parent.orderType !== "b2b") {
       throw new ORPCError("NOT_FOUND", { message: "Order not found" });
     }
-    const open = (parent.invoices ?? []).filter(
+    // `order` has no invoices relation: load them by order id.
+    const orderInvoices = await tx.query.invoice.findMany({
+      where: eq(invoice.orderId, parent.id),
+      columns: { id: true, deliveryStatus: true },
+    });
+    const open = orderInvoices.filter(
       (row) => !ENDED.has(row.deliveryStatus ?? ""),
     );
     if (open.length === 0) {

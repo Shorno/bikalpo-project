@@ -2861,7 +2861,7 @@ const mutations = {
 
       const existingOrder = await db.query.order.findFirst({
         where: and(eq(order.id, input.orderId), eq(order.userId, userId)),
-        with: { items: true, invoices: true },
+        with: { items: true },
       });
 
       if (!existingOrder) {
@@ -2870,7 +2870,12 @@ const mutations = {
         });
       }
 
-      const openInvoices = (existingOrder.invoices ?? []).filter(
+      // `order` has no invoices relation: load them by order id.
+      const orderInvoices = await db.query.invoice.findMany({
+        where: eq(invoice.orderId, existingOrder.id),
+        columns: { id: true, deliveryStatus: true },
+      });
+      const openInvoices = orderInvoices.filter(
         (row) => !["delivered", "returned"].includes(row.deliveryStatus ?? ""),
       );
       const cancellableBeforeInvoice = [

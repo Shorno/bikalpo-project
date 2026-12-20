@@ -88,12 +88,12 @@ Migration 0115 was **not applied** to the database; it was applied on 2026-12-20
 
 ### Must fix
 
-1. **`order` has no `invoices` relation, so these queries crash** (drizzle "undefined is not an object (evaluating 'relation.referencedTable')", seen as a 500 on Create Return):
+1. **Fixed (Claude, 2026-12-20): invoices are now loaded by `orderId` in all three places.** Was: **`order` has no `invoices` relation, so these queries crash** (drizzle "undefined is not an object (evaluating 'relation.referencedTable')", seen as a 500 on Create Return):
    - `services/buyer-return-requests.ts:189` `listBuyerReturnableInvoices` → the invoice picker on Create Return is always empty.
    - `routers/shop-owner.ts:2864` `cancelPurchaseOrder` → **every buyer cancel now fails, including the plain cancel before invoice that worked before.** This is a regression.
    - `services/invoice-owner-actions.ts:219` `buyerCancelInvoicedPurchaseOrder`.
    Fix: query `invoice` by `orderId` separately (as `loadBuyerInvoice` does), or add `invoices: many(invoice)` to `orderRelations` in `packages/db/src/schema/order.ts` (check the `invoice` relations for a matching `one(order)`).
-2. **Type error** `routers/shop-owner.ts:7848` and `:7880`: `SaveBuyerReturnDraftInput` makes `notes`, `attachments`, `returnId`, `returnRef` required. Declare the type with optional keys instead of `typeof saveInputShape`.
+2. **Fixed (Claude, 2026-12-20): `SaveBuyerReturnDraftInput` is a plain type with optional keys.** Was: **Type error** `routers/shop-owner.ts:7848` and `:7880`: `SaveBuyerReturnDraftInput` makes `notes`, `attachments`, `returnId`, `returnRef` required. Declare the type with optional keys instead of `typeof saveInputShape`.
 3. **A return blocks itself.** `getBuyerReturnableInvoice` (`buyer-return-requests.ts:244`) counts open returns (draft, pending, approved) including the one being edited, and never passes `skipReturnId`. So:
    - Save Draft then Confirm fails when the draft holds more than half of what can be returned;
    - the seller can't **Accept** a request that asks for everything ("can't return more than 0").
