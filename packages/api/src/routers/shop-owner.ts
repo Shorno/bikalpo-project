@@ -230,6 +230,15 @@ import {
   completeInvoiceByOwner,
 } from "../services/invoice-owner-actions";
 import {
+  BUYER_RETURN_REASONS,
+  cancelBuyerReturnRequest,
+  getBuyerReturnRequest,
+  getBuyerReturnableInvoice,
+  listBuyerReturnableInvoices,
+  saveBuyerReturnDraft,
+  submitBuyerReturn,
+} from "../services/buyer-return-requests";
+import {
   getOwnerReturnDetail,
   listOwnerReturns,
 } from "../services/owner-returns";
@@ -7614,6 +7623,127 @@ const incomingOrderQueries = {
       );
       return detail;
     }),
+
+  listReturnableInvoices: permission("shop_purchase_orders", "view")
+    .route({
+      method: "GET",
+      path: "/shop-owner/buyer-returns/returnable-invoices",
+      tags: ["Shop Owner", "Returns"],
+      summary: "Delivered wholesaler invoices the retailer can return",
+    })
+    .handler(async ({ context }) => {
+      const buyerId = shopTenantId(context.session.user);
+      return listBuyerReturnableInvoices(buyerId);
+    }),
+
+  getReturnableInvoice: permission("shop_purchase_orders", "view")
+    .route({
+      method: "GET",
+      path: "/shop-owner/buyer-returns/returnable-invoice/{invoiceId}",
+      tags: ["Shop Owner", "Returns"],
+      summary: "Invoice lines with returnable quantities",
+    })
+    .input(z.object({ invoiceId: z.coerce.number().int().positive() }))
+    .handler(async ({ context, input }) =>
+      getBuyerReturnableInvoice({
+        buyerId: shopTenantId(context.session.user),
+        invoiceId: input.invoiceId,
+      }),
+    ),
+
+  getBuyerReturnRequest: permission("shop_purchase_orders", "view")
+    .route({
+      method: "GET",
+      path: "/shop-owner/buyer-returns/{returnId}",
+      tags: ["Shop Owner", "Returns"],
+      summary: "One buyer return request",
+    })
+    .input(z.object({ returnId: z.coerce.number().int().positive() }))
+    .handler(async ({ context, input }) =>
+      getBuyerReturnRequest({
+        buyerId: shopTenantId(context.session.user),
+        returnId: input.returnId,
+      }),
+    ),
+
+  saveBuyerReturnDraft: permission("shop_purchase_orders", "create")
+    .route({
+      method: "POST",
+      path: "/shop-owner/buyer-returns/save-draft",
+      tags: ["Shop Owner", "Returns"],
+      summary: "Save a return draft",
+    })
+    .input(
+      z.object({
+        invoiceId: z.number().int().positive(),
+        returnId: z.number().int().positive().optional(),
+        returnRef: z.string().trim().max(80).optional(),
+        reason: z.enum(BUYER_RETURN_REASONS),
+        notes: z.string().max(50).optional(),
+        attachments: z.array(z.string().url()).max(5).optional(),
+        lines: z.array(
+          z.object({
+            orderItemId: z.number().int().positive(),
+            returnQty: z.number().int().min(0),
+          }),
+        ),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const buyerId = shopTenantId(context.session.user);
+      return saveBuyerReturnDraft({
+        ...input,
+        buyerId,
+        actorId: context.session.user.id,
+      });
+    }),
+
+  submitBuyerReturn: permission("shop_purchase_orders", "create")
+    .route({
+      method: "POST",
+      path: "/shop-owner/buyer-returns/submit",
+      tags: ["Shop Owner", "Returns"],
+      summary: "Confirm a buyer return request",
+    })
+    .input(
+      z.object({
+        invoiceId: z.number().int().positive(),
+        returnId: z.number().int().positive().optional(),
+        returnRef: z.string().trim().max(80).optional(),
+        reason: z.enum(BUYER_RETURN_REASONS),
+        notes: z.string().max(50).optional(),
+        attachments: z.array(z.string().url()).max(5).optional(),
+        lines: z.array(
+          z.object({
+            orderItemId: z.number().int().positive(),
+            returnQty: z.number().int().min(0),
+          }),
+        ),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const buyerId = shopTenantId(context.session.user);
+      return submitBuyerReturn({
+        ...input,
+        buyerId,
+        actorId: context.session.user.id,
+      });
+    }),
+
+  cancelBuyerReturnRequest: permission("shop_purchase_orders", "delete")
+    .route({
+      method: "POST",
+      path: "/shop-owner/buyer-returns/cancel",
+      tags: ["Shop Owner", "Returns"],
+      summary: "Cancel a draft or pending return request",
+    })
+    .input(z.object({ returnId: z.number().int().positive() }))
+    .handler(async ({ context, input }) =>
+      cancelBuyerReturnRequest({
+        buyerId: shopTenantId(context.session.user),
+        returnId: input.returnId,
+      }),
+    ),
 
   verifyIncomingSelfPickup: permission("shop_delivery_management", "update")
     .route({

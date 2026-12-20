@@ -16,6 +16,14 @@ import {
   completeInvoiceByOwner,
 } from "../services/invoice-owner-actions";
 import {
+  acceptBuyerReturnRequest,
+  collectBuyerReturnRequest,
+  getSellerBuyerReturnRequest,
+  listPendingBuyerReturnRequests,
+  rejectBuyerReturnRequest,
+  settleBuyerReturnRequest,
+} from "../services/buyer-return-requests";
+import {
   getOwnerReturnDetail,
   listOwnerReturns,
 } from "../services/owner-returns";
@@ -4209,6 +4217,123 @@ const orderQueries = {
       getOwnerReturnDetail({
         owner: { kind: "warehouse", id: context.session.user.id },
         returnId: input.returnId,
+      }),
+    ),
+
+  listPendingBuyerReturns: warehouseProcedure
+    .route({
+      method: "GET",
+      path: "/warehouse/buyer-returns/pending",
+      tags: ["Warehouse", "Returns"],
+      summary: "Pending retailer return requests",
+    })
+    .handler(async ({ context }) =>
+      listPendingBuyerReturnRequests(context.session.user.id),
+    ),
+
+  getBuyerReturnRequestForSeller: warehouseProcedure
+    .route({
+      method: "GET",
+      path: "/warehouse/buyer-returns/{returnId}",
+      tags: ["Warehouse", "Returns"],
+      summary: "Return request form for wholesaler approval",
+    })
+    .input(z.object({ returnId: z.coerce.number().int().positive() }))
+    .handler(async ({ context, input }) =>
+      getSellerBuyerReturnRequest({
+        warehouseId: context.session.user.id,
+        returnId: input.returnId,
+      }),
+    ),
+
+  acceptBuyerReturn: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/buyer-returns/accept",
+      tags: ["Warehouse", "Returns"],
+      summary: "Accept a retailer return request",
+    })
+    .input(
+      z.object({
+        returnId: z.number().int().positive(),
+        lines: z
+          .array(
+            z.object({
+              orderItemId: z.number().int().positive(),
+              returnQty: z.number().int().min(0),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      acceptBuyerReturnRequest({
+        warehouseId: context.session.user.id,
+        actorId: context.session.user.id,
+        returnId: input.returnId,
+        lines: input.lines ?? [],
+      }),
+    ),
+
+  rejectBuyerReturn: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/buyer-returns/reject",
+      tags: ["Warehouse", "Returns"],
+      summary: "Reject a retailer return request",
+    })
+    .input(
+      z.object({
+        returnId: z.number().int().positive(),
+        reason: z.string().trim().min(3).max(500),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      rejectBuyerReturnRequest({
+        warehouseId: context.session.user.id,
+        actorId: context.session.user.id,
+        returnId: input.returnId,
+        reason: input.reason,
+      }),
+    ),
+
+  collectBuyerReturn: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/buyer-returns/collect",
+      tags: ["Warehouse", "Returns"],
+      summary: "Mark return goods collected and restock",
+    })
+    .input(z.object({ returnId: z.number().int().positive() }))
+    .handler(async ({ context, input }) =>
+      collectBuyerReturnRequest({
+        warehouseId: context.session.user.id,
+        actorId: context.session.user.id,
+        returnId: input.returnId,
+      }),
+    ),
+
+  settleBuyerReturn: warehouseProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/buyer-returns/settle",
+      tags: ["Warehouse", "Returns"],
+      summary: "Record refund or due adjustment on a collected return",
+    })
+    .input(
+      z.object({
+        returnId: z.number().int().positive(),
+        settlement: z.enum(["refund", "adjust"]),
+        amount: z.number().min(0),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      settleBuyerReturnRequest({
+        warehouseId: context.session.user.id,
+        actorId: context.session.user.id,
+        returnId: input.returnId,
+        settlement: input.settlement,
+        amount: input.amount,
       }),
     ),
 

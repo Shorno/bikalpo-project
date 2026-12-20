@@ -1,5 +1,6 @@
 import { relations } from "drizzle-orm";
 import {
+    boolean,
     decimal,
     index,
     integer,
@@ -16,10 +17,17 @@ import { order } from "./order";
 
 // Return status enum
 export const returnStatusEnum = pgEnum("return_status", [
+    "draft",
     "pending",
     "approved",
     "rejected",
     "processed",
+    "collected",
+]);
+
+export const returnSettlementEnum = pgEnum("return_settlement", [
+    "refund",
+    "adjust",
 ]);
 
 // Return type enum
@@ -39,6 +47,8 @@ export interface ReturnItem {
     productName: string;
     quantity: number;
     unitPrice: string;
+    variantId?: number;
+    productCode?: string | null;
     reason?: string;
     attachment?: string; // Image URL as proof
 }
@@ -90,6 +100,22 @@ export const orderReturn = pgTable(
         // Status
         status: returnStatusEnum("status").default("pending").notNull(),
 
+        /** Buyer-filled reference; defaults to the return number. */
+        returnRef: text("return_ref"),
+
+        settlement: returnSettlementEnum("settlement"),
+        settlementAmount: decimal("settlement_amount", {
+            precision: 10,
+            scale: 2,
+        }),
+
+        collectedAt: timestamp("collected_at"),
+        collectedBy: text("collected_by").references(() => user.id, {
+            onDelete: "set null",
+        }),
+
+        requestedByBuyer: boolean("requested_by_buyer").default(false).notNull(),
+
         // Notes
         notes: text("notes"),
         adminNotes: text("admin_notes"),
@@ -114,6 +140,7 @@ export const orderReturn = pgTable(
         index("orderReturn_userId_idx").on(table.userId),
         index("orderReturn_status_idx").on(table.status),
         index("orderReturn_processedBy_idx").on(table.processedBy),
+        index("orderReturn_requestedByBuyer_idx").on(table.requestedByBuyer),
     ],
 );
 
@@ -142,6 +169,11 @@ export const orderReturnRelations = relations(orderReturn, ({ one }) => ({
         references: [user.id],
         relationName: "processedReturns",
     }),
+    collector: one(user, {
+        fields: [orderReturn.collectedBy],
+        references: [user.id],
+        relationName: "collectedReturns",
+    }),
 }));
 
 // Types
@@ -151,6 +183,8 @@ export type NewOrderReturn = typeof orderReturn.$inferInsert;
 export type ReturnStatus = (typeof returnStatusEnum.enumValues)[number];
 export type ReturnType = (typeof returnTypeEnum.enumValues)[number];
 export type RefundType = (typeof refundTypeEnum.enumValues)[number];
+export type ReturnSettlement =
+    (typeof returnSettlementEnum.enumValues)[number];
 
 export interface OrderReturnWithDetails extends OrderReturn {
     order?: {
