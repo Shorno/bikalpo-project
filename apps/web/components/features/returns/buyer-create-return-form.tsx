@@ -1,0 +1,458 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import ImageUploader from "@/components/ImageUploader";
+import { BackLink } from "@/components/navigation/back-link";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import { orpc } from "@/utils/orpc";
+
+const REASONS = [
+  { value: "damaged", label: "Damaged" },
+  { value: "wrong_item", label: "Wrong item" },
+  { value: "expired", label: "Expired" },
+  { value: "other", label: "Other" },
+] as const;
+
+type Reason = (typeof REASONS)[number]["value"];
+
+type LineState = Record<number, string>;
+
+function money(value: number) {
+  return `৳${(Number.isFinite(value) ? value : 0).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function BuyerCreateReturnForm({
+  invoiceId,
+  returnId,
+  readOnly = false,
+}: {
+  invoiceId?: number;
+  returnId?: number;
+  readOnly?: boolean;
+}) {
+  const isMobile = useIsMobile();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [pickedInvoiceId, setPickedInvoiceId] = useState<number | null>(
+    invoiceId ?? null,
+  );
+  const [returnRef, setReturnRef] = useState("");
+  const [reason, setReason] = useState<Reason>("damaged");
+  const [notes, setNotes] = useState("");
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const [lines, setLines] = useState<LineState>({});
+
+  const invoices = useQuery(
+    orpc.shopOwner.listReturnableInvoices.queryOptions({ input: undefined }),
+  );
+
+  const existing = useQuery({
+    ...orpc.shopOwner.getBuyerReturnRequest.queryOptions({
+      input: { returnId: returnId! },
+    }),
+    enabled: returnId != null,
+  });
+
+  useEffect(() => {
+    if (existing.data) {
+      setPickedInvoiceId(existing.data.invoice.invoiceId);
+      setReturnRef(existing.data.returnRef);
+      setNotes(existing.data.notes ?? "");
+      setAttachments(existing.data.attachments);
+      const next: LineState = {};
+      for (const line of existing.data.lines) {
+        next[line.orderItemId] =
+          line.returnQty > 0 ? String(line.returnQty) : "";
+      }
+      setLines(next);
+      const matched = REASONS.find((row) =>
+        existing.data!.reason.toLowerCase().includes(row.label.toLowerCase()),
+      );
+      if (matched) setReason(matched.value);
+    }
+  }, [existing.data]);
+
+  const invoiceQuery = useQuery({
+    ...orpc.shopOwner.getReturnableInvoice.queryOptions({
+      input: { invoiceId: pickedInvoiceId! },
+    }),
+    enabled: pickedInvoiceId != null && !existing.data,
+  });
+
+  const catalog = existing.data?.invoice ?? invoiceQuery.data;
+
+  useEffect(() => {
+    if (!catalog || existing.data) return;
+    setLines((prev) => {
+      const next = { ...prev };
+      for (const line of catalog.lines) {
+        if (next[line.orderItemId] === undefined) next[line.orderItemId] = "";
+      }
+      return next;
+    });
+  }, [catalog, existing.data]);
+
+  useEffect(() => {
+    if (returnRef || !returnId || !existing.data) return;
+    setReturnRef(existing.data.returnRef);
+  }, [existing.data, returnId, returnRef]);
+
+  const subtotal = useMemo(() => {
+    if (!catalog) return 0;
+    return catalog.lines.reduce((sum, line) => {
+      const qty = Number(lines[line.orderItemId] || 0);
+      if (!qty) return sum;
+      return sum + qty * Number(line.unitPrice);
+    }, 0);
+  }, [catalog, lines]);
+
+  const buildPayload = () => {
+    if (!pickedInvoiceId || !catalog) return null;
+    return {
+      invoiceId: pickedInvoiceId,
+      returnId,
+      returnRef: returnRef.trim() || undefined,
+      reason,
+      notes: notes.trim() || undefined,
+      attachments: attachments.length ? attachments : undefined,
+      lines: catalog.lines.map((line) => ({
+        orderItemId: line.orderItemId,
+        returnQty: Number(lines[line.orderItemId] || 0),
+      })),
+    };
+  };
+
+  const invalidate = async () => {
+    await queryClient.invalidateQueries({
+      queryKey: orpc.shopOwner.getOwnerReturns.key(),
+    });
+    await queryClient.invalidateQueries({
+      queryKey: orpc.shopOwner.listReturnableInvoices.key(),
+    });
+  };
+
+  const saveDraft = useMutation({
+    mutationFn: (payload: NonNullable<ReturnType<typeof buildPayload>>) =>
+      orpc.shopOwner.saveBuyerReturnDraft.call(payload),
+    onSuccess: async (data) => {
+      toast.success("Draft saved");
+      await invalidate();
+      if (!returnId) {
+        router.replace(`/dashboard/purchase-returns/${data.returnId}/edit`);
+      }
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const submit = useMutation({
+    mutationFn: (payload: NonNullable<ReturnType<typeof buildPayload>>) =>
+      orpc.shopOwner.submitBuyerReturn.call(payload),
+    onSuccess: async () => {
+      toast.success("Return submitted for approval");
+      await invalidate();
+      router.push("/dashboard/purchase-returns");
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const cancelReq = useMutation({
+    mutationFn: () =>
+      orpc.shopOwner.cancelBuyerReturnRequest.call({ returnId: returnId! }),
+    onSuccess: async () => {
+      toast.success("Return cancelled");
+      await invalidate();
+      router.push("/dashboard/purchase-returns");
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const locked =
+    readOnly ||
+    existing.data?.readOnly ||
+    (existing.data != null && existing.data.status !== "draft");
+  const pending = saveDraft.isPending || submit.isPending || cancelReq.isPending;
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <BackLink href="/dashboard/purchase-returns">Create Return</BackLink>
+          <h1 className="mt-2 text-xl font-semibold">
+            {locked ? "Return request" : "Create Return"}
+          </h1>
+        </div>
+        <p className="text-right text-sm font-semibold tabular-nums">
+          Amount
+          <span className="mt-0.5 block text-lg">{money(subtotal)}</span>
+        </p>
+      </div>
+
+      {!invoiceId && !returnId ? (
+        <div className="space-y-2">
+          <Label>Invoice</Label>
+          <Select
+            value={pickedInvoiceId ? String(pickedInvoiceId) : ""}
+            onValueChange={(value) => setPickedInvoiceId(Number(value))}
+            disabled={locked}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder="Pick a delivered invoice" />
+            </SelectTrigger>
+            <SelectContent>
+              {(invoices.data ?? []).map((row) => (
+                <SelectItem key={row.invoiceId} value={String(row.invoiceId)}>
+                  {row.invoiceNumber} · {row.supplierName} · {money(row.amount)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+
+      {catalog ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Name</Label>
+              <Input value={catalog.supplier.name} readOnly />
+            </div>
+            <div className="space-y-2">
+              <Label>Date</Label>
+              <Input
+                value={new Date(catalog.date).toLocaleDateString("en-GB")}
+                readOnly
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Return Ref</Label>
+              <Input
+                value={returnRef}
+                onChange={(event) => setReturnRef(event.target.value)}
+                readOnly={locked}
+                placeholder="Return reference"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Reason</Label>
+              <Select
+                value={reason}
+                onValueChange={(value) => setReason(value as Reason)}
+                disabled={locked}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REASONS.map((row) => (
+                    <SelectItem key={row.value} value={row.value}>
+                      {row.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-lg border">
+            <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+              {!isMobile ? (
+                <TableHeader>
+                  <TableRow className="bg-muted/40">
+                    <TableHead>Product ID</TableHead>
+                    <TableHead>Product</TableHead>
+                    <TableHead>Variant</TableHead>
+                    <TableHead className="text-right">Ordered</TableHead>
+                    <TableHead className="text-right w-24">Return</TableHead>
+                  </TableRow>
+                </TableHeader>
+              ) : null}
+              <TableBody>
+                {catalog.lines.map((line) => (
+                  <TableRow key={line.orderItemId}>
+                    {isMobile ? (
+                      <>
+                        <TableCell className="align-top">
+                          <p className="font-medium">{line.productName}</p>
+                          <p className="text-muted-foreground">
+                            {line.productCode ?? "—"}
+                          </p>
+                        </TableCell>
+                        <TableCell className="align-top">
+                          {line.variantLabel}
+                        </TableCell>
+                        <TableCell className="align-top text-right">
+                          <Input
+                            inputMode="numeric"
+                            className="h-9 w-16 text-right"
+                            value={lines[line.orderItemId] ?? ""}
+                            onChange={(event) =>
+                              setLines((prev) => ({
+                                ...prev,
+                                [line.orderItemId]: event.target.value,
+                              }))
+                            }
+                            readOnly={locked}
+                          />
+                          <p className="mt-1 text-muted-foreground">
+                            Ordered – {line.orderedQty}
+                          </p>
+                        </TableCell>
+                      </>
+                    ) : (
+                      <>
+                        <TableCell className="font-mono text-xs">
+                          {line.productCode ?? "—"}
+                        </TableCell>
+                        <TableCell>{line.productName}</TableCell>
+                        <TableCell>{line.variantLabel}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {line.orderedQty}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Input
+                            inputMode="numeric"
+                            className="ml-auto h-9 w-20 text-right"
+                            value={lines[line.orderItemId] ?? ""}
+                            onChange={(event) =>
+                              setLines((prev) => ({
+                                ...prev,
+                                [line.orderItemId]: event.target.value,
+                              }))
+                            }
+                            readOnly={locked}
+                          />
+                        </TableCell>
+                      </>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Note (50 characters)</Label>
+            <Textarea
+              value={notes}
+              onChange={(event) => setNotes(event.target.value.slice(0, 50))}
+              maxLength={50}
+              readOnly={locked}
+              placeholder="Write a short note"
+              rows={2}
+            />
+          </div>
+
+          {!locked ? (
+            <div className="space-y-2">
+              <Label>Attachment</Label>
+              <ImageUploader
+                value={attachments[0] ?? ""}
+                onChange={(url) => setAttachments(url ? [url] : [])}
+              />
+              <p className="text-xs text-muted-foreground">
+                PDF or photo, max 10 MB
+              </p>
+            </div>
+          ) : attachments[0] ? (
+            <p className="text-sm">
+              <a
+                href={attachments[0]}
+                target="_blank"
+                rel="noreferrer"
+                className="text-primary underline"
+              >
+                View attachment
+              </a>
+            </p>
+          ) : null}
+
+          <div className="flex items-center justify-between rounded-lg border bg-card px-4 py-3">
+            <span className="text-sm font-medium">Subtotal</span>
+            <span className="font-semibold tabular-nums">{money(subtotal)}</span>
+          </div>
+
+          <footer
+            className={cn(
+              "flex flex-wrap justify-end gap-2 border-t pt-4",
+              locked && "justify-start",
+            )}
+          >
+            <Button variant="outline" asChild>
+              <Link href="/dashboard/purchase-returns">Back</Link>
+            </Button>
+            {!locked ? (
+              <>
+                <Button
+                  variant="secondary"
+                  disabled={pending}
+                  onClick={() => {
+                    const payload = buildPayload();
+                    if (payload) saveDraft.mutate(payload);
+                  }}
+                >
+                  {saveDraft.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : null}
+                  Save Draft
+                </Button>
+                <Button
+                  disabled={pending}
+                  onClick={() => {
+                    const payload = buildPayload();
+                    if (payload) submit.mutate(payload);
+                  }}
+                >
+                  {submit.isPending ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : null}
+                  Confirm
+                </Button>
+              </>
+            ) : existing.data?.status === "pending" ? (
+              <Button
+                variant="destructive"
+                disabled={pending}
+                onClick={() => cancelReq.mutate()}
+              >
+                Cancel request
+              </Button>
+            ) : null}
+          </footer>
+        </>
+      ) : pickedInvoiceId ? (
+        <p className="text-sm text-muted-foreground">Loading invoice…</p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Choose an invoice to start a return.
+        </p>
+      )}
+    </div>
+  );
+}
