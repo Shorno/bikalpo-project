@@ -79,3 +79,53 @@ Statuses: Draft → Pending → Accepted → Collected, or Rejected. A buyer can
 - Seller's Order Cancel on an undelivered invoice → full return on the seller's Return list (2026-12-18, Phases 1–4).
 - Buyer cancel before invoice (`customer.cancelOrder`).
 - `order_return` per invoice with RET-YYMMDD-NNNNN numbers, and both Return pages.
+
+## Review of the Cursor build (2026-12-20)
+
+Commits reviewed: d60122d4 (Phase 1), 6573b1da (Phase 2), b51eb17a (Phase 3), b874323e (Phase 4). Fix the items below in order; 1–6 must be fixed before anyone uses this. Run `npx tsc --noEmit -p .` in `packages/api` and `apps/web` before each commit: it catches items 1 and 2.
+
+Migration 0115 was **not applied** to the database; it was applied on 2026-12-20 during this review (return_status now has draft and collected; the 6 new columns exist).
+
+### Must fix
+
+1. **`order` has no `invoices` relation, so these queries crash** (drizzle "undefined is not an object (evaluating 'relation.referencedTable')", seen as a 500 on Create Return):
+   - `services/buyer-return-requests.ts:189` `listBuyerReturnableInvoices` → the invoice picker on Create Return is always empty.
+   - `routers/shop-owner.ts:2864` `cancelPurchaseOrder` → **every buyer cancel now fails, including the plain cancel before invoice that worked before.** This is a regression.
+   - `services/invoice-owner-actions.ts:219` `buyerCancelInvoicedPurchaseOrder`.
+   Fix: query `invoice` by `orderId` separately (as `loadBuyerInvoice` does), or add `invoices: many(invoice)` to `orderRelations` in `packages/db/src/schema/order.ts` (check the `invoice` relations for a matching `one(order)`).
+2. **Type error** `routers/shop-owner.ts:7848` and `:7880`: `SaveBuyerReturnDraftInput` makes `notes`, `attachments`, `returnId`, `returnRef` required. Declare the type with optional keys instead of `typeof saveInputShape`.
+3. **A return blocks itself.** `getBuyerReturnableInvoice` (`buyer-return-requests.ts:244`) counts open returns (draft, pending, approved) including the one being edited, and never passes `skipReturnId`. So:
+   - Save Draft then Confirm fails when the draft holds more than half of what can be returned;
+   - the seller can't **Accept** a request that asks for everything ("can't return more than 0").
+   Fix: pass the return's own id as `skipReturnId` in `saveBuyerReturnDraft` (when `returnId` is set), `acceptBuyerReturnRequest`, and when showing an existing return.
+4. **Returnable qty is per order line, not per invoice, and uses `order_item.returned_qty`.** `returned_qty` also holds units from an owner **Order Cancel** of an undelivered invoice (2026-12-18), which were never delivered. Effects:
+   - order of 10, invoice A (5) delivered, invoice B (5) cancelled → returned_qty 5, delivered 5 → A shows 0 returnable;
+   - two delivered invoices of 5 each: after returning 5 on A, A still shows 5 returnable (cap is order-wide).
+   Fix: returnable on an invoice line = invoice line qty − Σ qty of this order item in buyer returns **on this invoice** that are open or collected (excluding the return being edited). Don't use `returned_qty` for this.
+5. **Collect must not add to `order_item.returned_qty`** (`collectBuyerReturnRequest`). That column means "cancelled before delivery" and is read by:
+   - `routers/helpers/invoice-fulfillment.ts:67` → delivering a later invoice of the same order fails ("delivered + returned > qty");
+   - `routers/helpers/b2b-inventory-movement.ts:563` → fewer reserved units consumed, leaving stock reserved forever;
+   - `routers/helpers/empty-pack-stock.ts:20` → fewer empty cylinders credited.
+   The collected return rows already record what came back; read those where needed.
+6. **Settle can run twice.** The page hides the button once settled, but `settleBuyerReturnRequest` doesn't check `row.settlement`, so a double click or retry takes the amount off the due twice. Refuse when `settlement` is already set, and update with `WHERE settlement IS NULL`.
+
+### Should fix
+
+7. **Stock units on Collect.** The seller's `inventory.availableQty` and the buyer's are increased/decreased by the sale qty. Elsewhere stock uses `order_item.inventory_qty` (base units, e.g. pieces when sold in cartons; see `consumeB2bOrderReservations`). Convert with `inventoryQty / quantity` per line, and write a stock movement for the seller too (only the buyer's movement is logged).
+8. **Buyer cancel after invoice** (`buyerCancelInvoicedPurchaseOrder`):
+   - reserved stock for units **not yet invoiced** (partially invoiced orders) is never released; call `releaseB2bOrderReservations` for the remainder;
+   - an order with every invoice delivered but units still to invoice can't be cancelled at all;
+   - the order's status becomes `cancelled`; "Cancel Order" is only in the event log. The plan asks for "Cancel Order" on both sides after Accept: show that label wherever a purchase/sales order's status is shown (order `cancelled` with an `acceptedAt`/invoices → "Cancel Order").
+9. **Phase 4 has no screens:** no reason box for cancel after invoice, and no UI for `editPendingPurchaseOrder`. The client doc also allows changing products while Pending; the API only edits quantities (fine for now, but say so on the page).
+10. **Buyer's Purchase Return list shows supplier-side cancels.** The client doc: a cancel after invoice goes to the **seller's** Return list only, not the customer's. The buyer list should show only the buyer's own requests (`requested_by_buyer = true`).
+11. **Seller's Sales Return list shows the buyer's drafts.** Hide `draft` rows on the seller side; a draft is private to the buyer until Confirm.
+12. **Attachment:** the page says "PDF or photo, max 10 MB" but uses `ImageUploader` (images only, 5 MB). Use the PDF-capable uploader from the estimate entry (`features/estimates/warehouse-estimate-entry.tsx`) with 10 MB.
+
+### Small
+
+13. Create Return header shows "Create Return" twice and has no ← back (client form: "← Create Return", Amount at the right). Back = browser back, as elsewhere.
+14. Status pills on the Return lists (green "Returned") go against the plain list style (memory: no pastel pills; plain text status).
+15. A buyer cancelling a Pending request sets status `rejected` with "Cancelled by buyer"; show it as "Cancelled" in both lists so the seller doesn't read it as their own rejection.
+
+### Not yet checked in the browser
+- The seller's approval form (Phase 3) and the full flow (create → accept → collect → settle): blocked by item 1, and it writes real returns and stock on the shared production database. Test on a throwaway order once 1–6 are fixed, with the user's OK.
