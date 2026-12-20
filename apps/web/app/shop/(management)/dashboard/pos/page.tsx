@@ -128,7 +128,6 @@ export default function RetailerPosPage() {
   const [paymentMethod, setPaymentMethod] = useState<
     "cash" | "bank" | "online"
   >("cash");
-  const [tendered, setTendered] = useState("");
   const [transactionRef, setTransactionRef] = useState("");
   const [note, setNote] = useState("");
   const [activeHeldCartId, setActiveHeldCartId] = useState<number | null>(null);
@@ -191,6 +190,21 @@ export default function RetailerPosPage() {
     (sum, line) => sum + line.unitPrice * line.quantity,
     0,
   );
+  // The picked customer's due, the same figure as their Contacts page
+  // (client 2026-12-20: show only the due beside the customer).
+  const customerDueQuery = useQuery({
+    queryKey: ["retailer-pos-customer-due", selectedCustomer?.id],
+    queryFn: () =>
+      orpc.customerPage.detail.call({ key: `pos:${selectedCustomer?.id}` }),
+    enabled: Boolean(selectedCustomer?.id && !selectedCustomer.isDefault),
+    select: (data) => data.summary.due,
+    retry: false,
+  });
+  const customerDue =
+    selectedCustomer && !selectedCustomer.isDefault
+      ? customerDueQuery.data
+      : undefined;
+
   // No manual discount or VAT (client 2026-12-20): the discount is the best
   // automatic offer, worked out by the server; VAT is 0 for now.
   const previewItems = cart.map(({ variantId, quantity, unitPrice }) => ({
@@ -211,19 +225,13 @@ export default function RetailerPosPage() {
       ? Math.min(subtotal, Math.max(0, previewQuery.data?.discount ?? 0))
       : 0;
   const total = Math.max(0, subtotal - discountAmount);
-  // No due in POS (client 2026-12-20): a blank Tendered box is the exact
-  // total, and a sale completes only when it is paid in full.
-  const tenderedNumber =
-    tendered === "" ? total : Math.max(0, Number(tendered));
-  const paid = Math.min(total, tenderedNumber);
-  const due = Math.max(0, total - paid);
-  const change = Math.max(0, tenderedNumber - total);
+  // No due and no Tendered box in POS (client 2026-12-20): every sale is
+  // paid in full at the total, by the method picked.
 
   const resetCart = () => {
     setCart([]);
     setSelectedCustomer(bootstrapQuery.data?.defaultCustomer ?? null);
     setPaymentMethod("cash");
-    setTendered("");
     setTransactionRef("");
     setNote("");
     setActiveHeldCartId(null);
@@ -299,8 +307,9 @@ export default function RetailerPosPage() {
         checkoutRequestId: checkoutRequestId.current,
         customerId: selectedCustomer?.id,
         paymentMethod,
-        tenderedAmount: tenderedNumber,
-        transactionRef: transactionRef || undefined,
+        tenderedAmount: total,
+        transactionRef:
+          paymentMethod === "cash" ? undefined : transactionRef || undefined,
         note: note || undefined,
         heldCartId: activeHeldCartId ?? undefined,
         items: cart.map(({ variantId, quantity, unitPrice }) => ({
@@ -413,10 +422,7 @@ export default function RetailerPosPage() {
 
   // Wait for the offer preview so the total paid matches the server's.
   const canComplete =
-    cart.length > 0 &&
-    due <= 0 &&
-    previewQuery.isSuccess &&
-    !previewQuery.isFetching;
+    cart.length > 0 && previewQuery.isSuccess && !previewQuery.isFetching;
 
   // Plain dashboard styling (2026-12-20): app tokens, no custom palette, no
   // hero, flat cards; no SKU anywhere (Product ID replaced it).
@@ -740,6 +746,20 @@ export default function RetailerPosPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {customerDue !== undefined && (
+                <p
+                  className={cn(
+                    "mt-1.5 text-right text-xs tabular-nums",
+                    customerDue > 0
+                      ? "text-amber-700"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {customerDue > 0
+                    ? `Due ৳${formatMoney(customerDue)}`
+                    : "No due"}
+                </p>
+              )}
             </div>
 
             <div className="border-y py-3 text-sm">
@@ -775,40 +795,15 @@ export default function RetailerPosPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label className="mb-1.5 block text-xs">Tendered / Paid</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={tendered}
-                  onChange={(event) => setTendered(event.target.value)}
-                  placeholder={formatMoney(total)}
-                  className="tabular-nums"
-                />
-              </div>
+            {/* A transaction number only for Bank and Online Payment. */}
+            {paymentMethod !== "cash" && (
               <div>
                 <Label className="mb-1.5 block text-xs">Reference</Label>
                 <Input
                   value={transactionRef}
                   onChange={(event) => setTransactionRef(event.target.value)}
-                  placeholder="Optional"
+                  placeholder="Transaction number (optional)"
                 />
-              </div>
-            </div>
-
-            {(due > 0 || change > 0) && (
-              <div
-                className={cn(
-                  "flex items-center justify-between text-sm font-medium",
-                  due > 0 ? "text-amber-700" : "text-foreground",
-                )}
-              >
-                <span>{due > 0 ? "Short by" : "Change"}</span>
-                <span className="tabular-nums">
-                  ৳{formatMoney(due || change)}
-                </span>
               </div>
             )}
 
