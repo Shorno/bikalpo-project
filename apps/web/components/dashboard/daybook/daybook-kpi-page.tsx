@@ -226,12 +226,6 @@ const daybookConfigs: Record<DaybookVariant, DaybookConfig> = {
         time: "09:20",
         title: "Supplier order approved",
       },
-      {
-        action: "View Details",
-        href: "/dashboard/orders/tracking",
-        time: "08:45",
-        title: "Delivery completed for order ORD102",
-      },
     ],
     quickActions: [
       {
