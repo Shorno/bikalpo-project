@@ -609,7 +609,9 @@ export default function RetailerPosPage() {
           </div>
         </section>
 
-        <aside className="rounded-xl border bg-card xl:sticky xl:top-4 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
+        {/* No scroll of its own (client 2026-12-20): the cart grows and the
+            page scrolls. */}
+        <aside className="rounded-xl border bg-card">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold">Current sale</h2>
@@ -630,7 +632,7 @@ export default function RetailerPosPage() {
             )}
           </div>
 
-          <div className="max-h-80 overflow-y-auto border-b p-4">
+          <div className="border-b p-4">
             {cart.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 Tap a product to add it.
