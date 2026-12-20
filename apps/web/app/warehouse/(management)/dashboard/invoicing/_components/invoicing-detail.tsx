@@ -882,6 +882,8 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
         </Notice>
       ) : order.status === "cancelled" ? (
         <Notice tone="amber">This order is cancelled.</Notice>
+      ) : totalRemaining === 0 && invoices.length > 0 ? (
+        <Notice tone="emerald">Every ordered quantity is invoiced.</Notice>
       ) : !invoicing.eligible ? (
         <Notice tone="amber">
           This order can't be invoiced yet. Accept it in Order Management first
@@ -890,8 +892,6 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
             : ""}
           .
         </Notice>
-      ) : totalRemaining === 0 ? (
-        <Notice tone="emerald">Every ordered quantity is invoiced.</Notice>
       ) : null}
 
       {canInvoice && shown ? (

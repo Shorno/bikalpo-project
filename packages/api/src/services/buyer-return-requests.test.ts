@@ -2,23 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { computeLineReturnableQty } from "./buyer-return-qty";
 
-test("returnable qty respects delivered, returned, open requests, and invoice cap", () => {
+test("returnable qty is the invoice line minus units already in returns", () => {
   assert.equal(
-    computeLineReturnableQty({
-      deliveredQty: 10,
-      returnedQty: 2,
-      reservedInOpenReturns: 3,
-      invoiceLineQty: 8,
-    }),
+    computeLineReturnableQty({ invoiceLineQty: 8, alreadyInReturns: 3 }),
     5,
   );
   assert.equal(
-    computeLineReturnableQty({
-      deliveredQty: 10,
-      returnedQty: 0,
-      reservedInOpenReturns: 0,
-      invoiceLineQty: 4,
-    }),
+    computeLineReturnableQty({ invoiceLineQty: 4, alreadyInReturns: 0 }),
     4,
+  );
+  assert.equal(
+    computeLineReturnableQty({ invoiceLineQty: 2, alreadyInReturns: 5 }),
+    0,
   );
 });

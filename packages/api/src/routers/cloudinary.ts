@@ -122,6 +122,7 @@ export const cloudinaryRouter = {
           "manual-purchases",
           "estimates",
           "invoice-proofs",
+          "returns",
         ]),
       }),
     )

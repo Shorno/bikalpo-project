@@ -77,6 +77,18 @@ export function returnNumber(id: number, createdAt: Date) {
   return `RET-${day}-${String(id).padStart(5, "0")}`;
 }
 
+/**
+ * A request the buyer withdrew is stored as rejected with this note; it
+ * reads "Cancelled" so the seller doesn't take it for their own rejection.
+ */
+export const BUYER_CANCELLED_NOTE = "Cancelled by buyer";
+
+function displayStatus(row: { status: string; adminNotes: string | null }) {
+  return row.status === "rejected" && row.adminNotes === BUYER_CANCELLED_NOTE
+    ? "cancelled"
+    : row.status;
+}
+
 export async function listOwnerReturns(input: {
   owner: ReturnOwner;
   side: ReturnSide;
@@ -91,6 +103,7 @@ export async function listOwnerReturns(input: {
       totalAmount: orderReturn.totalAmount,
       items: orderReturn.items,
       reason: orderReturn.reason,
+      adminNotes: orderReturn.adminNotes,
       requestedByBuyer: orderReturn.requestedByBuyer,
       invoiceId: orderReturn.invoiceId,
       orderNumber: order.orderNumber,
@@ -139,7 +152,7 @@ export async function listOwnerReturns(input: {
           0,
         ),
         amount: Number(row.totalAmount) || 0,
-        status: row.status,
+        status: displayStatus(row),
         returnType: row.returnType,
         reason: row.reason,
         requestedByBuyer: row.requestedByBuyer,
@@ -230,7 +243,13 @@ export async function getOwnerReturnDetail(input: {
     row.processedBy ?? "",
   ]);
   const inv = row.invoice;
-  const lines = inv
+  // A buyer's return request covers only the lines and quantities asked
+  // for; a cancelled invoice (Cancel Order / Cancel Invoice) covers all of it.
+  const wholeInvoice = !!inv && !row.requestedByBuyer;
+  const invoiceLineByItem = new Map(
+    (inv?.items ?? []).map((line) => [line.orderItemId, line]),
+  );
+  const lines = wholeInvoice
     ? inv.items.map((line) => {
         const codeLine = {
           cylinderSaleMode: line.orderItem?.cylinderSaleMode,
@@ -251,24 +270,36 @@ export async function getOwnerReturnDetail(input: {
           value: Number(line.lineTotal) || 0,
         };
       })
-    : (row.items ?? []).map((line) => ({
-        product: line.productName,
-        variant: "—",
-        saleType: null,
-        productCode: null,
-        unit: null,
-        ordered: null,
-        quantity: Number(line.quantity) || 0,
-        rate: Number(line.unitPrice) || 0,
-        value: (Number(line.unitPrice) || 0) * (Number(line.quantity) || 0),
-      }));
+    : (row.items ?? []).map((item) => {
+        const line = invoiceLineByItem.get(item.orderItemId);
+        const codeLine = line
+          ? {
+              cylinderSaleMode: line.orderItem?.cylinderSaleMode,
+              product: line.product,
+              variant: line.variant,
+            }
+          : null;
+        return {
+          product: item.productName,
+          variant: line ? (orderLineSize(line as never) ?? "—") : "—",
+          saleType: codeLine ? orderLineSaleType(codeLine) : null,
+          productCode: codeLine
+            ? orderLineProductCode(codeLine)
+            : (item.productCode ?? null),
+          unit: line?.orderItem?.quantityUnit ?? null,
+          ordered: line ? line.quantity : null,
+          quantity: Number(item.quantity) || 0,
+          rate: Number(item.unitPrice) || 0,
+          value: (Number(item.unitPrice) || 0) * (Number(item.quantity) || 0),
+        };
+      });
   const num = (value: unknown) => Number(value ?? 0) || 0;
 
   return {
     id: row.id,
     side,
     returnNumber: returnNumber(row.id, row.createdAt),
-    status: row.status,
+    status: displayStatus(row),
     requestedByBuyer: row.requestedByBuyer,
     returnType: row.returnType,
     reason: row.reason,
@@ -295,7 +326,7 @@ export async function getOwnerReturnDetail(input: {
         }
       : null,
     lines,
-    amounts: inv
+    amounts: wholeInvoice
       ? {
           subtotal: num(inv.subtotal),
           discount: num(inv.discountAmount),

@@ -71,6 +71,37 @@ export function OwnerReturnsPage({
   );
   const rows = list.data ?? [];
 
+  // A buyer's request opens its own page: the form while it's a draft, the
+  // approval page for the seller. Other returns open the View box.
+  const openRow = (row: {
+    id: number;
+    status: string;
+    requestedByBuyer: boolean;
+  }) => {
+    if (
+      sellerBuyerReturns &&
+      row.requestedByBuyer &&
+      ["pending", "approved", "collected"].includes(row.status)
+    ) {
+      router.push(`/dashboard/sales-returns/${row.id}`);
+      return;
+    }
+    if (buyerReturns && row.status === "draft") {
+      router.push(`/dashboard/purchase-returns/${row.id}/edit`);
+      return;
+    }
+    if (
+      buyerReturns &&
+      ["pending", "approved", "collected", "rejected", "cancelled"].includes(
+        row.status,
+      )
+    ) {
+      router.push(`/dashboard/purchase-returns/${row.id}`);
+      return;
+    }
+    setOpenId(row.id);
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -184,30 +215,7 @@ export function OwnerReturnsPage({
                 <TableRow
                   key={row.id}
                   className="cursor-pointer"
-                  onClick={() => {
-                    if (
-                      sellerBuyerReturns &&
-                      row.requestedByBuyer &&
-                      ["pending", "approved", "collected"].includes(row.status)
-                    ) {
-                      router.push(`/dashboard/sales-returns/${row.id}`);
-                      return;
-                    }
-                    if (buyerReturns && row.status === "draft") {
-                      router.push(`/dashboard/purchase-returns/${row.id}/edit`);
-                      return;
-                    }
-                    if (
-                      buyerReturns &&
-                      ["pending", "approved", "collected", "rejected"].includes(
-                        row.status,
-                      )
-                    ) {
-                      router.push(`/dashboard/purchase-returns/${row.id}`);
-                      return;
-                    }
-                    setOpenId(row.id);
-                  }}
+                  onClick={() => openRow(row)}
                 >
                   <TableCell className="whitespace-nowrap font-medium tabular-nums">
                     {row.invoiceNumber}
@@ -237,7 +245,7 @@ export function OwnerReturnsPage({
                       aria-label={`View ${row.returnNumber}`}
                       onClick={(event) => {
                         event.stopPropagation();
-                        setOpenId(row.id);
+                        openRow(row);
                       }}
                     >
                       <Eye className="size-4" />
@@ -561,6 +569,8 @@ function statusLabel(status: string, requestedByBuyer: boolean) {
       return "Draft";
     case "rejected":
       return "Rejected";
+    case "cancelled":
+      return "Cancelled";
     default:
       return status.charAt(0).toUpperCase() + status.slice(1);
   }

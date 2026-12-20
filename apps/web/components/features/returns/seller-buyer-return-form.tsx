@@ -56,8 +56,7 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
     if (!detail.data) return;
     const next: LineState = {};
     for (const line of detail.data.lines) {
-      next[line.orderItemId] =
-        line.returnQty > 0 ? String(line.returnQty) : "";
+      next[line.orderItemId] = line.returnQty > 0 ? String(line.returnQty) : "";
     }
     setLines(next);
     setSettlementAmount(String(detail.data.totalAmount));
@@ -305,6 +304,9 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
               <span>Amount</span>
               <span className="tabular-nums">{money(amountDue)}</span>
             </div>
+            {data.settlement && data.adminNotes ? (
+              <p className="text-sm text-muted-foreground">{data.adminNotes}</p>
+            ) : null}
           </>
         ) : null}
       </div>
@@ -333,19 +335,25 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
         ) : null}
         {data.canAccept ? (
           <Button disabled={pending} onClick={() => accept.mutate()}>
-            {accept.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
+            {accept.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : null}
             Accept
           </Button>
         ) : null}
         {data.canCollect ? (
           <Button disabled={pending} onClick={() => collect.mutate()}>
-            {collect.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
+            {collect.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : null}
             Collect
           </Button>
         ) : null}
         {data.canSettle ? (
           <Button disabled={pending} onClick={() => settle.mutate()}>
-            {settle.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
+            {settle.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : null}
             Save settlement
           </Button>
         ) : null}

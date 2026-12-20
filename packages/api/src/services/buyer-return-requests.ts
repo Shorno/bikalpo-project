@@ -3,13 +3,12 @@ import {
   inventory,
   invoice,
   order,
-  orderItem,
   orderReturn,
   type ReturnItem,
   user,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   orderLineProductCode,
   orderLineSize,
@@ -18,7 +17,7 @@ import { appendPurchaseInventoryMovement } from "./purchase-history";
 import {
   calculatePurchaseReturnSplit,
 } from "./purchase-return";
-import { returnNumber } from "./owner-returns";
+import { BUYER_CANCELLED_NOTE, returnNumber } from "./owner-returns";
 
 /**
  * Retailer → wholesaler return requests (client 2026-12-20). Accept and
@@ -64,11 +63,13 @@ import { computeLineReturnableQty } from "./buyer-return-qty";
 
 export { computeLineReturnableQty } from "./buyer-return-qty";
 
-async function reservedReturnQtyByOrderItem(orderId: number, skipReturnId?: number) {
+/** Units per order line already in a buyer return on this invoice. */
+async function returnedQtyOnInvoice(invoiceId: number, skipReturnId?: number) {
   const rows = await db.query.orderReturn.findMany({
     where: and(
-      eq(orderReturn.orderId, orderId),
-      inArray(orderReturn.status, [...OPEN_STATUSES]),
+      eq(orderReturn.invoiceId, invoiceId),
+      eq(orderReturn.requestedByBuyer, true),
+      inArray(orderReturn.status, [...OPEN_STATUSES, "collected"]),
       skipReturnId ? ne(orderReturn.id, skipReturnId) : undefined,
     ),
     columns: { id: true, items: true },
@@ -249,9 +250,11 @@ export async function listBuyerReturnableInvoices(buyerId: string) {
 export async function getBuyerReturnableInvoice(input: {
   buyerId: string;
   invoiceId: number;
+  /** The return being edited, accepted or shown: its own units don't count. */
+  skipReturnId?: number;
 }) {
   const row = await loadBuyerInvoice(input.buyerId, input.invoiceId);
-  const reserved = await reservedReturnQtyByOrderItem(row.orderId);
+  const reserved = await returnedQtyOnInvoice(row.id, input.skipReturnId);
   const lines: ReturnableLine[] = row.items.map((line) => {
     const orderLine = line.orderItem;
     if (!orderLine) {
@@ -264,12 +267,9 @@ export async function getBuyerReturnableInvoice(input: {
       product: line.product ?? orderLine.product,
       variant: line.variant ?? orderLine.variant,
     };
-    const deliveredQty = Number(orderLine.deliveredQty ?? 0);
     const returnableQty = computeLineReturnableQty({
-      deliveredQty,
-      returnedQty: Number(orderLine.returnedQty ?? 0),
-      reservedInOpenReturns: reserved.get(orderLine.id) ?? 0,
-      invoiceLineQty: line.quantity,
+      invoiceLineQty: Number(line.quantity) || 0,
+      alreadyInReturns: reserved.get(orderLine.id) ?? 0,
     });
     return {
       orderItemId: orderLine.id,
@@ -371,6 +371,7 @@ export async function saveBuyerReturnDraft(input: SaveBuyerReturnDraftInput) {
   const catalog = await getBuyerReturnableInvoice({
     buyerId: input.buyerId,
     invoiceId: input.invoiceId,
+    skipReturnId: input.returnId,
   });
   if (!BUYER_RETURN_REASONS.includes(input.reason)) {
     throw new ORPCError("BAD_REQUEST", { message: "Choose a return reason" });
@@ -487,7 +488,7 @@ export async function cancelBuyerReturnRequest(input: {
     .update(orderReturn)
     .set({
       status: "rejected",
-      adminNotes: "Cancelled by buyer",
+      adminNotes: BUYER_CANCELLED_NOTE,
       processedAt: new Date(),
     })
     .where(eq(orderReturn.id, input.returnId));
@@ -512,6 +513,7 @@ export async function getBuyerReturnRequest(input: {
   const catalog = await getBuyerReturnableInvoice({
     buyerId: input.buyerId,
     invoiceId: row.invoiceId,
+    skipReturnId: row.id,
   });
   const itemMap = new Map(
     (row.items ?? []).map((item) => [item.orderItemId, item]),
@@ -576,6 +578,7 @@ export async function acceptBuyerReturnRequest(input: {
   const catalog = await getBuyerReturnableInvoice({
     buyerId: row.userId,
     invoiceId: row.invoiceId,
+    skipReturnId: row.id,
   });
   const requested = input.lines.length
     ? input.lines
@@ -701,28 +704,32 @@ export async function collectBuyerReturnRequest(input: {
         variantId: buyerVariantId,
       });
 
+      // Seller stock is kept in base units (e.g. pieces when sold in
+      // cartons): convert with the line's inventory qty per sale unit.
+      const saleQty = Number(orderLine.modifiedQty ?? orderLine.quantity) || 0;
+      const baseQty = Number(orderLine.inventoryQty ?? 0);
+      const sellerQty =
+        saleQty > 0 && baseQty > 0
+          ? Math.round(((baseQty * qty) / saleQty) * 100) / 100
+          : qty;
       await tx
         .insert(inventory)
         .values({
           ownerType: "warehouse",
           ownerId: input.warehouseId,
           variantId: orderLine.variantId,
-          availableQty: String(qty),
+          availableQty: String(sellerQty),
         })
         .onConflictDoUpdate({
           target: [inventory.ownerType, inventory.ownerId, inventory.variantId],
           set: {
-            availableQty: sql`${inventory.availableQty}::numeric + ${qty}`,
+            availableQty: sql`${inventory.availableQty}::numeric + ${sellerQty}`,
             updatedAt: new Date(),
           },
         });
       restocked += 1;
-      await tx
-        .update(orderItem)
-        .set({
-          returnedQty: sql`${orderItem.returnedQty} + ${qty}`,
-        })
-        .where(eq(orderItem.id, orderLine.id));
+      // order_item.returned_qty is left alone: it counts units cancelled
+      // before delivery. The collected return row records what came back.
     }
 
     await tx
@@ -754,6 +761,11 @@ export async function settleBuyerReturnRequest(input: {
       message: "Collect the goods before settling",
     });
   }
+  if (row.settlement) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This return is already settled",
+    });
+  }
   if (!row.invoiceId) {
     throw new ORPCError("BAD_REQUEST", { message: "Return has no invoice" });
   }
@@ -779,7 +791,23 @@ export async function settleBuyerReturnRequest(input: {
   });
 
   await db.transaction(async (tx) => {
-    if (input.settlement === "adjust" && split.payableReversal > 0) {
+    // Claim the return first so a double click can't settle it twice.
+    const claimed = await tx
+      .update(orderReturn)
+      .set({ settlement: input.settlement })
+      .where(
+        and(eq(orderReturn.id, input.returnId), isNull(orderReturn.settlement)),
+      )
+      .returning({ id: orderReturn.id });
+    if (claimed.length === 0) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "This return is already settled",
+      });
+    }
+    // Refund or Adjust, the return first comes off what is still due on the
+    // invoice: money never paid can't be refunded. Only the part already paid
+    // is owed back to the buyer.
+    if (split.payableReversal > 0) {
       const invoiceDue = Math.max(
         0,
         roundMoney(Number(inv.dueAmount) - split.payableReversal),
@@ -809,12 +837,17 @@ export async function settleBuyerReturnRequest(input: {
         .where(eq(order.id, parent.id));
     }
 
-    const refundNote =
-      input.settlement === "refund" || split.refundReceivable > 0
-        ? split.refundReceivable > 0
-          ? `৳${split.refundReceivable.toLocaleString("en-IN")} refund owed; pay from Finance when ready.`
-          : "Refund recorded on this return."
-        : null;
+    const taka = (value: number) => `৳${value.toLocaleString("en-IN")}`;
+    const refundNote = [
+      split.payableReversal > 0
+        ? `${taka(split.payableReversal)} taken off the invoice due.`
+        : null,
+      split.refundReceivable > 0
+        ? `${taka(split.refundReceivable)} to give back to the buyer; pay from Finance.`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     await tx
       .update(orderReturn)
@@ -822,7 +855,7 @@ export async function settleBuyerReturnRequest(input: {
         settlement: input.settlement,
         settlementAmount: amount.toFixed(2),
         refundType: input.settlement === "adjust" ? "adjustment" : "cash",
-        adminNotes: refundNote,
+        adminNotes: refundNote || null,
         processedBy: input.actorId,
       })
       .where(eq(orderReturn.id, input.returnId));
@@ -842,6 +875,7 @@ export async function getSellerBuyerReturnRequest(input: {
   const catalog = await getBuyerReturnableInvoice({
     buyerId: row.userId,
     invoiceId: row.invoiceId,
+    skipReturnId: row.id,
   });
   const itemMap = new Map(
     (row.items ?? []).map((item) => [item.orderItemId, item]),

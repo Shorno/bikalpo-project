@@ -1,12 +1,12 @@
+/**
+ * What the buyer can still return on one line of a delivered invoice: the
+ * invoiced quantity minus units of that line already in a buyer return on
+ * the same invoice (open or collected). `order_item.returned_qty` is not
+ * used: it counts units cancelled before delivery.
+ */
 export function computeLineReturnableQty(input: {
-  deliveredQty: number;
-  returnedQty: number;
-  reservedInOpenReturns: number;
   invoiceLineQty: number;
+  alreadyInReturns: number;
 }) {
-  const cap = Math.max(
-    0,
-    input.deliveredQty - input.returnedQty - input.reservedInOpenReturns,
-  );
-  return Math.min(input.invoiceLineQty, cap);
+  return Math.max(0, input.invoiceLineQty - input.alreadyInReturns);
 }

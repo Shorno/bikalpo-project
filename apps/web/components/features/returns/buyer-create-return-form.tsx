@@ -1,12 +1,18 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronsUpDown, Loader2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronsUpDown,
+  FileUp,
+  Loader2,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import ImageUploader from "@/components/ImageUploader";
 import { BackLink } from "@/components/navigation/back-link";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,8 +47,95 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { fileToDataUrl } from "@/lib/cloudinary";
 import { cn } from "@/lib/utils";
-import { orpc } from "@/utils/orpc";
+import { client, orpc } from "@/utils/orpc";
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+/** PDF or photo up to 10 MB, as on the client's return form. */
+function AttachmentPicker({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (url: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [name, setName] = useState("");
+
+  const upload = async (file?: File) => {
+    if (!file) return;
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      toast.error("Attachment must be 10 MB or smaller");
+      return;
+    }
+    setUploading(true);
+    try {
+      const result = await client.cloudinary.uploadDocument({
+        file: await fileToDataUrl(file),
+        folder: "returns",
+      });
+      if (!result.success) {
+        throw new Error(result.error || "Attachment upload failed");
+      }
+      setName(file.name);
+      onChange(result.url);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Attachment upload failed",
+      );
+    } finally {
+      setUploading(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+
+  return (
+    <div className="relative">
+      <input
+        accept="application/pdf,image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(event) => void upload(event.target.files?.[0])}
+        ref={input}
+        type="file"
+      />
+      <button
+        className="flex min-h-24 w-full flex-col items-center justify-center rounded-md border border-dashed px-3 text-center text-sm hover:bg-muted/40"
+        disabled={uploading}
+        onClick={() => input.current?.click()}
+        type="button"
+      >
+        {uploading ? (
+          <Loader2 className="mb-2 animate-spin" />
+        ) : (
+          <FileUp className="mb-2" />
+        )}
+        <span className="max-w-full truncate font-medium">
+          {value ? name || "Attachment added" : "Add attachment"}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          PDF or photo, max 10 MB
+        </span>
+      </button>
+      {value ? (
+        <Button
+          aria-label="Remove attachment"
+          className="absolute right-1 top-1"
+          onClick={() => {
+            setName("");
+            onChange("");
+          }}
+          size="icon"
+          variant="ghost"
+        >
+          <X />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 const REASONS = [
   { value: "damaged", label: "Damaged" },
@@ -221,10 +314,13 @@ export function BuyerCreateReturnForm({
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <BackLink href="/dashboard/purchase-returns">Create Return</BackLink>
-          <h1 className="mt-2 text-xl font-semibold">
+          <BackLink
+            className="inline-flex items-center gap-2 text-xl font-semibold"
+            href="/dashboard/purchase-returns"
+          >
+            <ArrowLeft className="size-5" />
             {locked ? "Return request" : "Create Return"}
-          </h1>
+          </BackLink>
         </div>
         <p className="text-right text-sm font-semibold tabular-nums">
           Amount
@@ -456,13 +552,10 @@ export function BuyerCreateReturnForm({
           {!locked ? (
             <div className="space-y-2">
               <Label>Attachment</Label>
-              <ImageUploader
+              <AttachmentPicker
                 value={attachments[0] ?? ""}
                 onChange={(url) => setAttachments(url ? [url] : [])}
               />
-              <p className="text-xs text-muted-foreground">
-                PDF or photo, max 10 MB
-              </p>
             </div>
           ) : attachments[0] ? (
             <p className="text-sm">
