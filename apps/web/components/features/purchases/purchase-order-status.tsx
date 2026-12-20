@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   FileText,
   PackageCheck,
-  RotateCcw,
   Send,
   Truck,
   XCircle,
@@ -59,9 +58,11 @@ const STATUS: Record<
     icon: <XCircle aria-hidden="true" className="size-3.5" />,
     className: "text-red-700 border-red-200 bg-red-50",
   },
+  // An invoice cancelled as a whole (by the buyer or the seller) reads
+  // "Cancel Order" on both sides (client rules 2026-12-20).
   returned: {
-    label: "Returned",
-    icon: <RotateCcw aria-hidden="true" className="size-3.5" />,
+    label: "Cancel Order",
+    icon: <Ban aria-hidden="true" className="size-3.5" />,
     className: "text-red-700 border-red-200 bg-red-50",
   },
 };

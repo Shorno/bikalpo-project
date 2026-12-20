@@ -189,6 +189,7 @@ export function WholesalerPurchaseOrderDetail({
         onOpenChange={setShowCancel}
         orderNumber={order.orderNumber}
         accepted={order.status !== "pending"}
+        invoiced={false}
         pending={actions.cancel.isPending}
         onConfirm={() =>
           actions.cancel.mutate(order.id, {

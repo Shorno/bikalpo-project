@@ -58,7 +58,9 @@ export function OwnerReturnsPage({
   const sellerBuyerReturns = side === "sales" && portal === "warehouse";
 
   const pendingBuyer = useQuery({
-    ...orpc.warehouse.listPendingBuyerReturns.queryOptions({ input: undefined }),
+    ...orpc.warehouse.listPendingBuyerReturns.queryOptions({
+      input: undefined,
+    }),
     enabled: sellerBuyerReturns,
   });
 
@@ -78,7 +80,7 @@ export function OwnerReturnsPage({
             {side === "sales"
               ? "Invoices returned by your customers, one row per invoice."
               : buyerReturns
-                ? "Your return requests to suppliers and supplier-side cancels."
+                ? "Your return requests to suppliers."
                 : "Invoices your suppliers took back, one row per invoice."}
           </p>
         </div>
@@ -192,9 +194,7 @@ export function OwnerReturnsPage({
                       return;
                     }
                     if (buyerReturns && row.status === "draft") {
-                      router.push(
-                        `/dashboard/purchase-returns/${row.id}/edit`,
-                      );
+                      router.push(`/dashboard/purchase-returns/${row.id}/edit`);
                       return;
                     }
                     if (
@@ -223,7 +223,10 @@ export function OwnerReturnsPage({
                   </TableCell>
                   {isMobile ? null : (
                     <TableCell>
-                      <StatusPill status={row.status} />
+                      <StatusPill
+                        status={row.status}
+                        requestedByBuyer={row.requestedByBuyer}
+                      />
                     </TableCell>
                   )}
                   <TableCell className="text-right">
@@ -303,7 +306,12 @@ function ReturnDetail({
         <DialogTitle className="min-w-0 flex-1 truncate text-base font-semibold">
           {detail?.returnNumber ?? "Return"}
         </DialogTitle>
-        {detail ? <StatusPill status={detail.status} /> : null}
+        {detail ? (
+          <StatusPill
+            status={detail.status}
+            requestedByBuyer={detail.requestedByBuyer}
+          />
+        ) : null}
         <Button
           variant="ghost"
           size="icon"
@@ -375,7 +383,9 @@ function ReturnDetail({
                   </Field>
                   <Field label="Returned By">{detail.processedBy ?? "—"}</Field>
                   <Field label="Reason">{detail.reason}</Field>
-                  <Field label="Status">{statusLabel(detail.status)}</Field>
+                  <Field label="Status">
+                    {statusLabel(detail.status, detail.requestedByBuyer)}
+                  </Field>
                 </dl>
               </Panel>
 
@@ -498,28 +508,46 @@ function ReturnDetail({
   );
 }
 
-function StatusPill({ status }: { status: string }) {
+function StatusPill({
+  status,
+  requestedByBuyer,
+}: {
+  status: string;
+  requestedByBuyer: boolean;
+}) {
+  const cancelOrder = isCancelOrder(status, requestedByBuyer);
   return (
     <span
       className={cn(
         "inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-        status === "processed" ||
-          status === "approved" ||
-          status === "collected"
-          ? "bg-emerald-100 text-emerald-800"
-          : status === "rejected"
-            ? "bg-red-100 text-red-800"
-            : status === "draft"
-              ? "bg-zinc-100 text-zinc-800"
-              : "bg-amber-100 text-amber-800",
+        cancelOrder
+          ? "bg-red-100 text-red-800"
+          : status === "processed" ||
+              status === "approved" ||
+              status === "collected"
+            ? "bg-emerald-100 text-emerald-800"
+            : status === "rejected"
+              ? "bg-red-100 text-red-800"
+              : status === "draft"
+                ? "bg-zinc-100 text-zinc-800"
+                : "bg-amber-100 text-amber-800",
       )}
     >
-      {statusLabel(status)}
+      {statusLabel(status, requestedByBuyer)}
     </span>
   );
 }
 
-function statusLabel(status: string) {
+/**
+ * A whole invoice cancelled by the buyer or the seller (not a return the
+ * buyer requested) reads "Cancel Order" (client rules 2026-12-20).
+ */
+function isCancelOrder(status: string, requestedByBuyer: boolean) {
+  return status === "processed" && !requestedByBuyer;
+}
+
+function statusLabel(status: string, requestedByBuyer: boolean) {
+  if (isCancelOrder(status, requestedByBuyer)) return "Cancel Order";
   switch (status) {
     case "processed":
       return "Returned";

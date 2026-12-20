@@ -3425,12 +3425,14 @@ const orderQueries = {
         ["approved", "confirmed"].includes(orderData.status) &&
         !requiresBuyerAcceptance;
       const canPrepareDispatch = isLegacyDispatchReady && !currentInvoice;
+      // A cancelled order has nothing left to invoice.
       const canOpenDispatch =
-        canPrepareDispatch ||
-        ["ready_for_dispatch", "partially_invoiced", "invoiced"].includes(
-          orderData.status,
-        ) ||
-        !!currentInvoice;
+        orderData.status !== "cancelled" &&
+        (canPrepareDispatch ||
+          ["ready_for_dispatch", "partially_invoiced", "invoiced"].includes(
+            orderData.status,
+          ) ||
+          !!currentInvoice);
 
       // The Purchase Order detail's status, tracking, payment and invoice
       // list, from the seller's side (client 2026-12-12).

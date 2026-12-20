@@ -319,6 +319,7 @@ export function CancelOrderDialog({
   onOpenChange,
   orderNumber,
   accepted,
+  invoiced,
   pending,
   onConfirm,
 }: {
@@ -327,6 +328,8 @@ export function CancelOrderDialog({
   orderNumber: string;
   /** The supplier has accepted the order (stock is reserved). */
   accepted: boolean;
+  /** The supplier has already invoiced it (client rules case 3). */
+  invoiced: boolean;
   pending: boolean;
   onConfirm: () => void;
 }) {
@@ -339,9 +342,11 @@ export function CancelOrderDialog({
             Cancel order
           </DialogTitle>
           <DialogDescription>
-            {accepted
-              ? `Cancel ${orderNumber}? The supplier has already accepted it, so it will show as Cancel Order and the reserved stock goes back to the supplier.`
-              : `Cancel ${orderNumber}? The supplier has not accepted it yet.`}{" "}
+            {invoiced
+              ? `Cancel ${orderNumber}? The supplier has already invoiced it, so the order and its invoice will show as Cancel Order.`
+              : accepted
+                ? `Cancel ${orderNumber}? The supplier has already accepted it, so it will show as Cancel Order and the reserved stock goes back to the supplier.`
+                : `Cancel ${orderNumber}? The supplier has not accepted it yet.`}{" "}
             This cannot be undone.
           </DialogDescription>
         </DialogHeader>

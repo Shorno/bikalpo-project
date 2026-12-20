@@ -5,12 +5,13 @@ import {
   deliveryGroupInvoice,
   inventory,
   invoice,
+  invoiceItem,
   order,
   orderItem,
   orderReturn,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import type { FulfillmentOwner } from "../routers/helpers/fulfillment-owner";
 import {
   settleOrderProgress,
@@ -228,6 +229,14 @@ export async function buyerCancelInvoicedPurchaseOrder(input: {
     const open = orderInvoices.filter(
       (row) => !ENDED.has(row.deliveryStatus ?? ""),
     );
+    // Client rules case 3: cancel only before anything is delivered; goods
+    // already received come back through Create Return.
+    if (orderInvoices.some((row) => row.deliveryStatus === "delivered")) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "Part of this order is already delivered. Use Create Return for delivered goods.",
+      });
+    }
     if (open.length === 0) {
       throw new ORPCError("BAD_REQUEST", {
         message:
@@ -242,16 +251,99 @@ export async function buyerCancelInvoicedPurchaseOrder(input: {
         reason: input.reason,
       });
     }
+    await releaseUninvoicedReservations(tx, parent.id, parent.warehouseId);
     await tx
       .update(order)
       .set({
         status: "cancelled",
         cancelledAt: new Date(),
         cancelKind: "cancel_order",
+        // Nothing is owed on a cancelled order, the un-invoiced part included.
+        dueAmount: "0.00",
       })
       .where(eq(order.id, input.orderId));
     return { success: true, invoiceCount: open.length };
   });
+}
+
+/**
+ * Stock still held for units the seller accepted but never invoiced (a
+ * partly invoiced order) goes back to the seller when the order is cancelled.
+ * Invoiced units are given back by cancelInvoiceAsReturnTx.
+ */
+async function releaseUninvoicedReservations(
+  tx: Tx,
+  orderId: number,
+  warehouseId: string,
+) {
+  const parent = await tx.query.order.findFirst({
+    where: eq(order.id, orderId),
+    columns: { sellerStockConsumedAt: true },
+    with: { items: true },
+  });
+  if (!parent || parent.sellerStockConsumedAt) return;
+  const lineIds = parent.items.map((item) => item.id);
+  if (lineIds.length === 0) return;
+  const invoiced = await tx
+    .select({
+      orderItemId: invoiceItem.orderItemId,
+      quantity: sql<number>`COALESCE(SUM(${invoiceItem.quantity}), 0)::int`,
+    })
+    .from(invoiceItem)
+    .where(inArray(invoiceItem.orderItemId, lineIds))
+    .groupBy(invoiceItem.orderItemId);
+  const invoicedByLine = new Map(
+    invoiced.map((row) => [row.orderItemId, Number(row.quantity)]),
+  );
+
+  for (const line of parent.items) {
+    if (!line.variantId) continue;
+    const approved = line.modifiedQty ?? line.quantity;
+    const remaining = approved - (invoicedByLine.get(line.id) ?? 0);
+    if (approved <= 0 || remaining <= 0) continue;
+    const sourceQty = round(
+      line.inventoryQty != null
+        ? (Number(line.inventoryQty) * remaining) / approved
+        : remaining,
+    );
+    const cartons = await tx.query.carton.findMany({
+      where: and(
+        eq(carton.reservedForOrderItemId, line.id),
+        eq(carton.status, "reserved"),
+      ),
+      columns: { id: true },
+    });
+    await tx
+      .update(inventory)
+      .set({
+        availableQty: sql`${inventory.availableQty}::numeric + LEAST(${inventory.reservedQty}::numeric, ${sourceQty})`,
+        reservedQty: sql`${inventory.reservedQty}::numeric - LEAST(${inventory.reservedQty}::numeric, ${sourceQty})`,
+        ...(cartons.length > 0
+          ? {
+              inCartonQty: sql`${inventory.inCartonQty}::numeric + ${sourceQty}`,
+              activeCartonCount: sql`${inventory.activeCartonCount} + ${cartons.length}`,
+            }
+          : {}),
+      })
+      .where(
+        and(
+          eq(inventory.ownerType, "warehouse"),
+          eq(inventory.ownerId, warehouseId),
+          eq(inventory.variantId, line.variantId),
+        ),
+      );
+    if (cartons.length > 0) {
+      await tx
+        .update(carton)
+        .set({ status: "active", reservedForOrderItemId: null, reservedAt: null })
+        .where(
+          inArray(
+            carton.id,
+            cartons.map((item) => item.id),
+          ),
+        );
+    }
+  }
 }
 
 /** The cancel inside a caller's transaction. */

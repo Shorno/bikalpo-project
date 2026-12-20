@@ -1,7 +1,7 @@
 import { db } from "@bikalpo-project/db";
 import { order, orderReturn, user } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne, type SQL } from "drizzle-orm";
 import {
   orderLineProductCode,
   orderLineSaleType,
@@ -22,15 +22,26 @@ export type ReturnOwner = { kind: "warehouse" | "shop"; id: string };
 
 function sideScope(side: ReturnSide, owner: ReturnOwner): SQL {
   if (side === "sales") {
+    // A buyer's draft stays private until it is confirmed.
     return owner.kind === "warehouse"
-      ? and(eq(order.warehouseId, owner.id), eq(order.orderType, "b2b"))!
-      : and(eq(order.shopId, owner.id), eq(order.orderType, "b2c"))!;
+      ? and(
+          eq(order.warehouseId, owner.id),
+          eq(order.orderType, "b2b"),
+          ne(orderReturn.status, "draft"),
+        )!
+      : and(
+          eq(order.shopId, owner.id),
+          eq(order.orderType, "b2c"),
+          ne(orderReturn.status, "draft"),
+        )!;
   }
-  // Purchases: its own orders to a wholesaler.
+  // Purchases: its own return requests to a wholesaler. A cancel after
+  // invoice is listed on the seller's side only (client rules 2026-12-20).
   return and(
     eq(order.userId, owner.id),
     eq(order.orderType, "b2b"),
     isNotNull(order.warehouseId),
+    eq(orderReturn.requestedByBuyer, true),
   )!;
 }
 
@@ -258,6 +269,7 @@ export async function getOwnerReturnDetail(input: {
     side,
     returnNumber: returnNumber(row.id, row.createdAt),
     status: row.status,
+    requestedByBuyer: row.requestedByBuyer,
     returnType: row.returnType,
     reason: row.reason,
     notes: row.notes,

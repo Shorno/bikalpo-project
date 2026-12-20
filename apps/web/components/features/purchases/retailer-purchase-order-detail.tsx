@@ -64,7 +64,22 @@ export function RetailerPurchaseOrderDetail({
 
   const { order, purchase, delivery } = data;
   const items = (order.items ?? []) as any[];
-  const isCancellable = CANCELLABLE_STATUSES.includes(order.status);
+  // Client rules cases 1-3: cancel before Accept, after Accept, or after
+  // invoice while nothing is delivered (delivered goods use Create Return).
+  const anyDelivered = purchase.invoices.some(
+    (invoice) => invoice.stage === "delivered",
+  );
+  const openInvoices = purchase.invoices.filter(
+    (invoice) => invoice.stage !== "returned",
+  );
+  const isInvoiced = openInvoices.length > 0;
+  const isCancellable =
+    !anyDelivered &&
+    (CANCELLABLE_STATUSES.includes(order.status) ||
+      (isInvoiced &&
+        ["partially_invoiced", "invoiced", "processing"].includes(
+          order.status,
+        )));
   const isReceivable = order.status === "delivered" && !order.receivedAt;
   // Case 0 of the client's rules: edit until the supplier accepts.
   const isEditable =
@@ -185,6 +200,7 @@ export function RetailerPurchaseOrderDetail({
         onOpenChange={setShowCancel}
         orderNumber={order.orderNumber}
         accepted={order.status !== "pending"}
+        invoiced={isInvoiced}
         pending={cancelMutation.isPending}
         onConfirm={() =>
           cancelMutation.mutate(

@@ -2878,6 +2878,13 @@ const mutations = {
       const openInvoices = orderInvoices.filter(
         (row) => !["delivered", "returned"].includes(row.deliveryStatus ?? ""),
       );
+      // Delivered goods come back through Create Return (client rules).
+      if (orderInvoices.some((row) => row.deliveryStatus === "delivered")) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            "Part of this order is already delivered. Use Create Return for delivered goods.",
+        });
+      }
       const cancellableBeforeInvoice = [
         "pending",
         "approved",
@@ -2935,6 +2942,7 @@ const mutations = {
             status: "cancelled",
             cancelledAt: new Date(),
             cancelKind: cancelLabel,
+            dueAmount: "0.00",
           })
           .where(
             and(
