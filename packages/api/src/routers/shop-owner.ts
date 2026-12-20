@@ -233,8 +233,10 @@ import {
 import {
   BUYER_RETURN_REASONS,
   cancelBuyerReturnRequest,
+  getBuyerReturnCatalog,
   getBuyerReturnRequest,
   getBuyerReturnableInvoice,
+  listBuyerReturnSources,
   listBuyerReturnableInvoices,
   saveBuyerReturnDraft,
   submitBuyerReturn,
@@ -7861,6 +7863,48 @@ const incomingOrderQueries = {
       }),
     ),
 
+  listReturnSources: permission("shop_purchase_orders", "view")
+    .route({
+      method: "GET",
+      path: "/shop-owner/buyer-returns/sources",
+      tags: ["Shop Owner", "Returns"],
+      summary: "Delivered invoices, orders and suppliers a return can be made from",
+    })
+    .handler(async ({ context }) =>
+      listBuyerReturnSources(shopTenantId(context.session.user)),
+    ),
+
+  getReturnCatalog: permission("shop_purchase_orders", "view")
+    .route({
+      method: "GET",
+      path: "/shop-owner/buyer-returns/catalog",
+      tags: ["Shop Owner", "Returns"],
+      summary: "Returnable lines for an invoice, an order or a supplier",
+    })
+    .input(
+      z.object({
+        invoiceId: z.coerce.number().int().positive().optional(),
+        orderId: z.coerce.number().int().positive().optional(),
+        supplierId: z.string().min(1).optional(),
+      }),
+    )
+    .handler(async ({ context, input }) =>
+      getBuyerReturnCatalog({
+        buyerId: shopTenantId(context.session.user),
+        source: input.invoiceId
+          ? { kind: "invoice", invoiceId: input.invoiceId }
+          : input.orderId
+            ? { kind: "order", orderId: input.orderId }
+            : input.supplierId
+              ? { kind: "none", supplierId: input.supplierId }
+              : (() => {
+                  throw new ORPCError("BAD_REQUEST", {
+                    message: "Choose an invoice, an order or a supplier",
+                  });
+                })(),
+      }),
+    ),
+
   getBuyerReturnRequest: permission("shop_purchase_orders", "view")
     .route({
       method: "GET",
@@ -7885,7 +7929,10 @@ const incomingOrderQueries = {
     })
     .input(
       z.object({
-        invoiceId: z.number().int().positive(),
+        // One of these: from an invoice, from an order, or no reference.
+        invoiceId: z.number().int().positive().optional(),
+        orderId: z.number().int().positive().optional(),
+        supplierId: z.string().min(1).optional(),
         returnId: z.number().int().positive().optional(),
         returnRef: z.string().trim().max(80).optional(),
         reason: z.enum(BUYER_RETURN_REASONS),
@@ -7917,7 +7964,10 @@ const incomingOrderQueries = {
     })
     .input(
       z.object({
-        invoiceId: z.number().int().positive(),
+        // One of these: from an invoice, from an order, or no reference.
+        invoiceId: z.number().int().positive().optional(),
+        orderId: z.number().int().positive().optional(),
+        supplierId: z.string().min(1).optional(),
         returnId: z.number().int().positive().optional(),
         returnRef: z.string().trim().max(80).optional(),
         reason: z.enum(BUYER_RETURN_REASONS),

@@ -10,6 +10,7 @@ import {
     serial,
     text,
     timestamp,
+    varchar,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 import { invoice } from "./invoice";
@@ -115,6 +116,15 @@ export const orderReturn = pgTable(
         }),
 
         requestedByBuyer: boolean("requested_by_buyer").default(false).notNull(),
+
+        /**
+         * How a buyer return was made: "invoice", "order" or "none" (no
+         * reference; orderId is then the latest order from that supplier).
+         * NULL on older rows means invoice.
+         */
+        referenceKind: varchar("reference_kind", { length: 10 }).$type<
+            "invoice" | "order" | "none"
+        >(),
 
         // Notes
         notes: text("notes"),

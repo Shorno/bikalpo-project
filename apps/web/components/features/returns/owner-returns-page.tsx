@@ -350,7 +350,7 @@ function ReturnDetail({
                     {detail.invoice?.invoiceNumber ?? "—"}
                   </Field>
                   <Field label="Order Ref" mono>
-                    {detail.orderNumber}
+                    {detail.orderNumber ?? "No reference"}
                   </Field>
                   <Field
                     label={detail.side === "sales" ? "Customer" : "Supplier"}

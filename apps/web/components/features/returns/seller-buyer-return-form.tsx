@@ -173,8 +173,17 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
           <Input value={data.buyer.name} readOnly />
         </div>
         <div className="space-y-2">
-          <Label>Invoice</Label>
-          <Input value={data.invoice.invoiceNumber} readOnly />
+          <Label>Return from</Label>
+          <Input
+            value={
+              data.reference.kind === "invoice"
+                ? `Invoice ${data.reference.invoiceNumber}`
+                : data.reference.kind === "order"
+                  ? `Order ${data.reference.orderNumber}`
+                  : "No reference"
+            }
+            readOnly
+          />
         </div>
         <div className="space-y-2">
           <Label>Return Ref</Label>

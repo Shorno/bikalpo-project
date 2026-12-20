@@ -106,6 +106,7 @@ export async function listOwnerReturns(input: {
       adminNotes: orderReturn.adminNotes,
       requestedByBuyer: orderReturn.requestedByBuyer,
       invoiceId: orderReturn.invoiceId,
+      referenceKind: orderReturn.referenceKind,
       orderNumber: order.orderNumber,
       buyerId: order.userId,
       warehouseId: order.warehouseId,
@@ -141,9 +142,15 @@ export async function listOwnerReturns(input: {
       return {
         id: row.id,
         returnNumber: returnNumber(row.id, row.createdAt),
+        // A buyer return made from an order shows the order; one with no
+        // reference says so (client rules case 5).
         invoiceNumber: row.invoiceId
           ? (invoiceNumbers.get(row.invoiceId) ?? "—")
-          : "—",
+          : row.referenceKind === "order"
+            ? row.orderNumber
+            : row.referenceKind === "none"
+              ? "No reference"
+              : "—",
         orderNumber: row.orderNumber,
         party: party?.name ?? "Unknown",
         partyPhone: party?.phone ?? null,
@@ -311,7 +318,8 @@ export async function getOwnerReturnDetail(input: {
       ? (names.get(row.processedBy)?.name ?? null)
       : null,
     orderId: parent.id,
-    orderNumber: parent.orderNumber,
+    // A no-reference return hangs on the latest order; it isn't its ref.
+    orderNumber: row.referenceKind === "none" ? null : parent.orderNumber,
     customer: names.get(parent.userId) ?? { name: "Unknown", phone: null },
     supplier: sellerOf(parent)
       ? (names.get(sellerOf(parent)) ?? { name: "Unknown", phone: null })

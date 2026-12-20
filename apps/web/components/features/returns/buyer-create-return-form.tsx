@@ -154,34 +154,177 @@ function money(value: number) {
   })}`;
 }
 
+type SourceKind = "invoice" | "order" | "none";
+
+const SOURCE_KINDS: Array<{ value: SourceKind; label: string }> = [
+  { value: "invoice", label: "Invoice" },
+  { value: "order", label: "Order" },
+  { value: "none", label: "No reference" },
+];
+
+type PickerOption = {
+  value: string;
+  title: string;
+  detail: string;
+  amount: number | null;
+  search: string;
+};
+
+/** Searchable: a buyer can have many delivered invoices and orders. */
+function SourcePicker({
+  options,
+  value,
+  onChange,
+  placeholder,
+  loading,
+  disabled,
+}: {
+  options: PickerOption[];
+  value: string | null;
+  onChange: (value: string) => void;
+  placeholder: string;
+  loading: boolean;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const picked = options.find((row) => row.value === value);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          id="return-source"
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          disabled={disabled || loading}
+          className="w-full justify-between font-normal sm:max-w-md"
+        >
+          <span className={cn("truncate", !picked && "text-muted-foreground")}>
+            {picked
+              ? `${picked.title} · ${picked.detail}`
+              : loading
+                ? "Loading…"
+                : placeholder}
+          </span>
+          <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-(--radix-popover-trigger-width) min-w-72 p-0"
+        align="start"
+      >
+        {/* Plain "contains" match: a typed number finds that number. */}
+        <Command
+          filter={(text, search) =>
+            text.toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0
+          }
+        >
+          <CommandInput placeholder="Search" />
+          <CommandList>
+            <CommandEmpty>Nothing found.</CommandEmpty>
+            <CommandGroup>
+              {options.map((row) => (
+                <CommandItem
+                  key={row.value}
+                  value={row.search}
+                  onSelect={() => {
+                    onChange(row.value);
+                    setOpen(false);
+                  }}
+                  className="items-start"
+                >
+                  <Check
+                    className={cn(
+                      "mt-0.5 size-4",
+                      row.value === value ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{row.title}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {row.detail}
+                    </p>
+                  </div>
+                  {row.amount != null ? (
+                    <span className="shrink-0 tabular-nums">
+                      {money(row.amount)}
+                    </span>
+                  ) : null}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function referenceText(reference: {
+  kind: SourceKind;
+  invoiceNumber: string | null;
+  orderNumber: string | null;
+}) {
+  if (reference.kind === "invoice") return `Invoice ${reference.invoiceNumber}`;
+  if (reference.kind === "order") return `Order ${reference.orderNumber}`;
+  return "No reference";
+}
+
 export function BuyerCreateReturnForm({
-  invoiceId,
   returnId,
   readOnly = false,
 }: {
-  invoiceId?: number;
   returnId?: number;
   readOnly?: boolean;
 }) {
   const isMobile = useIsMobile();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [pickedInvoiceId, setPickedInvoiceId] = useState<number | null>(
-    invoiceId ?? null,
-  );
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [kind, setKind] = useState<SourceKind>("invoice");
+  const [pickedId, setPickedId] = useState<string | null>(null);
   const [returnRef, setReturnRef] = useState("");
   const [reason, setReason] = useState<Reason>("damaged");
   const [notes, setNotes] = useState("");
   const [attachments, setAttachments] = useState<string[]>([]);
   const [lines, setLines] = useState<LineState>({});
 
-  const invoices = useQuery(
-    orpc.shopOwner.listReturnableInvoices.queryOptions({ input: undefined }),
-  );
-  const pickedInvoice = invoices.data?.find(
-    (row) => row.invoiceId === pickedInvoiceId,
-  );
+  const sources = useQuery({
+    ...orpc.shopOwner.listReturnSources.queryOptions({ input: undefined }),
+    enabled: returnId == null,
+  });
+
+  const options = useMemo<PickerOption[]>(() => {
+    const data = sources.data;
+    if (!data) return [];
+    const day = (value: string | Date) =>
+      new Date(value).toLocaleDateString("en-GB");
+    if (kind === "invoice") {
+      return data.invoices.map((row) => ({
+        value: String(row.invoiceId),
+        title: row.invoiceNumber,
+        detail: `${row.orderNumber} · ${row.supplierName} · ${day(row.createdAt)}`,
+        amount: row.amount,
+        search: `${row.invoiceNumber} ${row.orderNumber} ${row.supplierName}`,
+      }));
+    }
+    if (kind === "order") {
+      return data.orders.map((row) => ({
+        value: String(row.orderId),
+        title: row.orderNumber,
+        detail: `${row.supplierName} · ${day(row.createdAt)}`,
+        amount: row.amount,
+        search: `${row.orderNumber} ${row.supplierName}`,
+      }));
+    }
+    return data.suppliers.map((row) => ({
+      value: row.supplierId,
+      title: row.name,
+      detail: "Anything bought from this supplier",
+      amount: null,
+      search: row.name,
+    }));
+  }, [sources.data, kind]);
 
   const existing = useQuery({
     ...orpc.shopOwner.getBuyerReturnRequest.queryOptions({
@@ -192,7 +335,15 @@ export function BuyerCreateReturnForm({
 
   useEffect(() => {
     if (existing.data) {
-      setPickedInvoiceId(existing.data.invoice.invoiceId);
+      const reference = existing.data.reference;
+      setKind(reference.kind);
+      setPickedId(
+        reference.kind === "invoice"
+          ? String(reference.invoiceId)
+          : reference.kind === "order"
+            ? String(reference.orderId)
+            : reference.supplierId,
+      );
       setReturnRef(existing.data.returnRef);
       setNotes(existing.data.notes ?? "");
       setAttachments(existing.data.attachments);
@@ -209,14 +360,25 @@ export function BuyerCreateReturnForm({
     }
   }, [existing.data]);
 
-  const invoiceQuery = useQuery({
-    ...orpc.shopOwner.getReturnableInvoice.queryOptions({
-      input: { invoiceId: pickedInvoiceId! },
+  const sourceInput =
+    pickedId == null
+      ? null
+      : kind === "invoice"
+        ? { invoiceId: Number(pickedId) }
+        : kind === "order"
+          ? { orderId: Number(pickedId) }
+          : { supplierId: pickedId };
+
+  const catalogQuery = useQuery({
+    ...orpc.shopOwner.getReturnCatalog.queryOptions({
+      input: sourceInput ?? {},
     }),
-    enabled: pickedInvoiceId != null && !existing.data,
+    enabled: sourceInput != null && !existing.data,
   });
 
-  const catalog = existing.data?.invoice ?? invoiceQuery.data;
+  const catalog = existing.data
+    ? { ...existing.data.reference, lines: existing.data.lines }
+    : catalogQuery.data;
 
   useEffect(() => {
     if (!catalog || existing.data) return;
@@ -229,11 +391,6 @@ export function BuyerCreateReturnForm({
     });
   }, [catalog, existing.data]);
 
-  useEffect(() => {
-    if (returnRef || !returnId || !existing.data) return;
-    setReturnRef(existing.data.returnRef);
-  }, [existing.data, returnId, returnRef]);
-
   const subtotal = useMemo(() => {
     if (!catalog) return 0;
     return catalog.lines.reduce((sum, line) => {
@@ -244,9 +401,9 @@ export function BuyerCreateReturnForm({
   }, [catalog, lines]);
 
   const buildPayload = () => {
-    if (!pickedInvoiceId || !catalog) return null;
+    if (!sourceInput || !catalog) return null;
     return {
-      invoiceId: pickedInvoiceId,
+      ...sourceInput,
       returnId,
       returnRef: returnRef.trim() || undefined,
       reason,
@@ -264,7 +421,7 @@ export function BuyerCreateReturnForm({
       queryKey: orpc.shopOwner.getOwnerReturns.key(),
     });
     await queryClient.invalidateQueries({
-      queryKey: orpc.shopOwner.listReturnableInvoices.key(),
+      queryKey: orpc.shopOwner.listReturnSources.key(),
     });
   };
 
@@ -309,6 +466,8 @@ export function BuyerCreateReturnForm({
     (existing.data != null && existing.data.status !== "draft");
   const pending =
     saveDraft.isPending || submit.isPending || cancelReq.isPending;
+  const kindLabel =
+    kind === "invoice" ? "invoice" : kind === "order" ? "order" : "supplier";
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
@@ -328,91 +487,61 @@ export function BuyerCreateReturnForm({
         </p>
       </div>
 
-      {!invoiceId && !returnId ? (
-        <div className="space-y-2">
-          <Label htmlFor="return-invoice">Invoice</Label>
-          {/* Searchable: a buyer can have many delivered invoices. */}
-          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-            <PopoverTrigger asChild>
-              <Button
-                id="return-invoice"
-                type="button"
-                variant="outline"
-                role="combobox"
-                aria-expanded={pickerOpen}
-                disabled={locked || invoices.isLoading}
-                className="w-full justify-between font-normal sm:max-w-md"
-              >
-                <span
-                  className={cn(
-                    "truncate",
-                    !pickedInvoice && "text-muted-foreground",
-                  )}
-                >
-                  {pickedInvoice
-                    ? `${pickedInvoice.invoiceNumber} · ${pickedInvoice.supplierName}`
-                    : invoices.isLoading
-                      ? "Loading invoices…"
-                      : "Pick a delivered invoice"}
-                </span>
-                <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent
-              className="w-(--radix-popover-trigger-width) min-w-72 p-0"
-              align="start"
+      {returnId == null ? (
+        <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
+          <div className="space-y-2">
+            <Label>Return from</Label>
+            <Select
+              value={kind}
+              onValueChange={(value) => {
+                setKind(value as SourceKind);
+                setPickedId(null);
+                setLines({});
+              }}
             >
-              {/* Plain "contains" match: a typed number finds that number. */}
-              <Command
-                filter={(value, search) =>
-                  value.toLowerCase().includes(search.trim().toLowerCase())
-                    ? 1
-                    : 0
-                }
-              >
-                <CommandInput placeholder="Search invoice, order or supplier" />
-                <CommandList>
-                  <CommandEmpty>No delivered invoice found.</CommandEmpty>
-                  <CommandGroup>
-                    {(invoices.data ?? []).map((row) => (
-                      <CommandItem
-                        key={row.invoiceId}
-                        value={`${row.invoiceNumber} ${row.orderNumber} ${row.supplierName}`}
-                        onSelect={() => {
-                          setPickedInvoiceId(row.invoiceId);
-                          setPickerOpen(false);
-                        }}
-                        className="items-start"
-                      >
-                        <Check
-                          className={cn(
-                            "mt-0.5 size-4",
-                            row.invoiceId === pickedInvoiceId
-                              ? "opacity-100"
-                              : "opacity-0",
-                          )}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium">
-                            {row.invoiceNumber}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {row.orderNumber} · {row.supplierName} ·{" "}
-                            {new Date(row.createdAt).toLocaleDateString(
-                              "en-GB",
-                            )}
-                          </p>
-                        </div>
-                        <span className="shrink-0 tabular-nums">
-                          {money(row.amount)}
-                        </span>
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SOURCE_KINDS.map((row) => (
+                  <SelectItem key={row.value} value={row.value}>
+                    {row.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="return-source">
+              {kind === "invoice"
+                ? "Invoice"
+                : kind === "order"
+                  ? "Order"
+                  : "Supplier"}
+            </Label>
+            <SourcePicker
+              options={options}
+              value={pickedId}
+              onChange={(value) => {
+                setPickedId(value);
+                setLines({});
+              }}
+              placeholder={
+                kind === "invoice"
+                  ? "Pick a delivered invoice"
+                  : kind === "order"
+                    ? "Pick an order"
+                    : "Pick a supplier"
+              }
+              loading={sources.isLoading}
+              disabled={locked}
+            />
+          </div>
+        </div>
+      ) : existing.data ? (
+        <div className="space-y-2 sm:max-w-md">
+          <Label>Return from</Label>
+          <Input value={referenceText(existing.data.reference)} readOnly />
         </div>
       ) : null}
 
@@ -625,13 +754,16 @@ export function BuyerCreateReturnForm({
             ) : null}
           </footer>
         </>
-      ) : pickedInvoiceId ? (
-        <p className="text-sm text-muted-foreground">Loading invoice…</p>
-      ) : (
+      ) : catalogQuery.isError ? (
+        <p className="text-sm text-destructive">{catalogQuery.error.message}</p>
+      ) : pickedId ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : returnId == null ? (
         <p className="text-sm text-muted-foreground">
-          Choose an invoice to start a return.
+          Choose {kindLabel === "supplier" ? "a" : "an"} {kindLabel} to start a
+          return.
         </p>
-      )}
+      ) : null}
     </div>
   );
 }
