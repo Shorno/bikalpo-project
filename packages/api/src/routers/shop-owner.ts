@@ -226,6 +226,7 @@ import {
 } from "./helpers/retailer-profile-fields";
 import { completeSelfPickupInvoice } from "./helpers/self-pickup";
 import {
+  buyerCancelInvoicedPurchaseOrder,
   cancelInvoiceAsReturn,
   completeInvoiceByOwner,
 } from "../services/invoice-owner-actions";
@@ -2849,13 +2850,18 @@ const mutations = {
       tags: ["Shop Owner"],
       summary: "Cancel a purchase order",
     })
-    .input(z.object({ orderId: z.number() }))
+    .input(
+      z.object({
+        orderId: z.number(),
+        reason: z.string().trim().min(3).max(500).optional(),
+      }),
+    )
     .handler(async ({ context, input }) => {
       const userId = shopTenantId(context.session.user);
 
       const existingOrder = await db.query.order.findFirst({
         where: and(eq(order.id, input.orderId), eq(order.userId, userId)),
-        with: { items: true },
+        with: { items: true, invoices: true },
       });
 
       if (!existingOrder) {
@@ -2864,14 +2870,57 @@ const mutations = {
         });
       }
 
-      if (
-        !["pending", "approved", "confirmed", "ready_for_dispatch"].includes(
-          existingOrder.status,
-        )
-      ) {
+      const openInvoices = (existingOrder.invoices ?? []).filter(
+        (row) => !["delivered", "returned"].includes(row.deliveryStatus ?? ""),
+      );
+      const cancellableBeforeInvoice = [
+        "pending",
+        "approved",
+        "confirmed",
+        "ready_for_dispatch",
+      ].includes(existingOrder.status);
+      const cancellableAfterInvoice =
+        openInvoices.length > 0 &&
+        [
+          "partially_invoiced",
+          "invoiced",
+          "processing",
+          "approved",
+          "confirmed",
+          "ready_for_dispatch",
+        ].includes(existingOrder.status);
+
+      if (!cancellableBeforeInvoice && !cancellableAfterInvoice) {
         throw new ORPCError("BAD_REQUEST", {
           message: `Cannot cancel an order with status '${existingOrder.status}'`,
         });
+      }
+
+      const cancelLabel =
+        existingOrder.status === "pending" ? "cancelled" : "cancel_order";
+
+      if (cancellableAfterInvoice && openInvoices.length > 0) {
+        await buyerCancelInvoicedPurchaseOrder({
+          buyerId: userId,
+          actorId: context.session.user.id,
+          orderId: input.orderId,
+          reason:
+            input.reason?.trim() ||
+            "Customer cancelled the order after invoicing",
+        });
+        await appendOrderPurchaseEvent(db, {
+          actorId: userId,
+          category: "purchase",
+          description: "Purchase cancelled after invoice (Cancel Order)",
+          eventType: "cancelled",
+          fromState: existingOrder.status,
+          idempotencyKey: `order:${input.orderId}:cancel-order`,
+          orderId: input.orderId,
+          ownerId: userId,
+          reference: existingOrder.orderNumber,
+          toState: cancelLabel,
+        });
+        return { success: true, message: "Order cancelled" };
       }
 
       await db.transaction(async (tx) => {
@@ -2904,14 +2953,17 @@ const mutations = {
         await appendOrderPurchaseEvent(tx, {
           actorId: userId,
           category: "purchase",
-          description: "Purchase cancelled before product receipt",
+          description:
+            cancelLabel === "cancel_order"
+              ? "Purchase cancelled after supplier acceptance (Cancel Order)"
+              : "Purchase cancelled before supplier acceptance",
           eventType: "cancelled",
           fromState: existingOrder.status,
           idempotencyKey: `order:${input.orderId}:cancelled`,
           orderId: input.orderId,
           ownerId: userId,
           reference: existingOrder.orderNumber,
-          toState: "cancelled",
+          toState: cancelLabel,
         });
         const refundablePayments = await tx.query.payment.findMany({
           where: and(
@@ -2943,6 +2995,108 @@ const mutations = {
         success: true,
         message: `Order ${existingOrder.orderNumber} cancelled`,
       };
+    }),
+
+  /**
+   * Edit line quantities while the wholesaler has not accepted yet
+   * (client 2026-12-20).
+   */
+  editPendingPurchaseOrder: permission("shop_purchase_orders", "update")
+    .route({
+      method: "POST",
+      path: "/shop-owner/purchase-orders/edit-pending",
+      tags: ["Shop Owner"],
+      summary: "Edit a pending purchase order before wholesaler acceptance",
+    })
+    .input(
+      z.object({
+        orderId: z.number(),
+        items: z
+          .array(
+            z.object({
+              orderItemId: z.number().int().positive(),
+              quantity: z.number().int().min(1),
+            }),
+          )
+          .min(1),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const userId = shopTenantId(context.session.user);
+      const existingOrder = await db.query.order.findFirst({
+        where: and(eq(order.id, input.orderId), eq(order.userId, userId)),
+        with: { items: true },
+      });
+      if (!existingOrder || existingOrder.orderType !== "b2b") {
+        throw new ORPCError("NOT_FOUND", { message: "Order not found" });
+      }
+      if (existingOrder.status !== "pending") {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Only pending orders can be edited",
+        });
+      }
+      if (
+        existingOrder.modifiedByWarehouseAt &&
+        !existingOrder.modificationRejectedAt
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Accept or reject the supplier's edits before changing this order",
+        });
+      }
+
+      const lines = new Map(existingOrder.items.map((item) => [item.id, item]));
+      if (input.items.length !== existingOrder.items.length) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Update quantities on every existing line",
+        });
+      }
+
+      let subtotal = 0;
+      await db.transaction(async (tx) => {
+        for (const row of input.items) {
+          const item = lines.get(row.orderItemId);
+          if (!item) {
+            throw new ORPCError("BAD_REQUEST", { message: "Unknown order line" });
+          }
+          const lineTotal = Number(item.unitPrice) * row.quantity;
+          subtotal += lineTotal;
+          await tx
+            .update(orderItem)
+            .set({
+              quantity: row.quantity,
+              modifiedQty: null,
+              modifiedUnitPrice: null,
+              totalPrice: lineTotal.toFixed(2),
+            })
+            .where(eq(orderItem.id, item.id));
+        }
+        const shipping = Number(existingOrder.shippingCost ?? 0);
+        const other = Number(existingOrder.otherCharge ?? 0);
+        const grand = subtotal + shipping + other;
+        await tx
+          .update(order)
+          .set({
+            subtotal: subtotal.toFixed(2),
+            total: grand.toFixed(2),
+            dueAmount: grand.toFixed(2),
+            updatedAt: new Date(),
+          })
+          .where(eq(order.id, input.orderId));
+        await appendOrderPurchaseEvent(tx, {
+          actorId: userId,
+          category: "purchase",
+          description: "Purchase order updated before supplier acceptance",
+          eventType: "submitted",
+          fromState: "pending",
+          idempotencyKey: `order:${input.orderId}:buyer-edited`,
+          orderId: input.orderId,
+          ownerId: userId,
+          reference: existingOrder.orderNumber,
+          toState: "pending",
+        });
+      });
+
+      return { success: true };
     }),
 };
 

@@ -202,6 +202,53 @@ export async function cancelInvoiceAsReturn(input: CancelInvoiceInput) {
   return db.transaction((tx) => cancelInvoiceAsReturnTx(tx, input));
 }
 
+/**
+ * Buyer cancels after invoice creation (client 2026-12-20): each still-out
+ * invoice becomes a supplier-side return like Order Cancel; both sides read
+ * Cancel Order. Delivered invoices must use the manual return flow instead.
+ */
+export async function buyerCancelInvoicedPurchaseOrder(input: {
+  buyerId: string;
+  actorId: string;
+  orderId: number;
+  reason: string;
+}) {
+  return db.transaction(async (tx) => {
+    const parent = await tx.query.order.findFirst({
+      where: and(eq(order.id, input.orderId), eq(order.userId, input.buyerId)),
+      with: { invoices: true },
+    });
+    if (!parent?.warehouseId || parent.orderType !== "b2b") {
+      throw new ORPCError("NOT_FOUND", { message: "Order not found" });
+    }
+    const open = (parent.invoices ?? []).filter(
+      (row) => !ENDED.has(row.deliveryStatus ?? ""),
+    );
+    if (open.length === 0) {
+      throw new ORPCError("BAD_REQUEST", {
+        message:
+          "This order has no open invoices to cancel. Use Create Return for delivered goods.",
+      });
+    }
+    for (const inv of open) {
+      await cancelInvoiceAsReturnTx(tx, {
+        owner: { kind: "warehouse", id: parent.warehouseId },
+        actorId: input.actorId,
+        invoiceId: inv.id,
+        reason: input.reason,
+      });
+    }
+    await tx
+      .update(order)
+      .set({
+        status: "cancelled",
+        cancelledAt: new Date(),
+      })
+      .where(eq(order.id, input.orderId));
+    return { success: true, invoiceCount: open.length };
+  });
+}
+
 /** The cancel inside a caller's transaction. */
 export async function cancelInvoiceAsReturnTx(
   tx: Tx,
