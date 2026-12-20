@@ -1,30 +1,19 @@
 "use client";
 
+import { authorizeShopPermission } from "@bikalpo-project/auth/shop-permissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BookmarkPlus,
-  Box,
-  Check,
-  CircleDollarSign,
-  Clock3,
   Download,
   Minus,
-  PackageSearch,
   Plus,
   Printer,
-  ReceiptText,
-  RotateCcw,
   Search,
-  ShoppingBasket,
-  Trash2,
   UserPlus,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { authorizeShopPermission } from "@bikalpo-project/auth/shop-permissions";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,7 +24,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useShopMyAccess } from "@/hooks/use-shop-staff-api";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -44,6 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useShopMyAccess } from "@/hooks/use-shop-staff-api";
 import { downloadRetailerPosReceipt } from "@/lib/retailer-pos-receipt";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
@@ -54,7 +43,6 @@ type CartLine = {
   productName: string;
   variantLabel: string;
   productCode?: string | null;
-  sku: string | null;
   unitLabel: string;
   availableQty: number;
   unitPrice: number;
@@ -435,54 +423,29 @@ export default function RetailerPosPage() {
           selectedCustomer.phone,
       ));
 
+  // Plain dashboard styling (2026-12-20): app tokens, no custom palette, no
+  // hero, flat cards; no SKU anywhere (Product ID replaced it).
+  const units = cart.reduce((sum, line) => sum + line.quantity, 0);
+  const heldCarts = heldQuery.data?.carts ?? [];
+  const variants = catalogQuery.data?.variants ?? [];
+
   return (
-    <div className="-m-4 min-h-[calc(100vh-3rem)] bg-[#f3f0e8] md:-m-6">
-      <header className="border-b border-white/10 bg-[#10241d] px-4 py-4 text-[#f5f1e8] md:px-7">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="mb-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-emerald-300">
-              <CircleDollarSign className="h-4 w-4" /> Retail counter
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Point of Sale
-            </h1>
-            <p className="mt-1 text-sm text-white/60">
-              {bootstrapQuery.data?.shop.name || "Your shop"} ·{" "}
-              {bootstrapQuery.data?.shop.ownerName}
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            {(heldQuery.data?.carts.length ?? 0) > 0 && (
-              <Badge className="border-amber-300/25 bg-amber-300/10 text-amber-100 hover:bg-amber-300/10">
-                <Clock3 className="mr-1 h-3.5 w-3.5" />{" "}
-                {heldQuery.data?.carts.length} held
-              </Badge>
-            )}
-            <div className="hidden text-right text-xs text-white/55 sm:block">
-              <div>
-                {new Date().toLocaleDateString("en-BD", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "short",
-                })}
-              </div>
-              <div className="text-white/80">Live inventory</div>
-            </div>
-          </div>
-        </div>
+    <div className="flex flex-col gap-4">
+      <header>
+        <h1 className="text-xl font-bold tracking-tight">Point of Sale</h1>
       </header>
 
-      <main className="grid min-h-[calc(100vh-8.5rem)] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_410px]">
-        <section className="min-w-0 border-r border-[#d7d1c4] p-4 md:p-6">
-          <div className="mb-4 rounded-2xl border border-[#d7d1c4] bg-white/85 p-3 shadow-[0_8px_30px_rgba(31,48,40,0.06)] backdrop-blur">
+      <main className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+        <section className="min-w-0 space-y-4">
+          <div className="rounded-xl border bg-card p-4 max-md:p-3">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#68736d]" />
+              <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 autoFocus
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search product name or SKU…"
-                className="h-11 border-0 bg-[#f3f0e8] pl-10 text-base shadow-none focus-visible:ring-emerald-700"
+                placeholder="Search product, brand or size"
+                className="h-11 pl-10"
               />
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 2xl:grid-cols-6">
@@ -512,7 +475,7 @@ export default function RetailerPosPage() {
                   value={filters[key]}
                   onValueChange={(value) => setFilter(key, value)}
                 >
-                  <SelectTrigger className="h-9 bg-white text-xs">
+                  <SelectTrigger className="h-9 w-full text-xs">
                     <SelectValue placeholder={label} />
                   </SelectTrigger>
                   <SelectContent>
@@ -529,7 +492,7 @@ export default function RetailerPosPage() {
                 value={filters.pack}
                 onValueChange={(value) => setFilter("pack", value)}
               >
-                <SelectTrigger className="h-9 bg-white text-xs">
+                <SelectTrigger className="h-9 w-full text-xs">
                   <SelectValue placeholder="Pack / weight" />
                 </SelectTrigger>
                 <SelectContent>
@@ -543,217 +506,189 @@ export default function RetailerPosPage() {
               </Select>
             </div>
             {Object.values(filters).some((value) => value !== "all") && (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={() => setFilters(emptyFilters)}
-                className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-800 hover:underline"
+                className="mt-2 h-8 px-2 text-xs"
               >
-                <RotateCcw className="h-3 w-3" /> Clear filters
-              </button>
+                <X className="size-3.5" /> Clear filters
+              </Button>
             )}
           </div>
 
-          {(heldQuery.data?.carts.length ?? 0) > 0 && (
-            <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-              {heldQuery.data?.carts.map((held) => (
+          {heldCarts.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {heldCarts.map((held) => (
                 <div
                   key={held.id}
-                  className="flex min-w-56 items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3 py-2"
+                  className="flex min-w-56 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2"
                 >
                   <button
                     type="button"
                     className="min-w-0 text-left"
                     onClick={() => restoreHeldCart(held)}
                   >
-                    <div className="truncate text-sm font-semibold text-amber-950">
-                      {held.heldRef}
+                    <div className="truncate text-sm font-medium">
+                      Held · {held.customer?.name || "Walk-in"}
                     </div>
-                    <div className="truncate text-xs text-amber-800/70">
-                      {held.customer?.name || "Walk-in"} · BDT{" "}
-                      {formatMoney(held.total)}
+                    <div className="truncate text-xs tabular-nums text-muted-foreground">
+                      ৳{formatMoney(held.total)} · {held.heldRef}
                     </div>
                   </button>
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-8 w-8 text-amber-900"
+                    className="size-8 shrink-0 text-muted-foreground"
+                    aria-label={`Cancel held sale ${held.heldRef}`}
                     disabled={!canDeleteHeldCart}
                     onClick={() => cancelHeldMutation.mutate(held.id)}
                   >
-                    <X className="h-4 w-4" />
+                    <X className="size-4" />
                   </Button>
                 </div>
               ))}
             </div>
           )}
 
-          <div className="mb-3 flex items-end justify-between">
-            <div>
-              <h2 className="font-semibold text-[#17201c]">Available stock</h2>
-              <p className="text-xs text-[#68736d]">
-                Select a product to add one sell unit
-              </p>
+          <div>
+            <div className="mb-2 flex items-baseline justify-between">
+              <h2 className="text-sm font-semibold">Products</h2>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {variants.length}
+              </span>
             </div>
-            <span className="text-xs tabular-nums text-[#68736d]">
-              {catalogQuery.data?.variants.length ?? 0} variants
-            </span>
-          </div>
 
-          {catalogQuery.isLoading ? (
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="h-40 animate-pulse rounded-2xl bg-white/70"
-                />
-              ))}
-            </div>
-          ) : (catalogQuery.data?.variants.length ?? 0) === 0 ? (
-            <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-[#c8c1b3] bg-white/50 text-center">
-              <PackageSearch className="mb-3 h-9 w-9 text-[#89918c]" />
-              <h3 className="font-semibold">No sellable stock found</h3>
-              <p className="mt-1 max-w-sm text-sm text-[#68736d]">
-                Try clearing filters, or configure retail prices and stock
-                before opening the counter.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-4">
-              {catalogQuery.data?.variants.map((variant) => (
-                <button
-                  key={variant.variantId}
-                  type="button"
-                  onClick={() => addProduct(variant)}
-                  className="group flex min-h-40 flex-col rounded-2xl border border-[#d8d2c6] bg-[#fffdf8] p-4 text-left shadow-[0_4px_16px_rgba(31,48,40,0.04)] transition hover:-translate-y-0.5 hover:border-emerald-700 hover:shadow-[0_12px_30px_rgba(20,72,52,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
-                >
-                  <div className="mb-3 flex items-start justify-between gap-2">
-                    <span className="rounded-lg bg-[#e9efe9] p-2 text-emerald-800">
-                      <Box className="h-4 w-4" />
-                    </span>
-                    <span className="text-[11px] font-semibold text-[#68736d]">
-                      {variant.availableQty} {variant.unitLabel}
-                    </span>
-                  </div>
-                  <div className="line-clamp-2 text-sm font-semibold leading-snug text-[#17201c]">
-                    {variant.productName}
-                  </div>
-                  <div className="mt-1 truncate text-xs text-[#68736d]">
-                    {variant.brandName || "Unbranded"} · {variant.pack}
-                  </div>
-                  <div className="mt-auto flex items-end justify-between pt-3">
-                    <div>
-                      <div className="text-base font-bold text-emerald-900">
-                        BDT {formatMoney(variant.unitPrice)}
-                      </div>
-                      <div className="max-w-28 truncate font-mono text-[10px] text-[#89918c]">
-                        {variant.catalogSku ||
-                          variant.globalSku ||
-                          variant.localSku ||
-                          "No SKU"}
-                      </div>
-                    </div>
-                    <span className="grid h-8 w-8 place-items-center rounded-full bg-[#10241d] text-white transition group-hover:bg-emerald-700">
-                      <Plus className="h-4 w-4" />
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <aside className="bg-[#fffdf8] xl:sticky xl:top-0 xl:h-[calc(100vh-3rem)] xl:overflow-y-auto">
-          <div className="border-b border-[#e1dbcf] p-4 md:p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2 font-semibold text-[#17201c]">
-                  <ShoppingBasket className="h-4 w-4 text-emerald-800" />{" "}
-                  Current sale
-                </div>
-                <p className="mt-0.5 text-xs text-[#68736d]">
-                  {cart.length} lines ·{" "}
-                  {cart.reduce((sum, line) => sum + line.quantity, 0)} units
+            {catalogQuery.isLoading ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, index) => (
+                  <div
+                    key={index}
+                    className="h-24 animate-pulse rounded-lg border bg-muted/40"
+                  />
+                ))}
+              </div>
+            ) : variants.length === 0 ? (
+              <div className="rounded-lg border border-dashed px-4 py-12 text-center">
+                <p className="text-sm font-medium">No sellable stock found</p>
+                <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+                  Clear the filters, or set retail prices and stock first.
                 </p>
               </div>
-              {cart.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs text-red-700"
-                  onClick={resetCart}
-                >
-                  <Trash2 className="mr-1 h-3.5 w-3.5" /> Clear
-                </Button>
-              )}
+            ) : (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
+                {variants.map((variant) => (
+                  <button
+                    key={variant.variantId}
+                    type="button"
+                    onClick={() => addProduct(variant)}
+                    className="flex min-h-24 flex-col rounded-lg border bg-card p-3 text-left transition-colors hover:border-foreground/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="line-clamp-2 text-sm font-medium leading-snug">
+                      {variant.productName}
+                    </span>
+                    <span className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {[variant.brandName, variant.pack]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                    <span className="mt-auto flex items-baseline justify-between gap-2 pt-2">
+                      <span className="whitespace-nowrap text-sm font-semibold tabular-nums">
+                        ৳{formatMoney(variant.unitPrice)}
+                      </span>
+                      <span className="truncate text-xs tabular-nums text-muted-foreground">
+                        {variant.availableQty} {variant.unitLabel}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <aside className="rounded-xl border bg-card xl:sticky xl:top-4 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
+          <div className="flex items-center justify-between border-b px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold">Current sale</h2>
+              <p className="text-xs tabular-nums text-muted-foreground">
+                {cart.length} {cart.length === 1 ? "line" : "lines"} · {units}{" "}
+                {units === 1 ? "unit" : "units"}
+              </p>
             </div>
+            {cart.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs text-muted-foreground hover:text-destructive"
+                onClick={resetCart}
+              >
+                Clear
+              </Button>
+            )}
           </div>
 
-          <div className="max-h-80 space-y-2 overflow-y-auto border-b border-[#e1dbcf] p-4 md:p-5">
+          <div className="max-h-80 overflow-y-auto border-b p-4">
             {cart.length === 0 ? (
-              <div className="grid min-h-32 place-items-center text-center">
-                <div>
-                  <ShoppingBasket className="mx-auto mb-2 h-7 w-7 text-[#a1a7a3]" />
-                  <p className="text-sm font-medium">Your cart is empty</p>
-                  <p className="text-xs text-[#7d8580]">
-                    Choose a product from the catalog.
-                  </p>
-                </div>
-              </div>
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Tap a product to add it.
+              </p>
             ) : (
               // Sales Entry as the client's mobile document shows it:
               // Product | Variant | Rate, the Product ID under the name and
               // the − qty + stepper under the rate.
-              <div className="overflow-hidden rounded-xl border border-[#e1dbcf] bg-white">
-                <div className="grid grid-cols-[minmax(0,1fr)_3.75rem_6.5rem] gap-2 border-b border-[#e1dbcf] bg-[#f6f3ec] px-3 py-2 text-xs font-semibold text-[#68736d]">
+              <div className="overflow-hidden rounded-lg border">
+                <div className="grid grid-cols-[minmax(0,1fr)_3.75rem_6.5rem] gap-2 border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground">
                   <span>Product</span>
                   <span>Variant</span>
                   <span className="text-right">Rate</span>
                 </div>
-                <div className="divide-y divide-[#eee8dc]">
+                <div className="divide-y">
                   {cart.map((line) => (
                     <div
                       key={line.variantId}
                       className="grid grid-cols-[minmax(0,1fr)_3.75rem_6.5rem] gap-x-2 gap-y-1.5 px-3 py-2.5 text-sm"
                     >
-                      <span className="min-w-0 font-semibold leading-snug">
+                      <span className="min-w-0 font-medium leading-snug">
                         {line.productName}
                       </span>
-                      <span className="text-xs text-[#748078]">
+                      <span className="text-xs text-muted-foreground">
                         {variantSize(line.variantLabel)}
                       </span>
-                      <span className="text-right font-semibold tabular-nums">
+                      <span className="text-right font-medium tabular-nums">
                         ৳
                         {line.unitPrice.toLocaleString("en-US", {
                           maximumFractionDigits: 2,
                         })}
                       </span>
-                      <span className="col-span-2 self-center text-xs tabular-nums text-[#748078]">
-                        {line.productCode ?? line.sku ?? ""}
+                      <span className="col-span-2 self-center text-xs tabular-nums text-muted-foreground">
+                        {line.productCode ?? ""}
                       </span>
                       <div className="flex items-center justify-end">
-                        <div className="flex items-center rounded-lg border border-[#d8d2c6]">
+                        <div className="flex items-center rounded-md border">
                           <button
                             type="button"
                             aria-label={`One less ${line.productName}`}
-                            className="p-1.5"
+                            className="p-1.5 hover:bg-muted"
                             onClick={() =>
                               updateQuantity(line.variantId, line.quantity - 1)
                             }
                           >
-                            <Minus className="h-3.5 w-3.5" />
+                            <Minus className="size-3.5" />
                           </button>
-                          <span className="min-w-8 text-center text-sm font-semibold tabular-nums">
+                          <span className="min-w-8 text-center text-sm font-medium tabular-nums">
                             {line.quantity}
                           </span>
                           <button
                             type="button"
                             aria-label={`One more ${line.productName}`}
-                            className="p-1.5"
+                            className="p-1.5 hover:bg-muted"
                             onClick={() =>
                               updateQuantity(line.variantId, line.quantity + 1)
                             }
                           >
-                            <Plus className="h-3.5 w-3.5" />
+                            <Plus className="size-3.5" />
                           </button>
                         </div>
                       </div>
@@ -764,20 +699,18 @@ export default function RetailerPosPage() {
             )}
           </div>
 
-          <div className="space-y-4 p-4 md:p-5">
+          <div className="space-y-4 p-4">
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <Label className="text-xs uppercase tracking-wide text-[#68736d]">
-                  Customer
-                </Label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <Label className="text-xs">Customer</Label>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-7 text-xs text-emerald-800"
+                  className="h-7 px-2 text-xs"
                   disabled={!canCreateCustomer}
                   onClick={() => setCustomerDialog(true)}
                 >
-                  <UserPlus className="mr-1 h-3.5 w-3.5" /> Add
+                  <UserPlus className="size-3.5" /> Add
                 </Button>
               </div>
               <Select
@@ -789,7 +722,7 @@ export default function RetailerPosPage() {
                   if (customer) selectCustomerMutation.mutate(customer);
                 }}
               >
-                <SelectTrigger className="h-10">
+                <SelectTrigger className="h-10 w-full">
                   <SelectValue placeholder="Select customer" />
                 </SelectTrigger>
                 <SelectContent>
@@ -813,7 +746,7 @@ export default function RetailerPosPage() {
                 </SelectContent>
               </Select>
               {due > 0 && selectedCustomer?.isDefault && (
-                <p className="mt-1.5 text-xs font-medium text-amber-700">
+                <p className="mt-1.5 text-xs text-amber-700">
                   Select a named customer with phone to leave an Outstanding
                   Balance.
                 </p>
@@ -829,34 +762,31 @@ export default function RetailerPosPage() {
               <AdjustmentField label="VAT" value={tax} onChange={setTax} />
             </div>
 
-            <div className="rounded-xl bg-[#eef1ec] p-3 text-sm">
+            <div className="border-y py-3 text-sm">
               <SummaryRow label="Subtotal" value={subtotal} />
               <SummaryRow label="Discount" value={-discountAmount} muted />
               <SummaryRow label="VAT" value={taxAmount} muted />
-              <div className="my-2 border-t border-[#d3dad3]" />
-              <SummaryRow label="Total" value={total} strong />
+              <div className="mt-2 border-t pt-2">
+                <SummaryRow label="Total" value={total} strong />
+              </div>
             </div>
 
             <div>
-              <Label className="mb-2 block text-xs uppercase tracking-wide text-[#68736d]">
-                Payment method
-              </Label>
+              <Label className="mb-1.5 block text-xs">Payment method</Label>
               {/* Cash, Bank, Online Payment; Cash by default (client 2026-12-20). */}
               <div className="grid grid-cols-3 gap-2">
                 {PAYMENT_METHODS.map(({ value: method, label }) => (
-                  <button
+                  <Button
                     key={method}
                     type="button"
+                    size="sm"
+                    variant={paymentMethod === method ? "default" : "outline"}
+                    aria-pressed={paymentMethod === method}
                     onClick={() => setPaymentMethod(method)}
-                    className={cn(
-                      "rounded-lg border px-2 py-2 text-xs font-semibold transition",
-                      paymentMethod === method
-                        ? "border-[#10241d] bg-[#10241d] text-white"
-                        : "border-[#d8d2c6] bg-white hover:border-emerald-700",
-                    )}
+                    className="text-xs"
                   >
                     {label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
@@ -871,6 +801,7 @@ export default function RetailerPosPage() {
                   value={tendered}
                   onChange={(event) => setTendered(event.target.value)}
                   placeholder={formatMoney(total)}
+                  className="tabular-nums"
                 />
               </div>
               <div>
@@ -886,14 +817,14 @@ export default function RetailerPosPage() {
             {(due > 0 || change > 0) && (
               <div
                 className={cn(
-                  "flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold",
-                  due > 0
-                    ? "bg-amber-100 text-amber-900"
-                    : "bg-emerald-100 text-emerald-900",
+                  "flex items-center justify-between text-sm font-medium",
+                  due > 0 ? "text-amber-700" : "text-foreground",
                 )}
               >
-                <span>{due > 0 ? "Outstanding Balance" : "Cash change"}</span>
-                <span>BDT {formatMoney(due || change)}</span>
+                <span>{due > 0 ? "Outstanding Balance" : "Change"}</span>
+                <span className="tabular-nums">
+                  ৳{formatMoney(due || change)}
+                </span>
               </div>
             )}
 
@@ -906,16 +837,15 @@ export default function RetailerPosPage() {
                 }
                 onClick={() => holdMutation.mutate()}
               >
-                <BookmarkPlus className="mr-2 h-4 w-4" /> Hold
+                Hold
               </Button>
               <Button
-                className="flex-[1.6] bg-emerald-700 text-white hover:bg-emerald-800"
+                className="flex-[1.6]"
                 disabled={
                   !canCreateSale || !canComplete || checkoutMutation.isPending
                 }
                 onClick={() => checkoutMutation.mutate()}
               >
-                <Check className="mr-2 h-4 w-4" />{" "}
                 {checkoutMutation.isPending ? "Completing…" : "Complete sale"}
               </Button>
             </div>
@@ -996,15 +926,14 @@ export default function RetailerPosPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ReceiptText className="h-5 w-5 text-emerald-700" /> Sale
-              completed
+              Sale completed
             </DialogTitle>
             <DialogDescription>
               {receiptQuery.data?.sale.invoiceNo}
             </DialogDescription>
           </DialogHeader>
           {receiptQuery.data && (
-            <div className="rounded-xl border bg-[#fffdf8] p-5">
+            <div className="rounded-lg border p-5">
               <div className="text-center">
                 <div className="font-semibold">
                   {receiptQuery.data.shop.name}
@@ -1022,7 +951,9 @@ export default function RetailerPosPage() {
                   <span>
                     {item.productName} × {item.quantity}
                   </span>
-                  <span>BDT {formatMoney(item.lineTotal)}</span>
+                  <span className="tabular-nums">
+                    ৳{formatMoney(item.lineTotal)}
+                  </span>
                 </div>
               ))}
               <div className="my-4 border-t border-dashed" />
@@ -1132,13 +1063,13 @@ function SummaryRow({
     <div
       className={cn(
         "flex items-center justify-between py-0.5",
-        strong && "text-base font-bold",
-        muted && "text-[#68736d]",
+        strong && "text-base font-semibold",
+        muted && "text-muted-foreground",
       )}
     >
       <span>{label}</span>
       <span className="tabular-nums">
-        {value < 0 ? "− " : ""}BDT {formatMoney(Math.abs(value))}
+        {value < 0 ? "− " : ""}৳{formatMoney(Math.abs(value))}
       </span>
     </div>
   );
