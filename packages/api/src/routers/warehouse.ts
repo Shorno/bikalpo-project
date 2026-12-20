@@ -196,7 +196,7 @@ import {
   savePurchaseOrderNotes,
 } from "./helpers/purchase-order-notes";
 import { sellerCodes } from "./customer-pages";
-import { PURCHASE_ORDER_STAGES } from "./helpers/purchase-order-stage";
+import { PURCHASE_ORDER_LIST_STATUSES } from "./helpers/purchase-order-stage";
 import {
   computeOrderCharges,
   type OrderChargeEntries,
@@ -3006,6 +3006,7 @@ const orderQueries = {
             orderNumber: order.orderNumber,
             orderSource: order.orderSource,
             status: order.status,
+            cancelKind: order.cancelKind,
             total: order.total,
             subtotal: order.subtotal,
             paymentMethod: order.paymentMethod,
@@ -3700,6 +3701,7 @@ const orderQueries = {
           .set({
             status: "cancelled",
             cancelledAt: new Date(),
+            cancelKind: "rejected",
             adminNote: input.approvalNote || existingOrder.adminNote,
           })
           .where(eq(order.id, existingOrder.id));
@@ -5664,10 +5666,14 @@ const orderQueries = {
         });
 
         if (updatedItems.length === 0) {
-          // All items removed → cancel order
+          // All items removed → cancel order (the seller's decision)
           await tx
             .update(order)
-            .set({ status: "cancelled", cancelledAt: new Date() })
+            .set({
+              status: "cancelled",
+              cancelledAt: new Date(),
+              cancelKind: "rejected",
+            })
             .where(eq(order.id, input.orderId));
         } else {
           const subtotal = updatedItems.reduce(
@@ -5832,7 +5838,7 @@ const orderQueries = {
     .input(
       z.object({
         search: z.string().optional(),
-        stage: z.enum(PURCHASE_ORDER_STAGES).optional(),
+        stage: z.enum(PURCHASE_ORDER_LIST_STATUSES).optional(),
         supplier: z.string().optional(),
         dateFrom: z.string().optional(),
         dateTo: z.string().optional(),
@@ -6543,6 +6549,8 @@ const orderQueries = {
           .set({
             status: "cancelled",
             cancelledAt: new Date(),
+            cancelKind:
+              existingOrder.status === "pending" ? "cancelled" : "cancel_order",
           })
           .where(
             and(
@@ -6708,6 +6716,7 @@ const orderQueries = {
             modificationRejectedAt: new Date(),
             status: "cancelled",
             cancelledAt: new Date(),
+            cancelKind: "cancelled",
           })
           .where(
             and(

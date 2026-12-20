@@ -532,7 +532,9 @@ export function PurchaseOrderDetailView({
       <Panel title="Order Invoice List" flush id="order-invoices">
         {purchase.invoices.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">
-            No invoices yet. The supplier invoices the order after accepting it.
+            {order.status === "cancelled"
+              ? "No invoices. This order was cancelled."
+              : "No invoices yet. The supplier invoices the order after accepting it."}
           </p>
         ) : (
           <Table className={isMobile ? "text-xs" : undefined}>

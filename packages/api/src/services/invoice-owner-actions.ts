@@ -247,6 +247,7 @@ export async function buyerCancelInvoicedPurchaseOrder(input: {
       .set({
         status: "cancelled",
         cancelledAt: new Date(),
+        cancelKind: "cancel_order",
       })
       .where(eq(order.id, input.orderId));
     return { success: true, invoiceCount: open.length };

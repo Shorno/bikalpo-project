@@ -15,6 +15,42 @@ export const PURCHASE_ORDER_STAGES = [
 
 export type PurchaseOrderStage = (typeof PURCHASE_ORDER_STAGES)[number];
 
+/**
+ * Cancelled orders stay on the Purchase Orders list under their cancel kind
+ * (client rules 2026-12-20): "Cancelled" before Accept, "Cancel Order" after
+ * Accept or invoice, "Rejected" when the seller rejected the order.
+ */
+export const PURCHASE_ORDER_CANCEL_STATUSES = [
+  "cancelled",
+  "cancel_order",
+  "rejected",
+] as const;
+
+export type PurchaseOrderCancelStatus =
+  (typeof PURCHASE_ORDER_CANCEL_STATUSES)[number];
+
+/** What the Purchase Orders list can show and filter by. */
+export const PURCHASE_ORDER_LIST_STATUSES = [
+  ...PURCHASE_ORDER_STAGES,
+  ...PURCHASE_ORDER_CANCEL_STATUSES,
+] as const;
+
+export type PurchaseOrderListStatus =
+  (typeof PURCHASE_ORDER_LIST_STATUSES)[number];
+
+/** The cancel kind of a cancelled order; older rows read "Cancelled". */
+export function purchaseOrderCancelStatus(
+  status: string,
+  cancelKind: string | null | undefined,
+): PurchaseOrderCancelStatus | null {
+  if (status !== "cancelled") return null;
+  return (PURCHASE_ORDER_CANCEL_STATUSES as readonly string[]).includes(
+    cancelKind ?? "",
+  )
+    ? (cancelKind as PurchaseOrderCancelStatus)
+    : "cancelled";
+}
+
 /** Order statuses that are not purchase orders any more. */
 export const CLOSED_PURCHASE_ORDER_STATUSES = ["cancelled", "returned"] as const;
 
@@ -51,6 +87,8 @@ type StageOrder = {
   shippedAt?: Dateish;
   processingStartedAt?: Dateish;
   deliveredAt?: Dateish;
+  cancelledAt?: Dateish;
+  cancelKind?: string | null;
 };
 
 type StageInvoice = {
@@ -128,11 +166,11 @@ function latest(values: Dateish[]) {
 }
 
 export type PurchaseOrderTrackingStep = {
-  key: PurchaseOrderStage;
+  key: PurchaseOrderListStatus;
   label: string;
   completed: boolean;
   date: Date | null;
-  tone?: "warning";
+  tone?: "warning" | "danger";
 };
 
 /**
@@ -145,6 +183,7 @@ export function purchaseOrderTracking(
   order: StageOrder,
   invoices: StageInvoice[] = [],
 ): PurchaseOrderTrackingStep[] {
+  let steps: PurchaseOrderTrackingStep[];
   const stage = purchaseOrderStage(order.status, invoices);
   const reached = stage ? PURCHASE_ORDER_STAGES.indexOf(stage) : -1;
   const edited = isPurchaseOrderEdited(order);
@@ -154,7 +193,7 @@ export function purchaseOrderTracking(
   );
   const partlyInvoiced = isPurchaseOrderPartiallyInvoiced(order.status);
 
-  return [
+  steps = [
     {
       key: "submitted",
       label: "Submitted",
@@ -198,6 +237,47 @@ export function purchaseOrderTracking(
       date:
         toDate(order.deliveredAt) ??
         latest(deliveredInvoices.map((invoice) => invoice.deliveredAt)),
+    },
+  ];
+  steps = withCancelStep(order, invoices, steps);
+  return steps;
+}
+
+/**
+ * A cancelled order's tracking (client rules 2026-12-20): the steps it
+ * reached, then a red "Cancelled", "Cancel Order" or "Rejected" step.
+ */
+function withCancelStep(
+  order: StageOrder,
+  invoices: StageInvoice[],
+  steps: PurchaseOrderTrackingStep[],
+): PurchaseOrderTrackingStep[] {
+  const cancel = purchaseOrderCancelStatus(order.status, order.cancelKind);
+  if (!cancel) return steps;
+  const accepted =
+    cancel === "cancel_order" || !!order.confirmedAt || invoices.length > 0;
+  const reached = steps
+    .filter(
+      (step) =>
+        step.key === "submitted" ||
+        (step.key === "accepted" && accepted) ||
+        (step.key === "invoiced" && invoices.length > 0),
+    )
+    .map((step) => ({ ...step, completed: true }));
+  const label =
+    cancel === "cancel_order"
+      ? "Cancel Order"
+      : cancel === "rejected"
+        ? "Rejected"
+        : "Cancelled";
+  return [
+    ...reached,
+    {
+      key: cancel,
+      label,
+      completed: true,
+      date: toDate(order.cancelledAt),
+      tone: "danger",
     },
   ];
 }

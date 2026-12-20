@@ -190,7 +190,7 @@ import {
   purchaseOrderNotesInput,
   savePurchaseOrderNotes,
 } from "./helpers/purchase-order-notes";
-import { PURCHASE_ORDER_STAGES } from "./helpers/purchase-order-stage";
+import { PURCHASE_ORDER_LIST_STATUSES } from "./helpers/purchase-order-stage";
 import { getOwnerProductKpis } from "./helpers/owner-product-kpis";
 import { convertB2bOrderToRetailInventory } from "./helpers/b2b-conversion";
 import {
@@ -2934,6 +2934,7 @@ const mutations = {
           .set({
             status: "cancelled",
             cancelledAt: new Date(),
+            cancelKind: cancelLabel,
           })
           .where(
             and(
@@ -3479,7 +3480,7 @@ const orderQueries = {
     .input(
       z.object({
         search: z.string().optional(),
-        stage: z.enum(PURCHASE_ORDER_STAGES).optional(),
+        stage: z.enum(PURCHASE_ORDER_LIST_STATUSES).optional(),
         supplier: z.string().optional(),
         dateFrom: z.string().optional(),
         dateTo: z.string().optional(),
@@ -4531,6 +4532,8 @@ const orderQueries = {
             modificationRejectedAt: new Date(),
             status: "cancelled",
             cancelledAt: new Date(),
+            // Buyer turned down the supplier's edit before acceptance.
+            cancelKind: "cancelled",
           })
           .where(
             and(

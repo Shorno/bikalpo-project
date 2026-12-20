@@ -263,6 +263,11 @@ export const order = pgTable(
         /** Filled warehouse stock reservation was permanently consumed. */
         sellerStockConsumedAt: timestamp("seller_stock_consumed_at"),
         cancelledAt: timestamp("cancelled_at"),
+        /**
+         * Client rules 2026-12-20: "cancelled" (buyer, before Accept),
+         * "cancel_order" (after Accept or invoice), "rejected" (seller).
+         */
+        cancelKind: varchar("cancel_kind", { length: 20 }),
         adminModifiedAt: timestamp("admin_modified_at"),
         /** When the warehouse/wholesaler modified the order */
         modifiedByWarehouseAt: timestamp("modified_by_warehouse_at"),

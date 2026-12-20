@@ -374,7 +374,11 @@ export type PurchaseOrderStage =
   | "accepted"
   | "invoiced"
   | "delivering"
-  | "delivered";
+  | "delivered"
+  // Cancelled orders stay on the list (client rules 2026-12-20).
+  | "cancelled"
+  | "cancel_order"
+  | "rejected";
 
 /** Purchase Orders list: one row per order, in the client's five statuses. */
 export function usePurchaseOrderList(input: {

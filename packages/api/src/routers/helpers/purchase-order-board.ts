@@ -17,6 +17,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   not,
   notInArray,
   or,
@@ -28,8 +29,9 @@ import {
   isPurchaseOrderEdited,
   isPurchaseOrderPartiallyInvoiced,
   PURCHASE_ORDER_STAGE_STATUSES,
-  type PurchaseOrderStage,
+  type PurchaseOrderListStatus,
   purchaseOrderAwaitsEditApproval,
+  purchaseOrderCancelStatus,
   purchaseOrderStage,
   purchaseOrderTracking,
 } from "./purchase-order-stage";
@@ -61,7 +63,7 @@ export function purchaseOrderInvoices<I extends InvoiceLike>(
 // which would point these subqueries at their own table.
 const movingInvoice = sql`exists (select 1 from "invoice" as po_inv where po_inv."order_id" = "order"."id" and po_inv."delivery_status" in ('out_for_delivery', 'delivered'))`;
 
-function stageCondition(stage: PurchaseOrderStage): SQL {
+function stageCondition(stage: PurchaseOrderListStatus): SQL {
   const invoiced = inArray(order.status, [
     ...PURCHASE_ORDER_STAGE_STATUSES.invoiced,
   ]);
@@ -76,6 +78,17 @@ function stageCondition(stage: PurchaseOrderStage): SQL {
       return or(eq(order.status, "processing"), and(invoiced, movingInvoice))!;
     case "delivered":
       return eq(order.status, "delivered");
+    case "cancelled":
+      return and(
+        eq(order.status, "cancelled"),
+        or(isNull(order.cancelKind), eq(order.cancelKind, "cancelled")),
+      )!;
+    case "cancel_order":
+    case "rejected":
+      return and(
+        eq(order.status, "cancelled"),
+        eq(order.cancelKind, stage),
+      )!;
   }
 }
 
@@ -96,6 +109,11 @@ function buyerOrders(buyer: PurchaseOrderBuyer) {
         isNotNull(order.warehouseId),
       )!
     : eq(order.userId, buyer.userId);
+}
+
+/** The list keeps cancelled orders (client rules 2026-12-20). */
+function listedPurchaseOrders(buyer: PurchaseOrderBuyer) {
+  return and(buyerOrders(buyer), ne(order.status, "returned"))!;
 }
 
 function openPurchaseOrders(buyer: PurchaseOrderBuyer) {
@@ -131,7 +149,7 @@ function supplierName(warehouseId: string | null, names: Map<string, string>) {
 
 export type PurchaseOrderListInput = {
   search?: string;
-  stage?: PurchaseOrderStage;
+  stage?: PurchaseOrderListStatus;
   supplier?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -144,7 +162,7 @@ export async function listPurchaseOrders(
   input: PurchaseOrderListInput,
 ) {
   const { page, limit } = input;
-  const conditions: SQL[] = [openPurchaseOrders(buyer)];
+  const conditions: SQL[] = [listedPurchaseOrders(buyer)];
 
   if (input.stage) conditions.push(stageCondition(input.stage));
   if (input.supplier === ADMIN_SUPPLIER) {
@@ -212,6 +230,7 @@ export async function listPurchaseOrders(
         id: order.id,
         orderNumber: order.orderNumber,
         status: order.status,
+        cancelKind: order.cancelKind,
         total: order.total,
         warehouseId: order.warehouseId,
         createdAt: order.createdAt,
@@ -256,9 +275,9 @@ export async function listPurchaseOrders(
       supplier: supplierName(row.warehouseId, names),
       items: Number(row.items) || 0,
       amount: Number(row.total) || 0,
-      stage:
+      stage: (purchaseOrderCancelStatus(row.status, row.cancelKind) ??
         purchaseOrderStage(row.status, invoicesByOrder.get(row.id)) ??
-        "submitted",
+        "submitted") as PurchaseOrderListStatus,
       edited: isPurchaseOrderEdited(row),
       partial: isPurchaseOrderPartiallyInvoiced(row.status),
       createdAt: row.createdAt,
@@ -486,6 +505,7 @@ export async function purchaseOrderEstimateNumber(orderId: number) {
 type SummaryOrder = Parameters<typeof purchaseOrderTracking>[0] & {
   id: number;
   status: string;
+  cancelKind?: string | null;
   warehouseId: string | null;
   orderSource?: string | null;
   total: string | number;
@@ -543,7 +563,8 @@ export async function purchaseOrderSummary(
     "—";
 
   return {
-    stage: purchaseOrderStage(result.status, invoices),
+    stage: (purchaseOrderCancelStatus(result.status, result.cancelKind) ??
+      purchaseOrderStage(result.status, invoices)) as PurchaseOrderListStatus | null,
     edited: isPurchaseOrderEdited(result),
     partial: isPurchaseOrderPartiallyInvoiced(result.status),
     awaitingEditApproval: purchaseOrderAwaitsEditApproval(result),
@@ -553,7 +574,11 @@ export async function purchaseOrderSummary(
     payment: {
       total,
       paid,
-      due: Math.max(0, total - paid - returned),
+      // A cancelled order owes nothing (client rules 2026-12-20).
+      due:
+        result.status === "cancelled"
+          ? 0
+          : Math.max(0, total - paid - returned),
       returned,
     },
     invoices: poInvoices.map((inv) => ({

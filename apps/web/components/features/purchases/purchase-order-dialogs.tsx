@@ -318,12 +318,15 @@ export function CancelOrderDialog({
   open,
   onOpenChange,
   orderNumber,
+  accepted,
   pending,
   onConfirm,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   orderNumber: string;
+  /** The supplier has accepted the order (stock is reserved). */
+  accepted: boolean;
   pending: boolean;
   onConfirm: () => void;
 }) {
@@ -336,8 +339,10 @@ export function CancelOrderDialog({
             Cancel order
           </DialogTitle>
           <DialogDescription>
-            Cancel {orderNumber}? Reserved warehouse inventory will be restored.
-            This action cannot be undone.
+            {accepted
+              ? `Cancel ${orderNumber}? The supplier has already accepted it, so it will show as Cancel Order and the reserved stock goes back to the supplier.`
+              : `Cancel ${orderNumber}? The supplier has not accepted it yet.`}{" "}
+            This cannot be undone.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="gap-2">

@@ -184,6 +184,7 @@ export function RetailerPurchaseOrderDetail({
         open={showCancel}
         onOpenChange={setShowCancel}
         orderNumber={order.orderNumber}
+        accepted={order.status !== "pending"}
         pending={cancelMutation.isPending}
         onConfirm={() =>
           cancelMutation.mutate(

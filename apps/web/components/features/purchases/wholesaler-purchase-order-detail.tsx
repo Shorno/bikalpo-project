@@ -7,16 +7,16 @@ import {
   useWarehousePurchaseOrderDetail,
 } from "@/hooks/use-warehouse-purchase-orders";
 import {
+  PurchaseOrderDetailSkeleton,
+  PurchaseOrderDetailView,
+  PurchaseOrderNotFound,
+} from "./purchase-order-detail-view";
+import {
   type BatchDetails,
   CancelOrderDialog,
   ReceiveOrderDialog,
   ReceiveShipmentDialog,
 } from "./purchase-order-dialogs";
-import {
-  PurchaseOrderDetailSkeleton,
-  PurchaseOrderDetailView,
-  PurchaseOrderNotFound,
-} from "./purchase-order-detail-view";
 
 const CANCELLABLE_STATUSES = [
   "pending",
@@ -188,6 +188,7 @@ export function WholesalerPurchaseOrderDetail({
         open={showCancel}
         onOpenChange={setShowCancel}
         orderNumber={order.orderNumber}
+        accepted={order.status !== "pending"}
         pending={actions.cancel.isPending}
         onConfirm={() =>
           actions.cancel.mutate(order.id, {

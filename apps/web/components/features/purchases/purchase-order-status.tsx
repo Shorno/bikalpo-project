@@ -1,10 +1,12 @@
 import {
+  Ban,
   CheckCircle2,
   FileText,
   PackageCheck,
   RotateCcw,
   Send,
   Truck,
+  XCircle,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -41,6 +43,21 @@ const STATUS: Record<
     label: "Delivered",
     icon: <PackageCheck aria-hidden="true" className="size-3.5" />,
     className: "text-emerald-700 border-emerald-200 bg-emerald-50",
+  },
+  cancelled: {
+    label: "Cancelled",
+    icon: <XCircle aria-hidden="true" className="size-3.5" />,
+    className: "text-zinc-600 border-zinc-200 bg-zinc-50",
+  },
+  cancel_order: {
+    label: "Cancel Order",
+    icon: <Ban aria-hidden="true" className="size-3.5" />,
+    className: "text-red-700 border-red-200 bg-red-50",
+  },
+  rejected: {
+    label: "Rejected",
+    icon: <XCircle aria-hidden="true" className="size-3.5" />,
+    className: "text-red-700 border-red-200 bg-red-50",
   },
   returned: {
     label: "Returned",

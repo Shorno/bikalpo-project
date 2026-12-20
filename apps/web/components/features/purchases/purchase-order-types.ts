@@ -12,4 +12,7 @@ export const PURCHASE_ORDER_STATUSES: {
   { value: "invoiced", label: "Invoiced" },
   { value: "delivering", label: "Delivering" },
   { value: "delivered", label: "Delivered" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "cancel_order", label: "Cancel Order" },
+  { value: "rejected", label: "Rejected" },
 ];

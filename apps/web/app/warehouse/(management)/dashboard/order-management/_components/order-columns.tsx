@@ -21,6 +21,8 @@ export type OrderRow = {
   createdAt: string | Date;
   total: string | number;
   status: string;
+  /** Who cancelled (client rules 2026-12-20); null on older orders. */
+  cancelKind?: string | null;
   itemCount: number;
   /** Units ordered (edited quantity where the wholesaler changed it). */
   quantity: number;
@@ -49,6 +51,20 @@ export type OrderRow = {
 /* ── Helpers ──────────────────────────────────────────────── */
 
 function statusBadge(order: OrderRow) {
+  // The customer's cancel before Accept is "Cancelled", after Accept
+  // "Cancel Order"; only the wholesaler's own refusal reads "Rejected".
+  if (order.status === "cancelled" && order.cancelKind === "cancelled")
+    return {
+      label: "Cancelled",
+      className: "border-zinc-200 bg-zinc-50 text-zinc-600",
+      icon: XCircle,
+    };
+  if (order.status === "cancelled" && order.cancelKind === "cancel_order")
+    return {
+      label: "Cancel Order",
+      className: "border-red-200 bg-red-50 text-red-700",
+      icon: XCircle,
+    };
   if (order.status === "cancelled")
     return {
       label: "Rejected",
