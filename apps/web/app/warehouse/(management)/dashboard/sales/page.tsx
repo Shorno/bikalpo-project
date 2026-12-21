@@ -17,6 +17,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
+import { SaleInfo } from "@/components/features/sales/sale-info";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import {
   Amount,
@@ -581,36 +582,19 @@ function SalesDetailPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-muted/20">
         <div className="flex w-full flex-col gap-3 p-4">
-          <Panel title="Sales Information">
-            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 sm:[&>div]:grid-cols-[6.5rem_minmax(0,1fr)]">
-              <Field label="Invoice" mono>
-                {invoiceNum}
-              </Field>
-              <Field label="Order Ref" mono>
-                {detail.source?.orderId || "—"}
-              </Field>
-              <Field label="Customer">
-                {detail.basic?.customerName ?? "—"}
-                {detail.basic?.phone ? (
-                  <span className="text-muted-foreground">
-                    {" "}
-                    ({detail.basic.phone})
-                  </span>
-                ) : null}
-              </Field>
-              <Field label="Source">{detail.basic?.salesType ?? "—"}</Field>
-              <Field label="Invoice Date">
-                {detail.basic?.date ? formatDateTime(detail.basic.date) : "—"}
-              </Field>
-              <Field label="Estimate Ref" mono>
-                {detail.source?.estimateRef || "—"}
-              </Field>
-              <Field label="Salesman">
-                {detail.basic?.salesman || "Not assigned"}
-              </Field>
-              <Field label="Status">{detail.status ?? status}</Field>
-            </dl>
-          </Panel>
+          <SaleInfo
+            data={{
+              id: invoiceNum,
+              customer: detail.basic?.customerName ?? "—",
+              customerCode: detail.basic?.customerCode,
+              mobile: detail.basic?.phone,
+              date: detail.basic?.date,
+              reference: detail.basic?.reference,
+              location: detail.basic?.location,
+              payment: detail.basic?.payment,
+              status: detail.status ?? status,
+            }}
+          />
 
           <Panel title="Product Details" flush>
             {items.length === 0 ? (

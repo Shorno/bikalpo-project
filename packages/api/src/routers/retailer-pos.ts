@@ -44,6 +44,11 @@ import {
   resolveOwnerPosSaleLines,
 } from "../services/owner-pos-store";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
+import {
+  saleCustomerCode,
+  saleLocation,
+  salePaymentLabel,
+} from "../services/sale-info";
 import { shopTenantId } from "../shop-portal-scope";
 
 const adjustmentSchema = z.object({
@@ -938,11 +943,39 @@ export const retailerPosRouter = {
           payments: { orderBy: [posPayment.paidAt] },
           soldBy: { columns: { id: true, name: true } },
           voidedBy: { columns: { id: true, name: true } },
+          customer: {
+            columns: {
+              id: true,
+              isDefault: true,
+              linkedUserId: true,
+              address: true,
+            },
+          },
         },
       });
       if (!sale)
         throw new ORPCError("NOT_FOUND", { message: "POS Sale not found" });
+      const methodLabel =
+        sale.paymentMethod === "online"
+          ? "Online Payment"
+          : sale.paymentMethod.charAt(0).toUpperCase() +
+            sale.paymentMethod.slice(1);
       return {
+        // The Info block of the client's Sales View (2026-12-21).
+        info: {
+          customerCode: await saleCustomerCode({ posCustomer: sale.customer }),
+          location: saleLocation([
+            sale.customerAddress ?? sale.customer?.address,
+          ]),
+          reference:
+            sale.payments.find((payment) => payment.transactionRef)
+              ?.transactionRef ?? null,
+          payment: salePaymentLabel(
+            Number(sale.total) || 0,
+            Number(sale.paid) || 0,
+            methodLabel,
+          ),
+        },
         sale: {
           ...sale,
           items: sale.items.map(({ product, ...item }) => ({

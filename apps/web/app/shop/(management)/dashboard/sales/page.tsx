@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import { SaleInfo } from "@/components/features/sales/sale-info";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -210,27 +211,24 @@ export default function RetailerSalesPage() {
       ) : (
         detailQuery.data && (
           <div className="space-y-5 p-5">
-            <div className="rounded-2xl bg-[#10241d] p-5 text-white">
-              <div className="text-sm text-white/60">Total</div>
-              <div className="mt-1 text-3xl font-semibold">
-                BDT {money(detailQuery.data.sale.total)}
-              </div>
-              <div className="mt-4 flex gap-2">
-                <StatusBadge
-                  status={
-                    detailQuery.data.sale.status === "cancelled"
-                      ? "cancelled"
-                      : Number(detailQuery.data.sale.due) > 0
-                        ? "due"
-                        : "completed"
-                  }
-                  dark
-                />
-                <span className="text-sm text-white/60">
-                  {detailQuery.data.sale.customerName}
-                </span>
-              </div>
-            </div>
+            <SaleInfo
+              data={{
+                id: detailQuery.data.sale.invoiceNo,
+                customer: detailQuery.data.sale.customerName,
+                customerCode: detailQuery.data.info.customerCode,
+                mobile: detailQuery.data.sale.customerPhone,
+                date: detailQuery.data.sale.createdAt,
+                reference: detailQuery.data.info.reference,
+                location: detailQuery.data.info.location,
+                payment: detailQuery.data.info.payment,
+                status:
+                  detailQuery.data.sale.status === "cancelled"
+                    ? "Cancelled"
+                    : Number(detailQuery.data.sale.due) > 0
+                      ? "Due"
+                      : "Completed",
+              }}
+            />
             <div>
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Items
@@ -300,6 +298,11 @@ export default function RetailerSalesPage() {
                 negative
               />
               <DetailRow label="VAT" value={detailQuery.data.sale.tax} />
+              <DetailRow
+                label="Total"
+                value={detailQuery.data.sale.total}
+                strong
+              />
               <DetailRow label="Paid" value={detailQuery.data.sale.paid} />
               <DetailRow
                 label="Outstanding"
@@ -649,7 +652,7 @@ export default function RetailerSalesPage() {
           open={selectedSaleId !== null}
           onOpenChange={(open) => !open && setSelectedSaleId(null)}
         >
-          <DialogContent className="flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+          <DialogContent className="flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
             <DialogHeader className="shrink-0 border-b px-5 py-4">
               <DialogTitle>Counter Sale</DialogTitle>
               <DialogDescription>

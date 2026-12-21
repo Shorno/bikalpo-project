@@ -16,6 +16,11 @@ import { and, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { warehouseProcedure } from "../index";
 import {
+	saleCustomerCode,
+	saleLocation,
+	salePaymentLabel,
+} from "../services/sale-info";
+import {
 	orderLineProductCode,
 	orderLineSaleType,
 	orderLineSize,
@@ -647,6 +652,14 @@ export const warehouseSalesRouter = {
 						payments: {
 							orderBy: [desc(warehousePosPayment.paidAt)],
 						},
+						customer: {
+							columns: {
+								id: true,
+								isDefault: true,
+								linkedUserId: true,
+								address: true,
+							},
+						},
 					},
 				});
 
@@ -662,7 +675,22 @@ export const warehouseSalesRouter = {
 					basic: {
 						invoiceNumber: sale.invoiceNo,
 						customerName: sale.customerName,
+						customerCode: await saleCustomerCode({
+							posCustomer: sale.customer,
+						}),
 						phone: sale.customerPhone,
+						location: saleLocation([
+							sale.customerAddress ?? sale.customer?.address,
+						]),
+						// A POS sale has no order: the Reference typed at the till.
+						reference:
+							sale.payments.find((payment) => payment.transactionRef)
+								?.transactionRef ?? null,
+						payment: salePaymentLabel(
+							toNumber(sale.total),
+							toNumber(sale.paid),
+							formatMethod(sale.paymentMethod),
+						),
 						salesType: "POS",
 						salesman: null,
 						date: sale.createdAt,
@@ -743,6 +771,7 @@ export const warehouseSalesRouter = {
 					order: true,
 					customer: {
 						columns: {
+							id: true,
 							name: true,
 							phoneNumber: true,
 							shopName: true,
@@ -847,7 +876,20 @@ export const warehouseSalesRouter = {
 						invoiceData.customer?.shopName ||
 						invoiceData.customer?.name ||
 						orderData.shippingName,
+					customerCode: await saleCustomerCode({
+						userId: invoiceData.customer?.id ?? orderData.userId,
+					}),
 					phone: invoiceData.customer?.phoneNumber || orderData.shippingPhone,
+					location: saleLocation([
+						orderData.shippingArea,
+						orderData.shippingCity,
+					]),
+					reference: orderData.orderNumber,
+					payment: salePaymentLabel(
+						total,
+						paid,
+						paymentHistory[0]?.method ?? null,
+					),
 					salesType: getOrderSourceLabel(orderData.orderSource),
 					salesman: estimateInfo?.salesmanName ?? null,
 					date: invoiceData.createdAt,
