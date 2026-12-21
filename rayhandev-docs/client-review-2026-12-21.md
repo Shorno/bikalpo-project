@@ -15,7 +15,7 @@ Client files used, all in Downloads: `Check out.pdf`, `Daybook.pdf` (both from 2
 | 4 | POS (W + R) | Bring back **Paid** beside Reference, with **Outstanding Balance** under it, as in `POS.pdf`. Customer gives 4,000 on 3,046.50: Outstanding shows the **negative** amount, which is the change to give back | Only Reference. The Paid box and Outstanding Balance were removed on 2026-12-20 as "always paid in full" (`owner-pos-screen.tsx:288`) | S |
 | 5 | Sidebar (W + R) | No POS in the sidebar. **Quick Entry** in Daybook links to POS | POS is in both sidebars (`shop-owner-sidebar.tsx:186`, `warehouse-sidebar.tsx:213`). Quick Entry has no POS link; W "Sale (POS)" opens a sale dialog instead (`daybook-kpi-page.tsx:422`) | XS |
 | 6 | All lists (W + R) | **30 rows** per page | 30 on Purchase Orders, W Orders, Customers, Suppliers, Estimates, Catalog. **20** on W Sales, R Sales, R Order List, Invoicing, delivery, damage, stock and carton pages. **10** on Products, Pricing, Sales Team, Support. **25** on Stock Overview | S |
-| 7 | Purchase Orders (W + R) | On a phone the search result is hidden below the overview. Remove the KPI overview so results come right after the search | Five metrics, a chart and three buttons always sit between the filters and the list (`purchase-order-list-view.tsx:163-179`) | XS |
+| 7 | Purchase Orders (W + R) | On a phone the search result is hidden below the overview. Hide the overview on a phone while the search has text; it stays on desktop and when not searching (user, 2026-12-22) | Five metrics, a chart and three buttons always sit between the filters and the list (`purchase-order-list-view.tsx:163-179`) | XS |
 | 8 | R Order List (consumer orders) | No KPI. Same filters and footer as W Orders. 30 per page | 4 KPI cards (three of them count only the current page), one status filter, 20 per page (`shop/.../incoming-orders/page.tsx:50-131`) | S |
 | 9 | R Sales | No KPI. Same filters and footer as W Sales. 30 per page | 4 KPI cards, own filter set, 20 per page; online sales cannot be opened (`shop/.../sales/page.tsx:105, 412-505, 586`) | S |
 | 10 | Create Return | Only the **Invoice** option. Remove **Order** | Three choices: Invoice, Order, No reference (`buyer-create-return-form.tsx:169-173`) | XS |
@@ -74,7 +74,7 @@ Client files used, all in Downloads: `Check out.pdf`, `Daybook.pdf` (both from 2
 
 ## Open questions
 - Item 4: if Paid is left empty, treat the sale as paid in full? (Suggested: yes. Paid below the total cannot be completed.)
-- Item 7: remove KPI blocks only from the pages named (Purchase Orders, R Order List, R Sales), or from every list page? About 25 more have them.
+- Item 7: done on the other list pages too (user, 2026-12-22): number cards hide on a phone while searching, always show on desktop.
 - Item 10: does "only invoice" also remove No reference? (Transcript says yes.)
 - Item 12: one store picture for Follow and My Store (suggested), or a separate wide cover too?
 - Item 14: Online Banking or Online Payment as the name? Rony said both.

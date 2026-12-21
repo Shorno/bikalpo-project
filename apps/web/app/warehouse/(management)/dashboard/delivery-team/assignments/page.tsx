@@ -45,6 +45,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import { getAssignmentColumns } from "./_components/assignment-columns";
@@ -293,7 +294,7 @@ export default function DeliveryTeamAssignmentsPage() {
         </div>
       </div>
 
-      <DashboardKpiGrid className="sm:grid-cols-2 xl:grid-cols-4">
+      <DashboardKpiGrid className={`sm:grid-cols-2 xl:grid-cols-4 ${hideOnPhoneWhileSearching(search)}`}>
         {kpiConfig.map((cfg) => {
           const Icon = cfg.icon;
           return (

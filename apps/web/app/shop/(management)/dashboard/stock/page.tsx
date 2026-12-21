@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { orpc } from "@/utils/orpc";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 type StockStatus = "in_stock" | "low_stock" | "out_of_stock";
 type ConfigurationFilter = "all" | "needs_admin_variant_setup";
@@ -302,7 +303,7 @@ export default function RetailerStockPage() {
 
       <section
         aria-label="Inventory summary"
-        className="grid overflow-hidden rounded-lg border bg-background sm:grid-cols-2 xl:grid-cols-4"
+        className={`grid overflow-hidden rounded-lg border bg-background sm:grid-cols-2 xl:grid-cols-4 ${hideOnPhoneWhileSearching(search)}`}
       >
         <SummaryMetric
           label="Active products"
@@ -335,7 +336,7 @@ export default function RetailerStockPage() {
         dashboard.stockStatus.missingThreshold > 0 ||
         dashboard.configurationIssueCount > 0) && (
         <section
-          className="grid gap-3 lg:grid-cols-3"
+          className={`grid gap-3 lg:grid-cols-3 ${hideOnPhoneWhileSearching(search)}`}
           aria-label="Configuration notices"
         >
           {dashboard.summary.unpricedStockVariantCount > 0 && (

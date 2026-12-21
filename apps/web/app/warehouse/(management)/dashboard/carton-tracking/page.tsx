@@ -17,6 +17,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { orpc } from "@/utils/orpc";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 // ─── KPI Card ──────────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ export default function CartonTrackingPage() {
       </div>
 
       {/* ── KPI Cards ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className={`grid grid-cols-2 md:grid-cols-4 gap-3 ${hideOnPhoneWhileSearching(search)}`}>
         <KpiCard
           label="Total Products"
           value={kpi.totalProducts.toLocaleString()}

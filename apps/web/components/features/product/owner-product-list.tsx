@@ -20,13 +20,13 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
-import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
-import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
-import { OwnerProductKpiCards } from "@/components/features/product/owner-product-kpis";
 import {
   type FetchPrintLabels,
   PrintLabelsDialog,
 } from "@/components/features/labels/print-labels-dialog";
+import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
+import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
+import { OwnerProductKpiCards } from "@/components/features/product/owner-product-kpis";
 import { SetupTableFooter } from "@/components/features/product-setup/setup-table-footer";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +38,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 import { cn } from "@/lib/utils";
 
 /**
@@ -219,10 +220,12 @@ export function OwnerProductList({
         </div>
       </header>
 
-      <OwnerProductKpiCards
-        queryKey={[...queryKey, "kpis"]}
-        fetchKpis={fetchKpis}
-      />
+      <div className={hideOnPhoneWhileSearching(search)}>
+        <OwnerProductKpiCards
+          queryKey={[...queryKey, "kpis"]}
+          fetchKpis={fetchKpis}
+        />
+      </div>
 
       <CatalogFilterPanel
         search={search}

@@ -16,13 +16,18 @@ import {
   Plus,
   PlusCircle,
   Search,
-  ShoppingCart,
   SlidersHorizontal,
   Trash2,
   UserPlus,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "sonner";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import { Button } from "@/components/ui/button";
@@ -89,6 +94,8 @@ type ProductCard = {
   price: number;
   variant: any;
 };
+
+const subscribeToNothing = () => () => {};
 
 function lineKey(line: { variantId: number; saleMode: SaleMode }) {
   return `${line.variantId}:${line.saleMode}`;
@@ -577,7 +584,14 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
   const activeFilters = Object.values(filters).filter(
     (value) => value !== "all",
   ).length;
-  const cashierName = session?.user?.name ?? "";
+  // The browser may already know the session while the server HTML has none,
+  // so the name waits until the page has hydrated.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
+  const cashierName = hydrated ? (session?.user?.name ?? "") : "";
 
   return (
     <div className="flex flex-col gap-4">
@@ -795,20 +809,17 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
         </section>
 
         {/* No scroll of its own (client 2026-12-20): the cart grows and the
-            page scrolls. */}
-        <aside className="space-y-4 rounded-xl border bg-card p-4">
-          <h2 className="text-sm font-semibold">Order details</h2>
-
-          <div className="rounded-lg border">
-            <div className="flex items-center justify-between border-b px-3 py-2">
-              <span className="inline-flex items-center gap-2 text-sm font-medium">
-                <ShoppingCart className="size-4" /> Current sale
-              </span>
+            page scrolls. One card in sections split by full-width lines, with
+            no boxes inside it. */}
+        <aside className="divide-y rounded-xl border bg-card">
+          <div className="divide-y">
+            <div className="flex min-h-12 items-center justify-between px-4">
+              <h2 className="text-sm font-semibold">Order details</h2>
               {cart.length > 0 && (
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                  className="-mr-2 h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
                   onClick={resetCart}
                 >
                   <Trash2 className="size-3.5" /> Clear
@@ -816,13 +827,13 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
               )}
             </div>
             {cart.length === 0 ? (
-              <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
                 Tap a product to add it.
               </p>
             ) : (
               <div className="divide-y">
                 {cart.map((line) => (
-                  <div key={lineKey(line)} className="space-y-2 px-3 py-2.5">
+                  <div key={lineKey(line)} className="space-y-2 px-4 py-3">
                     <div className="flex items-start gap-2">
                       <span className="min-w-0 flex-1 text-sm font-medium leading-snug">
                         {line.productName} - {SALE_MODE_LABEL[line.saleMode]}
@@ -839,7 +850,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                         <X className="size-4" />
                       </button>
                     </div>
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(9.5rem,auto)] items-center gap-2">
                       <span className="truncate text-xs tabular-nums text-muted-foreground">
                         {line.productCode ?? ""}
                       </span>
@@ -868,7 +879,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                           <Plus className="size-3.5" />
                         </button>
                       </div>
-                      <span className="text-right text-xs tabular-nums text-muted-foreground">
+                      <span className="whitespace-nowrap text-right text-xs font-medium tabular-nums">
                         {line.quantity} {line.unitLabel} / BDT{" "}
                         {formatMoney(line.unitPrice)}
                       </span>
@@ -879,7 +890,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
             )}
           </div>
 
-          <div>
+          <div className="p-4">
             <div className="flex items-center gap-2">
               <Popover
                 open={customerPickerOpen}
@@ -977,7 +988,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
             </div>
           </div>
 
-          <div className="space-y-0.5 border-y py-3 text-sm">
+          <div className="space-y-0.5 bg-muted/40 px-4 py-3 text-sm">
             <SummaryRow label="Sub-total" value={subtotal} />
             <SummaryRow label="Discount" value={-discountAmount} muted />
             {offer && (
@@ -1021,134 +1032,138 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
             </div>
           </div>
 
-          <div>
-            <Label className="mb-1.5 block text-xs">Payment method</Label>
-            {/* Cash, Online Payment, Bank; Cash by default (client 2026-12-20). */}
-            <div className="grid grid-cols-3 gap-2">
-              {PAYMENT_METHODS.map(({ value: method, label }) => (
-                <Button
-                  key={method}
-                  type="button"
-                  size="sm"
-                  variant={paymentMethod === method ? "default" : "outline"}
-                  aria-pressed={paymentMethod === method}
-                  onClick={() => setPaymentMethod(method)}
-                  className="text-xs"
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-          </div>
-
-          {isWarehouse && (
+          <div className="space-y-4 p-4">
             <div>
-              <Label htmlFor="pos-account" className="mb-1.5 block text-xs">
-                Paid into
-              </Label>
-              {methodAccounts.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No{" "}
-                  {PAYMENT_METHODS.find(
-                    (method) => method.value === paymentMethod,
-                  )?.label.toLowerCase()}{" "}
-                  account yet. Add one in Finance.
-                </p>
-              ) : (
-                <Select
-                  value={chosenAccountId ? String(chosenAccountId) : ""}
-                  onValueChange={(value) => setPaymentAccountId(Number(value))}
-                >
-                  <SelectTrigger id="pos-account" className="h-9 w-full">
-                    <SelectValue placeholder="Pick an account" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {methodAccounts.map((account) => (
-                      <SelectItem key={account.id} value={String(account.id)}>
-                        {account.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
+              <Label className="mb-1.5 block text-xs">Payment method</Label>
+              {/* Cash, Online Payment, Bank; Cash by default (client 2026-12-20). */}
+              <div className="grid grid-cols-3 gap-2">
+                {PAYMENT_METHODS.map(({ value: method, label }) => (
+                  <Button
+                    key={method}
+                    type="button"
+                    size="sm"
+                    variant={paymentMethod === method ? "default" : "outline"}
+                    aria-pressed={paymentMethod === method}
+                    onClick={() => setPaymentMethod(method)}
+                    className="text-xs"
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
             </div>
-          )}
 
-          {/* Paid | Reference, then the balance (client POS.pdf, 2026-12-21). */}
-          <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-2">
+            {isWarehouse && (
               <div>
-                <Label htmlFor="pos-paid" className="mb-1.5 block text-xs">
-                  Paid
+                <Label htmlFor="pos-account" className="mb-1.5 block text-xs">
+                  Paid into
                 </Label>
-                <Input
-                  id="pos-paid"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={paidInput}
-                  onChange={(event) => setPaidInput(event.target.value)}
-                  placeholder={formatMoney(total)}
-                  aria-describedby="pos-outstanding"
-                  className="tabular-nums"
-                />
+                {methodAccounts.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No{" "}
+                    {PAYMENT_METHODS.find(
+                      (method) => method.value === paymentMethod,
+                    )?.label.toLowerCase()}{" "}
+                    account yet. Add one in Finance.
+                  </p>
+                ) : (
+                  <Select
+                    value={chosenAccountId ? String(chosenAccountId) : ""}
+                    onValueChange={(value) =>
+                      setPaymentAccountId(Number(value))
+                    }
+                  >
+                    <SelectTrigger id="pos-account" className="h-9 w-full">
+                      <SelectValue placeholder="Pick an account" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {methodAccounts.map((account) => (
+                        <SelectItem key={account.id} value={String(account.id)}>
+                          {account.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
-              <div>
-                <Label htmlFor="pos-ref" className="mb-1.5 block text-xs">
-                  Reference
-                </Label>
-                <Input
-                  id="pos-ref"
-                  value={transactionRef}
-                  onChange={(event) => setTransactionRef(event.target.value)}
-                  placeholder="Optional"
-                />
-              </div>
-            </div>
-            <div id="pos-outstanding" className="text-sm">
-              <div className="flex items-center justify-between">
-                <span>Outstanding Balance</span>
-                <span
-                  className={cn(
-                    "font-medium tabular-nums",
-                    outstanding > 0 && "text-amber-700 dark:text-amber-400",
-                  )}
-                >
-                  {outstanding < 0 ? "− " : ""}BDT{" "}
-                  {formatMoney(Math.abs(outstanding))}
-                </span>
-              </div>
-              {paidProblem ? (
-                <p className="mt-1 text-xs text-destructive">{paidProblem}</p>
-              ) : outstanding < 0 ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Give back BDT {formatMoney(-outstanding)} change.
-                </p>
-              ) : null}
-            </div>
-          </div>
+            )}
 
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              className="flex-1"
-              disabled={
-                !canCreateSale || cart.length === 0 || holdMutation.isPending
-              }
-              onClick={() => holdMutation.mutate()}
-            >
-              Hold
-            </Button>
-            <Button
-              className="flex-[1.6]"
-              disabled={
-                !canCreateSale || !canComplete || checkoutMutation.isPending
-              }
-              onClick={() => checkoutMutation.mutate()}
-            >
-              {checkoutMutation.isPending ? "Completing…" : "Complete sale"}
-            </Button>
+            {/* Paid | Reference, then the balance (client POS.pdf, 2026-12-21). */}
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <Label htmlFor="pos-paid" className="mb-1.5 block text-xs">
+                    Paid
+                  </Label>
+                  <Input
+                    id="pos-paid"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={paidInput}
+                    onChange={(event) => setPaidInput(event.target.value)}
+                    placeholder={formatMoney(total)}
+                    aria-describedby="pos-outstanding"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="pos-ref" className="mb-1.5 block text-xs">
+                    Reference
+                  </Label>
+                  <Input
+                    id="pos-ref"
+                    value={transactionRef}
+                    onChange={(event) => setTransactionRef(event.target.value)}
+                    placeholder="Optional"
+                  />
+                </div>
+              </div>
+              <div id="pos-outstanding" className="text-sm">
+                <div className="flex items-center justify-between">
+                  <span>Outstanding Balance</span>
+                  <span
+                    className={cn(
+                      "font-medium tabular-nums",
+                      outstanding > 0 && "text-amber-700 dark:text-amber-400",
+                    )}
+                  >
+                    {outstanding < 0 ? "− " : ""}BDT{" "}
+                    {formatMoney(Math.abs(outstanding))}
+                  </span>
+                </div>
+                {paidProblem ? (
+                  <p className="mt-1 text-xs text-destructive">{paidProblem}</p>
+                ) : outstanding < 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Give back BDT {formatMoney(-outstanding)} change.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="flex-1"
+                disabled={
+                  !canCreateSale || cart.length === 0 || holdMutation.isPending
+                }
+                onClick={() => holdMutation.mutate()}
+              >
+                Hold
+              </Button>
+              <Button
+                className="flex-[1.6]"
+                disabled={
+                  !canCreateSale || !canComplete || checkoutMutation.isPending
+                }
+                onClick={() => checkoutMutation.mutate()}
+              >
+                {checkoutMutation.isPending ? "Completing…" : "Complete sale"}
+              </Button>
+            </div>
           </div>
         </aside>
       </main>

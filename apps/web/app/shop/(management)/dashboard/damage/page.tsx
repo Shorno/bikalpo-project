@@ -35,6 +35,7 @@ import {
   useDamageEntryDetail,
   useDamageSummary,
 } from "@/hooks/use-shop-owner-api";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 /** The entry's details in a modal (client, 2026-11-28). */
 function ShopDamageDetail({
@@ -198,7 +199,9 @@ export default function DamageListPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-3 gap-3 ${hideOnPhoneWhileSearching(search)}`}
+      >
         <KPICard
           label="Total Damage"
           value={`${summary?.totalDamageQty ?? 0} Items`}

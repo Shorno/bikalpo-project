@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { orpc } from "@/utils/orpc";
 import { BackLink } from "@/components/navigation/back-link";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 const WH = "/warehouse/dashboard";
 const PAGE_SIZE = 30;
@@ -170,7 +171,7 @@ export default function InventoryCategoryDetailPage() {
               Products in this category, grouped at total stock level
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:flex">
+          <div className={`grid grid-cols-2 gap-3 sm:flex ${hideOnPhoneWhileSearching(search)}`}>
             <SummaryPill
               icon={Package}
               label="Products"

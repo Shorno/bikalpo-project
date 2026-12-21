@@ -26,7 +26,7 @@ export function FulfillmentDesk({
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-7xl space-y-6 pb-12">
+    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 pb-12">
       <header className="rounded-2xl border bg-gradient-to-br from-white via-white to-emerald-50/60 p-5 shadow-sm sm:p-7">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-3xl">
@@ -140,7 +140,7 @@ export function FulfillmentPanel({
 }) {
   return (
     <Card className="overflow-hidden shadow-none">
-      <CardHeader className="flex flex-row items-center justify-between gap-4 border-b bg-slate-50/60">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4 border-b bg-slate-50/60">
         <CardTitle className="text-base">{title}</CardTitle>
         {actions}
       </CardHeader>

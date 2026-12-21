@@ -35,6 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 import { orpc } from "@/utils/orpc";
 
 const TYPE_LABELS: Record<string, string> = {
@@ -294,7 +295,9 @@ export default function WarehouseDamagePage() {
         </div>
       </section>
 
-      <section className="grid gap-3 lg:grid-cols-3">
+      <section
+        className={`grid gap-3 lg:grid-cols-3 ${hideOnPhoneWhileSearching(search)}`}
+      >
         <KpiCard
           eyebrow="Damaged stock"
           value={quantitySummary}

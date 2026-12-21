@@ -60,6 +60,7 @@ import {
   useConnectedStores,
   useRejectStoreRequest,
 } from "@/hooks/use-warehouse-connections";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 // ────────────────────────────────────────────────────────────────
 // Helpers
@@ -158,7 +159,7 @@ export default function ConnectedStoresPage() {
       </div>
 
       {/* ── KPI Overview ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-2 md:grid-cols-4 gap-4 ${hideOnPhoneWhileSearching(search)}`}>
         {/* Total Stores */}
         <Card className="border-blue-100 bg-blue-50/40">
           <CardContent className="p-4 flex items-center gap-3">

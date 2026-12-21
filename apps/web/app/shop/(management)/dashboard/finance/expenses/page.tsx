@@ -17,6 +17,7 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 import { orpc } from "@/utils/orpc";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 type ExpenseCategory = { id: number; name: string; slug: string };
 
@@ -123,7 +124,7 @@ export default function ExpensesPage() {
       </div>
 
       {/* Summary Card */}
-      <div className="bg-gradient-to-r from-red-50 to-orange-50 border border-red-200 rounded-xl p-5">
+      <div className={`bg-gradient-to-r from-red-50 to-orange-50 border border-red-200 rounded-xl p-5 ${hideOnPhoneWhileSearching(search)}`}>
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs text-red-600 font-medium uppercase tracking-wide">Total Expenses</p>

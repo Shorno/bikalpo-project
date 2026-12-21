@@ -94,6 +94,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { orpc } from "@/utils/orpc";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 interface AssignedArea {
   id: number;
@@ -1081,7 +1082,7 @@ function SalesTeamClient({
         </DialogContent>
       </Dialog>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 lg:grid-cols-4 ${hideOnPhoneWhileSearching(globalFilter)}`}>
         <MetricCard label="Total Staff" value={stats.total} icon={Users} />
         <MetricCard
           label="Assigned Salesmen"

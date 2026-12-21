@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -40,6 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { authClient } from "@/lib/auth-client";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
@@ -446,6 +447,9 @@ export default function WarehouseLowStockPage() {
       threshold,
       deferredSearch,
     ],
+    // Keep the list on screen while a new search loads, so the search box
+    // stays put as you type.
+    placeholderData: keepPreviousData,
     queryFn: () =>
       (orpc.stockOverview as any).getLowStockProducts.call({
         ownerType: "warehouse",
@@ -537,7 +541,7 @@ export default function WarehouseLowStockPage() {
         </div>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className={`grid gap-3 sm:grid-cols-3 ${hideOnPhoneWhileSearching(search)}`}>
             <SummaryCard
               label="Low products"
               value={data?.summary.products ?? 0}

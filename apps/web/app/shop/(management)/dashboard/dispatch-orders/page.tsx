@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRetailDispatchOrders } from "@/hooks/use-shop-owner-api";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 import { RetailerDispatchModal } from "./_components/retailer-dispatch-modal";
 
 const money = new Intl.NumberFormat("en-BD", {
@@ -64,31 +65,33 @@ export default function RetailDispatchOrdersPage() {
       title="Dispatch Orders"
       description="Turn each approved consumer order into one full invoice. Choose delivery or self pickup here; pickup is completed with a consumer OTP at the shop."
     >
-      <FulfillmentKpis
-        items={[
-          {
-            label:
-              view === "ready_for_dispatch"
-                ? "Awaiting invoice"
-                : "Invoiced orders",
-            value: orders.length,
-            icon: FileText,
-            tone: view === "ready_for_dispatch" ? "amber" : "emerald",
-          },
-          {
-            label: "Full invoice only",
-            value: "100%",
-            icon: FileCheck2,
-            tone: "blue",
-          },
-          {
-            label: "Fulfillment options",
-            value: query.data?.pickupAvailable ? "2" : "1",
-            icon: Store,
-            tone: "emerald",
-          },
-        ]}
-      />
+      <div className={hideOnPhoneWhileSearching(search)}>
+        <FulfillmentKpis
+          items={[
+            {
+              label:
+                view === "ready_for_dispatch"
+                  ? "Awaiting invoice"
+                  : "Invoiced orders",
+              value: orders.length,
+              icon: FileText,
+              tone: view === "ready_for_dispatch" ? "amber" : "emerald",
+            },
+            {
+              label: "Full invoice only",
+              value: "100%",
+              icon: FileCheck2,
+              tone: "blue",
+            },
+            {
+              label: "Fulfillment options",
+              value: query.data?.pickupAvailable ? "2" : "1",
+              icon: Store,
+              tone: "emerald",
+            },
+          ]}
+        />
+      </div>
       <FulfillmentPanel
         title="Dispatch queue"
         actions={

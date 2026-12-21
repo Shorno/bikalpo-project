@@ -52,6 +52,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import { getDeliveryColumns } from "./_components/delivery-columns";
@@ -390,7 +391,7 @@ export default function DeliveryManagementPage() {
         </Link>
       </div>
 
-      <DashboardKpiGrid className="sm:grid-cols-2 xl:grid-cols-4">
+      <DashboardKpiGrid className={`sm:grid-cols-2 xl:grid-cols-4 ${hideOnPhoneWhileSearching(search)}`}>
         {kpiConfig.map((cfg) => {
           const isActive = kpi === cfg.key;
           const Icon = cfg.icon;

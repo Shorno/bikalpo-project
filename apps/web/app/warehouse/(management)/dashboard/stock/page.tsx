@@ -20,6 +20,7 @@ import { useDeferredValue, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { orpc } from "@/utils/orpc";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 const WAREHOUSE_DASHBOARD = "/warehouse/dashboard";
 
@@ -299,7 +300,10 @@ export default function StockOverviewDashboard() {
         </div>
       </header>
 
-      <section aria-label="Inventory summary">
+      <section
+        aria-label="Inventory summary"
+        className={hideOnPhoneWhileSearching(search)}
+      >
         <div className="grid overflow-hidden rounded-lg border border-zinc-200 bg-white sm:grid-cols-2 xl:grid-cols-4">
           <SummaryMetric
             label="Active products"
@@ -333,7 +337,7 @@ export default function StockOverviewDashboard() {
         dashboard.stockStatus.missingThreshold > 0 ||
         dashboard.configurationIssueCount > 0) && (
         <section
-          className="grid gap-3 lg:grid-cols-3"
+          className={`grid gap-3 lg:grid-cols-3 ${hideOnPhoneWhileSearching(search)}`}
           aria-label="Configuration notices"
         >
           {dashboard.summary.unpricedStockVariantCount > 0 && (

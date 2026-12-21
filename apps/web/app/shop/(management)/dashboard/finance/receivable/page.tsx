@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
@@ -119,7 +120,7 @@ export default function ReceivablePage() {
         </p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className={`grid gap-3 sm:grid-cols-3 ${hideOnPhoneWhileSearching(search)}`}>
         <Metric
           icon={Users}
           label="Customers owing"

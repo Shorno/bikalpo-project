@@ -49,6 +49,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { hideOnPhoneWhileSearching } from "@/lib/phone-search";
 
 // ─── Types ─────────────────────────────────────────────────────
 
@@ -633,7 +634,7 @@ export default function UnitCartonPage() {
       </div>
 
       {/* ── Summary Cards ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className={`grid grid-cols-2 md:grid-cols-4 gap-3 ${hideOnPhoneWhileSearching(search)}`}>
         <SummaryCard
           label="Total Units"
           value={Math.round(summary.totalUnits).toLocaleString()}
@@ -662,7 +663,7 @@ export default function UnitCartonPage() {
 
       {/* ── Alert Panel ── */}
       {(showLooseAlert || (packingEfficiency < 30 && summary.totalUnits > 0)) && (
-        <div className="space-y-2">
+        <div className={`space-y-2 ${hideOnPhoneWhileSearching(search)}`}>
           {showLooseAlert && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center gap-2.5 text-sm text-amber-700">
               <AlertTriangle size={16} className="shrink-0" />
