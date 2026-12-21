@@ -176,12 +176,20 @@ export async function listOwnerReturns(input: {
         reason: row.reason,
         requestedByBuyer: row.requestedByBuyer,
         createdAt: row.createdAt,
+        // Searchable by product too (client: "Wholesaler / Product / PO ID").
+        productNames: (row.items ?? []).map((item) => item.productName),
       };
     })
     .filter(
       (row) =>
         !term ||
-        [row.returnNumber, row.invoiceNumber, row.orderNumber, row.party]
+        [
+          row.returnNumber,
+          row.invoiceNumber,
+          row.orderNumber,
+          row.party,
+          ...row.productNames,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(term),
@@ -327,7 +335,11 @@ export async function getOwnerReturnDetail(input: {
     refundNote: row.adminNotes,
     settlement: row.settlement,
     settlementAmount: row.settlementAmount == null ? null : num(row.settlementAmount),
-    // What the return refers to, as Return Ref on the client's return doc.
+    // The buyer's own Return Ref and Date from Create Return (client
+    // return.pdf); a seller-made return has neither.
+    returnRef: row.requestedByBuyer ? (row.returnRef ?? null) : null,
+    returnDate: row.requestedByBuyer ? (row.returnDate ?? null) : null,
+    // What the return refers to: its invoice, order or "No reference".
     reference: inv
       ? inv.invoiceNumber
       : row.referenceKind === "none"

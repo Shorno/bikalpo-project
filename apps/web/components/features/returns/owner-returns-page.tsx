@@ -89,7 +89,6 @@ export function OwnerReturnsPage({
   const [status, setStatus] = useState(ALL);
   const [name, setName] = useState(ALL);
   const [openId, setOpenId] = useState<number | null>(null);
-  const partyLabel = side === "sales" ? "customer" : "supplier";
   const buyerReturns = side === "purchase" && portal === "shopOwner";
   const sellerBuyerReturns = side === "sales" && portal === "warehouse";
 
@@ -141,26 +140,23 @@ export function OwnerReturnsPage({
     status: string;
     requestedByBuyer: boolean;
   }) => {
+    // A full page only while there is something to do; a finished return
+    // opens the View box, the same on both sides. Seller: Accept / Reject,
+    // Collect, then settle ("collected" means not settled yet).
     if (
       sellerBuyerReturns &&
       row.requestedByBuyer &&
-      ["pending", "approved", "collected", "refunded", "adjusted"].includes(
-        row.status,
-      )
+      ["pending", "approved", "collected"].includes(row.status)
     ) {
       router.push(`/dashboard/sales-returns/${row.id}`);
       return;
     }
+    // Buyer: keep editing a draft, or cancel a request still pending.
     if (buyerReturns && row.status === "draft") {
       router.push(`/dashboard/purchase-returns/${row.id}/edit`);
       return;
     }
-    if (
-      buyerReturns &&
-      ["pending", "approved", "collected", "rejected", "cancelled"].includes(
-        row.status,
-      )
-    ) {
+    if (buyerReturns && row.status === "pending") {
       router.push(`/dashboard/purchase-returns/${row.id}`);
       return;
     }
@@ -214,7 +210,11 @@ export function OwnerReturnsPage({
       <CatalogFilterPanel
         search={search}
         onSearchChange={setSearch}
-        searchPlaceholder={`Search return, invoice, order or ${partyLabel}`}
+        searchPlaceholder={
+          side === "purchase"
+            ? "Wholesaler / Product / PO ID"
+            : "Customer / Product / Order ID"
+        }
         hasFilters={hasFilters}
         onClear={() => {
           setSearch("");
@@ -223,13 +223,6 @@ export function OwnerReturnsPage({
           setName(ALL);
         }}
       >
-        <FilterSelect
-          compact={isMobile}
-          label="Date Range"
-          value={range}
-          options={DATE_RANGES}
-          onValueChange={setRange}
-        />
         <FilterSelect
           compact={isMobile}
           label="Status"
@@ -244,6 +237,13 @@ export function OwnerReturnsPage({
           options={nameOptions}
           onValueChange={setName}
         />
+        <FilterSelect
+          compact={isMobile}
+          label="Date Range"
+          value={range}
+          options={DATE_RANGES}
+          onValueChange={setRange}
+        />
       </CatalogFilterPanel>
 
       <div className="overflow-hidden rounded-lg border bg-card">
@@ -256,18 +256,20 @@ export function OwnerReturnsPage({
         >
           {isMobile ? (
             <colgroup>
-              <col className="w-[31%]" />
-              <col className="w-[21%]" />
-              <col className="w-[9%]" />
-              <col className="w-[17%]" />
+              <col className="w-[28%]" />
+              <col className="w-[20%]" />
+              <col className="w-[14%]" />
+              <col className="w-[16%]" />
               <col className="w-[22%]" />
             </colgroup>
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               <TableHead>Return ID</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead className="text-right">Item</TableHead>
+              <TableHead>
+                {side === "purchase" ? "Supplier" : "Customer"}
+              </TableHead>
+              <TableHead className="text-right">Items</TableHead>
               <TableHead className="text-right">Amount</TableHead>
               <TableHead className={isMobile ? "text-center" : "text-right"}>
                 {isMobile ? <span className="sr-only">Status</span> : "Status"}
@@ -326,9 +328,6 @@ export function OwnerReturnsPage({
                         ? row.returnNumber.replace(/^RET-/, "")
                         : row.returnNumber}
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {row.invoiceNumber}
-                    </span>
                   </TableCell>
                   <TableCell
                     className={cn(
@@ -338,13 +337,19 @@ export function OwnerReturnsPage({
                   >
                     {row.party}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {row.itemCount}
+                  <TableCell
+                    className={cn(
+                      "text-right tabular-nums",
+                      isMobile && "whitespace-normal leading-tight",
+                    )}
+                  >
+                    {itemsText(row)}
                   </TableCell>
+                  {/* A plain number, as on the client's return list. */}
                   <TableCell className="text-right tabular-nums">
-                    {isMobile
-                      ? row.amount.toLocaleString("en-IN")
-                      : money(row.amount)}
+                    {row.amount.toLocaleString("en-IN", {
+                      maximumFractionDigits: 2,
+                    })}
                   </TableCell>
                   {isMobile ? (
                     // Phone: the status as plain text; tapping the row opens
@@ -508,11 +513,26 @@ function ReturnDetail({
                     </span>
                   ) : null}
                 </Info>
-                <Info label="Date">{formatDateTime(detail.createdAt)}</Info>
+                <Info label="Date">
+                  {detail.returnDate
+                    ? new Date(
+                        `${detail.returnDate}T00:00:00`,
+                      ).toLocaleDateString("en-GB", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })
+                    : formatDateTime(detail.createdAt)}
+                </Info>
                 <Info label="Return Ref" mono>
-                  {detail.reference}
+                  {detail.returnRef ?? detail.reference}
                 </Info>
                 <Info label="Reason">{detail.reason}</Info>
+                {detail.returnRef ? (
+                  <Info label="Return from" mono>
+                    {detail.reference}
+                  </Info>
+                ) : null}
               </dl>
 
               <div className="overflow-hidden rounded-lg border">
@@ -732,21 +752,25 @@ function isCancelOrder(status: string, requestedByBuyer: boolean) {
   return status === "processed" && !requestedByBuyer;
 }
 
+/**
+ * The client's return list keeps statuses short: Pending, Approved,
+ * Completed, Rejected. Collected (picked up, not settled yet), Cancelled,
+ * Cancel Order (rules PDF) and the buyer's Draft are kept; Refund or
+ * Balance Adjust shows in the return's details.
+ */
 function statusLabel(status: string, requestedByBuyer: boolean) {
   if (isCancelOrder(status, requestedByBuyer)) return "Cancel Order";
   switch (status) {
     case "processed":
-      return "Returned";
+    case "refunded":
+    case "adjusted":
+      return "Completed";
     case "approved":
-      return "Accepted";
+      return "Approved";
     case "pending":
       return "Pending";
     case "collected":
       return "Collected";
-    case "refunded":
-      return "Refunded";
-    case "adjusted":
-      return "Adjusted";
     case "draft":
       return "Draft";
     case "rejected":
@@ -756,6 +780,22 @@ function statusLabel(status: string, requestedByBuyer: boolean) {
     default:
       return status.charAt(0).toUpperCase() + status.slice(1);
   }
+}
+
+/** "2 Items", "1 Item", or "Full Order" when a whole invoice came back. */
+function itemsText(row: {
+  itemCount: number;
+  returnType: string;
+  status: string;
+  requestedByBuyer: boolean;
+}) {
+  if (
+    row.returnType === "full" ||
+    isCancelOrder(row.status, row.requestedByBuyer)
+  ) {
+    return "Full Order";
+  }
+  return `${row.itemCount} ${row.itemCount === 1 ? "Item" : "Items"}`;
 }
 
 function money(value: number) {
