@@ -3,23 +3,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Banknote,
+  ChevronLeft,
+  ChevronRight,
   Eye,
-  FileText,
   Loader2,
   Printer,
-  ReceiptText,
-  Search,
-  ShoppingBag,
-  Store,
+  ShoppingCart,
   Undo2,
-  WalletCards,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
+import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { SaleInfo } from "@/components/features/sales/sale-info";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -45,6 +44,16 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useDebounce } from "@/hooks/use-debounce";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
@@ -66,19 +75,59 @@ function capitalize(value: string | null | undefined) {
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : "";
 }
 
+type SaleSource = "all" | "pos" | "online";
+type SaleStatus = "all" | "completed" | "due" | "cancelled";
+
+// 30 rows on every list (client 2026-12-21).
+const PAGE_SIZE = 30;
+
+// The same filters as the wholesaler's Sales (client 2026-12-21).
+const DATE_RANGES = [
+  { id: "today", name: "Today" },
+  { id: "this_week", name: "This Week" },
+  { id: "this_month", name: "This Month" },
+];
+
+const STATUSES = [
+  { id: "completed", name: "Completed" },
+  { id: "due", name: "Due" },
+  { id: "cancelled", name: "Cancelled" },
+];
+
+const SOURCES = [
+  { id: "pos", name: "POS" },
+  { id: "online", name: "Online Order" },
+];
+
+/** First day of the picked range as YYYY-MM-DD; a week starts on Sunday. */
+function rangeStart(range: string) {
+  const now = new Date();
+  const day =
+    range === "today"
+      ? now.getDate()
+      : range === "this_week"
+        ? now.getDate() - now.getDay()
+        : range === "this_month"
+          ? 1
+          : null;
+  if (day === null) return undefined;
+  const start = new Date(now.getFullYear(), now.getMonth(), day);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${start.getFullYear()}-${two(start.getMonth() + 1)}-${two(start.getDate())}`;
+}
+
+/**
+ * The retailer's Sales list, laid out like the wholesaler's (client
+ * 2026-12-21): no KPI cards; Invoice, Customer, Items, Total, View.
+ */
 export default function RetailerSalesPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [source, setSource] = useState<"all" | "pos" | "online">("all");
-  const [status, setStatus] = useState<
-    "all" | "completed" | "due" | "cancelled"
-  >("all");
-  const [payment, setPayment] = useState<
-    "all" | "cash" | "bank" | "online" | "due"
-  >("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const debouncedSearch = useDebounce(search.trim(), 300);
+  const [source, setSource] = useState<SaleSource>("all");
+  const [status, setStatus] = useState<SaleStatus>("all");
+  const [dateRange, setDateRange] = useState("all");
   const [selectedSaleId, setSelectedSaleId] = useState<number | null>(null);
   const isMobile = useIsMobile();
   const [linkedInvoiceNo, setLinkedInvoiceNo] = useState("");
@@ -95,22 +144,21 @@ export default function RetailerSalesPage() {
 
   const input = useMemo(
     () => ({
-      search: search || undefined,
+      search: debouncedSearch || undefined,
       source,
       status,
-      payment,
-      dateFrom: dateFrom || undefined,
-      dateTo: dateTo || undefined,
+      dateFrom: rangeStart(dateRange),
       page,
-      limit: 20,
+      limit: PAGE_SIZE,
     }),
-    [dateFrom, dateTo, page, payment, search, source, status],
+    [dateRange, debouncedSearch, page, source, status],
   );
   const salesQuery = useQuery(
     orpc.retailerPos.listSales.queryOptions({ input }),
   );
   // The client invoice, as Payment History opens it (Image, Print, PDF).
   const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [onlineInvoiceId, setOnlineInvoiceId] = useState<number | null>(null);
   const detailQuery = useQuery({
     ...orpc.retailerPos.getSale.queryOptions({
       input: { saleId: selectedSaleId ?? 0 },
@@ -202,7 +250,23 @@ export default function RetailerSalesPage() {
     onError: (error) => toast.error(error.message),
   });
 
-  const summary = salesQuery.data?.summary;
+  const rows = salesQuery.data?.rows ?? [];
+  const totalCount = salesQuery.data?.pagination.total ?? 0;
+  const totalPages = salesQuery.data?.pagination.pages ?? 1;
+  const hasFilters =
+    Boolean(search) ||
+    dateRange !== "all" ||
+    source !== "all" ||
+    status !== "all";
+  const filterChange = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setPage(1);
+  };
+  // A counter sale opens its detail; an online order opens its invoice.
+  const openRow = (row: (typeof rows)[number]) =>
+    row.kind === "pos"
+      ? setSelectedSaleId(row.id)
+      : setOnlineInvoiceId(row.id);
 
   const saleDetailBody = (
     <>
@@ -388,247 +452,214 @@ export default function RetailerSalesPage() {
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="mb-1 text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
-            Retail commerce
-          </div>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-950">
-            Sales desk
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Counter receipts and completed online orders in one commercial
-            record.
-          </p>
-        </div>
-        <Button asChild className="bg-emerald-700 hover:bg-emerald-800">
-          <a href="/dashboard/pos">
-            <ShoppingBag className="mr-2 h-4 w-4" /> Open POS
-          </a>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold tracking-tight">Sales</h1>
+        <Button asChild variant="outline" className="h-9 gap-2">
+          <Link href="/dashboard/pos">
+            <ShoppingCart className="size-4" />
+            POS Sale
+          </Link>
         </Button>
-      </div>
+      </header>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric
-          icon={ReceiptText}
-          label="Transactions"
-          value={String(summary?.count ?? 0)}
-          tone="slate"
+      <CatalogFilterPanel
+        search={search}
+        onSearchChange={filterChange(setSearch)}
+        searchPlaceholder="Search by invoice, customer or phone"
+        hasFilters={hasFilters}
+        onClear={() => {
+          setSearch("");
+          setDateRange("all");
+          setSource("all");
+          setStatus("all");
+          setPage(1);
+        }}
+      >
+        <FilterSelect
+          compact={isMobile}
+          label="Date Range"
+          value={dateRange}
+          options={DATE_RANGES}
+          onValueChange={filterChange(setDateRange)}
         />
-        <Metric
-          icon={WalletCards}
-          label="Gross sales"
-          value={`BDT ${money(summary?.total)}`}
-          tone="emerald"
+        <FilterSelect
+          compact={isMobile}
+          label="Status"
+          value={status}
+          options={STATUSES}
+          onValueChange={filterChange((v) => setStatus(v as SaleStatus))}
         />
-        <Metric
-          icon={Banknote}
-          label="Paid"
-          value={`BDT ${money(summary?.paid)}`}
-          tone="blue"
+        <FilterSelect
+          compact={isMobile}
+          label="Type"
+          value={source}
+          options={SOURCES}
+          onValueChange={filterChange((v) => setSource(v as SaleSource))}
         />
-        <Metric
-          icon={FileText}
-          label="Outstanding"
-          value={`BDT ${money(summary?.due)}`}
-          tone="amber"
-        />
-      </div>
+      </CatalogFilterPanel>
 
-      <section className="overflow-hidden rounded-2xl border bg-white shadow-sm">
-        <div className="border-b bg-slate-50/70 p-4">
-          <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_150px_150px_150px_150px_150px]">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Receipt, customer, phone, order…"
-                className="pl-9"
-              />
-            </div>
-            <FilterSelect
-              value={source}
-              onChange={(value) => {
-                setSource(value as typeof source);
-                setPage(1);
-              }}
-              label="All sources"
-              options={[
-                { value: "pos", label: "Counter Sale" },
-                { value: "online", label: "Online Order" },
-              ]}
-            />
-            <FilterSelect
-              value={status}
-              onChange={(value) => {
-                setStatus(value as typeof status);
-                setPage(1);
-              }}
-              label="All statuses"
-              options={[
-                { value: "completed", label: "Completed" },
-                { value: "due", label: "Due" },
-                { value: "cancelled", label: "Cancelled" },
-              ]}
-            />
-            <FilterSelect
-              value={payment}
-              onChange={(value) => {
-                setPayment(value as typeof payment);
-                setPage(1);
-              }}
-              label="All payments"
-              options={[
-                { value: "cash", label: "Cash" },
-                { value: "bank", label: "Bank" },
-                { value: "online", label: "Online Payment" },
-                { value: "due", label: "Due" },
-              ]}
-            />
-            <Input
-              type="date"
-              value={dateFrom}
-              onChange={(event) => setDateFrom(event.target.value)}
-              aria-label="Date from"
-            />
-            <Input
-              type="date"
-              value={dateTo}
-              onChange={(event) => setDateTo(event.target.value)}
-              aria-label="Date to"
-            />
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[880px] text-sm">
-            <thead className="border-b bg-white text-left text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-5 py-3 font-medium">Receipt</th>
-                <th className="px-5 py-3 font-medium">Customer</th>
-                <th className="px-5 py-3 font-medium">Source</th>
-                <th className="px-5 py-3 font-medium">Payment</th>
-                <th className="px-5 py-3 text-right font-medium">Total</th>
-                <th className="px-5 py-3 text-right font-medium">Due</th>
-                <th className="px-5 py-3 font-medium">Status</th>
-                <th className="px-5 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {salesQuery.isLoading ? (
-                <tr>
-                  <td colSpan={8} className="px-5 py-16 text-center">
-                    <Loader2 className="mx-auto h-6 w-6 animate-spin text-emerald-700" />
-                  </td>
-                </tr>
-              ) : (salesQuery.data?.rows.length ?? 0) === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-5 py-16 text-center">
-                    <Store className="mx-auto mb-3 h-9 w-9 text-slate-300" />
-                    <div className="font-medium">
-                      No sales match these filters
-                    </div>
-                    <div className="mt-1 text-xs text-slate-500">
-                      Complete a counter sale or clear the filters.
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                salesQuery.data?.rows.map((row) => (
-                  <tr key={row.key} className="hover:bg-slate-50/80">
-                    <td className="px-5 py-4">
-                      <div className="font-semibold text-slate-900">
-                        {row.invoiceNo}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {new Date(row.date).toLocaleString("en-BD")}
-                      </div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <div>{row.customerName}</div>
-                      <div className="text-xs text-slate-500">
-                        {row.customerPhone || "No phone"}
-                      </div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <Badge
-                        variant="outline"
-                        className={
-                          row.source === "pos"
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                            : "border-blue-200 bg-blue-50 text-blue-800"
-                        }
-                      >
-                        {row.sourceLabel}
-                      </Badge>
-                      {row.sourceRef && (
-                        <div className="mt-1 text-xs text-slate-500">
-                          {row.sourceRef}
-                        </div>
+      <section
+        aria-label="Sales list"
+        className="overflow-hidden rounded-lg border bg-card"
+      >
+        <Table
+          className={
+            isMobile
+              ? "table-fixed text-xs [&_td]:px-1.5 [&_th]:px-1.5"
+              : undefined
+          }
+        >
+          {isMobile ? (
+            <colgroup>
+              <col className="w-[37%]" />
+              <col className="w-[24%]" />
+              <col className="w-[13%]" />
+              <col className="w-[15%]" />
+              <col className="w-[11%]" />
+            </colgroup>
+          ) : null}
+          <TableHeader>
+            <TableRow className="bg-muted/40 hover:bg-muted/40">
+              <TableHead>Invoice</TableHead>
+              <TableHead>Customer</TableHead>
+              <TableHead className="text-right">Items</TableHead>
+              <TableHead className="text-right">Total</TableHead>
+              <TableHead className="text-right">
+                {isMobile ? <span className="sr-only">Action</span> : "Action"}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {salesQuery.isLoading ? (
+              Array.from({ length: 6 }, (_, index) => (
+                <TableRow key={index}>
+                  <TableCell colSpan={5}>
+                    <Skeleton className="h-5 w-full" />
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : salesQuery.isError ? (
+              <TableRow>
+                <TableCell
+                  colSpan={5}
+                  className="h-24 text-center text-muted-foreground"
+                >
+                  Sales could not be loaded.{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-foreground underline"
+                    onClick={() => salesQuery.refetch()}
+                  >
+                    Try again
+                  </button>
+                </TableCell>
+              </TableRow>
+            ) : rows.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={5}
+                  className="h-24 whitespace-normal text-center text-muted-foreground"
+                >
+                  {hasFilters
+                    ? "No sales match these filters."
+                    : "POS sales and delivered online orders will appear here."}
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((row) => (
+                <TableRow
+                  key={row.key}
+                  className="cursor-pointer"
+                  onClick={() => openRow(row)}
+                >
+                  <TableCell
+                    className={cn("tabular-nums", isMobile && "truncate")}
+                    title={row.invoiceNo}
+                  >
+                    {isMobile
+                      ? row.invoiceNo.replace(/^INV-/, "")
+                      : row.invoiceNo}
+                  </TableCell>
+                  <TableCell className="truncate" title={row.customerName}>
+                    {row.customerName}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {row.itemCount}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {/* An amber total = money still due. */}
+                    <span
+                      className={cn(
+                        "font-medium",
+                        row.due > 0 && "text-amber-700",
                       )}
-                    </td>
-                    <td className="px-5 py-4">{row.paymentLabel}</td>
-                    <td className="px-5 py-4 text-right font-semibold tabular-nums">
-                      BDT {money(row.total)}
-                    </td>
-                    <td className="px-5 py-4 text-right tabular-nums text-amber-700">
-                      {row.due > 0 ? `BDT ${money(row.due)}` : "—"}
-                    </td>
-                    <td className="px-5 py-4">
-                      <StatusBadge status={row.status} />
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      {row.kind === "pos" ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setSelectedSaleId(row.id)}
-                        >
-                          <Eye className="mr-1 h-3.5 w-3.5" /> View
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-slate-400">
-                          Order record
-                        </span>
+                      title={row.due > 0 ? `৳ ${money(row.due)} due` : undefined}
+                    >
+                      {isMobile
+                        ? row.total.toLocaleString("en-IN", {
+                            maximumFractionDigits: 0,
+                          })
+                        : `৳ ${row.total.toLocaleString("en-IN")}`}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <button
+                      type="button"
+                      aria-label={`View ${row.invoiceNo}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openRow(row);
+                      }}
+                      className={cn(
+                        "inline-flex items-center justify-center rounded-md border bg-background font-medium transition-colors hover:bg-muted",
+                        isMobile ? "size-7" : "h-8 px-2.5 text-xs",
                       )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex items-center justify-between border-t bg-slate-50/50 px-5 py-3 text-sm">
-          <span className="text-slate-500">
-            {salesQuery.data?.pagination.total ?? 0} results
-          </span>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page <= 1}
-              onClick={() => setPage((value) => value - 1)}
-            >
-              Previous
-            </Button>
-            <span className="grid min-w-9 place-items-center text-xs">
-              {page} / {salesQuery.data?.pagination.pages ?? 1}
+                    >
+                      {isMobile ? <Eye className="size-3.5" /> : "View"}
+                    </button>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+
+        {totalCount > 0 ? (
+          <footer className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-xs text-muted-foreground">
+            <span>
+              {(page - 1) * PAGE_SIZE + 1}-
+              {Math.min(page * PAGE_SIZE, totalCount)} of {totalCount}
             </span>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page >= (salesQuery.data?.pagination.pages ?? 1)}
-              onClick={() => setPage((value) => value + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+            {totalPages > 1 ? (
+              <nav aria-label="Pages" className="flex items-center gap-2">
+                <span className="tabular-nums">
+                  {page} / {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-7"
+                  disabled={page <= 1}
+                  onClick={() => setPage((value) => value - 1)}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-7"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((value) => value + 1)}
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </nav>
+            ) : null}
+          </footer>
+        ) : null}
       </section>
 
       {/* View only: full screen on phone, a compact modal on desktop. */}
@@ -781,99 +812,14 @@ export default function RetailerSalesPage() {
         </DialogContent>
       </Dialog>
       <InvoicePreviewDialog
-        invoiceId={null}
+        invoiceId={onlineInvoiceId}
         posSaleId={invoiceOpen ? selectedSaleId : null}
-        onClose={() => setInvoiceOpen(false)}
+        onClose={() => {
+          setInvoiceOpen(false);
+          setOnlineInvoiceId(null);
+        }}
       />
     </div>
-  );
-}
-
-function Metric({
-  icon: Icon,
-  label,
-  value,
-  tone,
-}: {
-  icon: typeof ReceiptText;
-  label: string;
-  value: string;
-  tone: "slate" | "emerald" | "blue" | "amber";
-}) {
-  const tones = {
-    slate: "bg-slate-100 text-slate-700",
-    emerald: "bg-emerald-100 text-emerald-800",
-    blue: "bg-blue-100 text-blue-800",
-    amber: "bg-amber-100 text-amber-800",
-  };
-  return (
-    <div className="rounded-2xl border bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            {label}
-          </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight">
-            {value}
-          </div>
-        </div>
-        <div className={cn("rounded-xl p-3", tones[tone])}>
-          <Icon className="h-5 w-5" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function FilterSelect({
-  value,
-  onChange,
-  label,
-  options,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  label: string;
-  options: Array<{ value: string; label: string }>;
-}) {
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">{label}</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-function StatusBadge({ status, dark }: { status: string; dark?: boolean }) {
-  const style =
-    status === "completed"
-      ? dark
-        ? "border-emerald-300/30 bg-emerald-300/15 text-emerald-100"
-        : "border-emerald-200 bg-emerald-50 text-emerald-800"
-      : status === "due"
-        ? dark
-          ? "border-amber-300/30 bg-amber-300/15 text-amber-100"
-          : "border-amber-200 bg-amber-50 text-amber-800"
-        : dark
-          ? "border-red-300/30 bg-red-300/15 text-red-100"
-          : "border-red-200 bg-red-50 text-red-800";
-  return (
-    <Badge variant="outline" className={style}>
-      {status === "due"
-        ? "Due"
-        : status === "cancelled"
-          ? "Cancelled"
-          : "Completed"}
-    </Badge>
   );
 }
 

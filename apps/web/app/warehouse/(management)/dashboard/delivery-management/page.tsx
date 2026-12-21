@@ -65,7 +65,7 @@ import type {
 } from "./_components/delivery-utils";
 import { InternalGroupModal } from "./_components/internal-group-modal";
 
-const PER_PAGE = 20;
+const PER_PAGE = 30;
 
 type DateFilter = "all" | "today" | "this_month";
 

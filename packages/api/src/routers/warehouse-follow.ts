@@ -20,6 +20,7 @@ import {
   warehouseProcedure,
 } from "../index";
 import { shopOrWarehouseOwnerScope, shopSessionUser } from "../shop-portal-scope";
+import { storePhotoInput } from "../store-photo";
 
 /**
  * Follow rules (client review 2026-12-12):
@@ -434,6 +435,20 @@ export const warehouseFollowRouter = {
             }
           : null,
       };
+    }),
+
+  /**
+   * The store picture from My Store's camera button (client 2026-12-21); it
+   * is the first photo on Follow.
+   */
+  updateMyStorePhoto: warehouseProcedure
+    .input(storePhotoInput)
+    .handler(async ({ context, input }) => {
+      await db
+        .update(user)
+        .set({ image: input.imageUrl })
+        .where(eq(user.id, context.session.user.id));
+      return { image: input.imageUrl };
     }),
 
   /** For the wholesaler's own My Store page. */

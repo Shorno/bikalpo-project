@@ -49,6 +49,8 @@ type SaleStatus = "all" | "completed" | "due" | "cancelled";
 type DateFilter = "today" | "this_week" | "this_month" | "all";
 
 const WH = "/warehouse/dashboard";
+// 30 rows on every list (client 2026-12-21).
+const PAGE_SIZE = 30;
 
 const dateOptions = [
   { id: "today", name: "Today" },
@@ -100,7 +102,7 @@ export default function WarehouseSalesPage() {
       status,
       payment: "all" as const,
       page,
-      limit: 20,
+      limit: PAGE_SIZE,
     }),
     [dateRange, saleType, status, debouncedSearch, page],
   );
@@ -124,8 +126,8 @@ export default function WarehouseSalesPage() {
   const pagination = data?.pagination;
   const totalPages = pagination?.totalPages ?? 1;
   const totalCount = pagination?.totalCount ?? 0;
-  const showFrom = totalCount > 0 ? (page - 1) * 20 + 1 : 0;
-  const showTo = Math.min(page * 20, totalCount);
+  const showFrom = totalCount > 0 ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const showTo = Math.min(page * PAGE_SIZE, totalCount);
   const hasFilters =
     Boolean(search) ||
     dateRange !== "all" ||
@@ -143,6 +145,7 @@ export default function WarehouseSalesPage() {
       Customer: row.customerName,
       Phone: row.customerPhone ?? "",
       Type: row.typeLabel,
+      Items: row.itemCount,
       Total: row.total,
       Paid: row.paid,
       Due: row.due,
@@ -374,8 +377,9 @@ function TableSkeleton() {
 }
 
 /**
- * Invoice · Customer · Type · Total · Action: Date and Paid are gone
- * (client 2026-12-18). The whole row opens the detail.
+ * Invoice · Customer · Items · Total · Action: Date and Paid are gone
+ * (client 2026-12-18), Items took the place of Type (client 2026-12-21; the
+ * Type filter stays). The whole row opens the detail.
  */
 function SalesTable({
   rows,
@@ -406,7 +410,7 @@ function SalesTable({
         <TableRow className="bg-muted/40 hover:bg-muted/40">
           <TableHead>Invoice</TableHead>
           <TableHead>Customer</TableHead>
-          <TableHead>Type</TableHead>
+          <TableHead className="text-right">Items</TableHead>
           <TableHead className="text-right">Total</TableHead>
           <TableHead className="text-right">
             {isMobile ? <span className="sr-only">Action</span> : "Action"}
@@ -433,9 +437,8 @@ function SalesTable({
             <TableCell className="truncate" title={row.customerName}>
               {row.customerName}
             </TableCell>
-            {/* Plain text: a coloured pill on every row read as noise. */}
-            <TableCell className="text-muted-foreground">
-              {row.typeLabel}
+            <TableCell className="text-right tabular-nums">
+              {row.itemCount}
             </TableCell>
             <TableCell className="text-right tabular-nums">
               {/* An amber total = money still due (user 2026-12-19). */}

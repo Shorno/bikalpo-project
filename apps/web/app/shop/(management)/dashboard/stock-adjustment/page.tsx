@@ -221,7 +221,7 @@ export default function ShopAdjustmentListPage() {
                   >
                     <TableCell className="py-2.5">
                       <span className="text-xs text-gray-400 tabular-nums">
-                        {(page - 1) * 20 + idx + 1}
+                        {(page - 1) * 30 + idx + 1}
                       </span>
                     </TableCell>
                     <TableCell className="py-2.5">
@@ -274,7 +274,7 @@ export default function ShopAdjustmentListPage() {
               <p className="text-xs text-gray-500">
                 Showing{" "}
                 <span className="font-medium text-gray-900">
-                  {(page - 1) * 20 + 1}–{Math.min(page * 20, totalCount)}
+                  {(page - 1) * 30 + 1}–{Math.min(page * 30, totalCount)}
                 </span>{" "}
                 of{" "}
                 <span className="font-medium text-gray-900">{totalCount}</span>

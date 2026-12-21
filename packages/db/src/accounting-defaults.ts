@@ -254,6 +254,32 @@ export const DEFAULT_FINANCE_ACCOUNT_SEEDS: DefaultFinanceAccountSeed[] = [
     openingBalance: "0.00",
     sortOrder: 10,
   },
+  // Beside Cash on Hand (client 2026-12-21). 1002-bank-account is the code of
+  // the "Bank Account" an older seed made, so that one is reused.
+  {
+    accountType: "asset",
+    balanceSheetLine: "cash_and_bank",
+    categoryCode: "asset-cash-bank",
+    code: "1002-bank-account",
+    description: "Money kept in the bank.",
+    isPaymentAccount: true,
+    name: "Bank Account",
+    normalBalance: "debit",
+    openingBalance: "0.00",
+    sortOrder: 12,
+  },
+  {
+    accountType: "asset",
+    balanceSheetLine: "cash_and_bank",
+    categoryCode: "asset-cash-bank",
+    code: "1010-online-banking",
+    description: "Money received through online and mobile payments.",
+    isPaymentAccount: true,
+    name: "Online Banking",
+    normalBalance: "debit",
+    openingBalance: "0.00",
+    sortOrder: 14,
+  },
   {
     accountType: "asset",
     balanceSheetLine: "cash_and_bank",

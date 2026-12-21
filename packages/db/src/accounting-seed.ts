@@ -119,6 +119,7 @@ function resolvePaymentAccountType(code: string) {
       "1007-bkash-merchant",
       "1008-nagad-merchant",
       "1009-rocket-merchant",
+      "1010-online-banking",
     ].includes(code)
   ) {
     return "mobile_banking";

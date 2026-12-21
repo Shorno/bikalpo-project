@@ -382,13 +382,27 @@ export const wholesalerPosRouter = {
       const checkoutDiscount = appliedOffer
         ? { mode: "fixed" as const, value: appliedOffer.discountAmount }
         : undefined;
-      // Paid in full (client 2026-12-20): what is paid is the total.
+      // Paid in full (client 2026-12-20): no due. Cash can be more than the
+      // total, and the change is given back (Paid box, client 2026-12-21).
       const totals = calculateRetailerCheckout({
         lines,
         discount: checkoutDiscount,
         deliveryCharge: input.deliveryCharge,
       });
       const total = totals.total;
+      const tendered =
+        Math.round((input.tenderedAmount ?? total) * 100) / 100;
+      const change = Math.round((tendered - total) * 100) / 100;
+      if (change < 0) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `POS sales are paid in full. ${(-change).toFixed(2)} BDT is still unpaid.`,
+        });
+      }
+      if (input.paymentMethod !== "cash" && change > 0) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Non-cash payment cannot exceed the sale total",
+        });
+      }
       const saleDate = dhakaDate();
 
       const invoiceNo = await generateInvoiceNo();
@@ -451,8 +465,8 @@ export const wholesalerPosRouter = {
             total: money(total),
             paid: money(total),
             due: "0.00",
-            tenderedAmount: money(total),
-            changeAmount: "0.00",
+            tenderedAmount: money(tendered),
+            changeAmount: money(change),
             paymentMethod: input.paymentMethod,
             paymentStatus: "paid",
             responsiblePersonId: owner.id,
@@ -522,7 +536,7 @@ export const wholesalerPosRouter = {
             paymentAccountId: account.id,
             paymentMethod: input.paymentMethod,
             amount: money(total),
-            tenderedAmount: money(total),
+            tenderedAmount: money(tendered),
             transactionRef: input.transactionRef || null,
             createdById: owner.id,
           });

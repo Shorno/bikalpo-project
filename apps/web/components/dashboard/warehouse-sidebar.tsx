@@ -5,7 +5,6 @@ import {
   BarChart3Icon,
   BookOpenIcon,
   BoxesIcon,
-  CalculatorIcon,
   ClipboardIcon,
   ClipboardListIcon,
   CreditCardIcon,
@@ -208,9 +207,9 @@ const warehouseNavGroups: NavGroup[] = [
   {
     // Sales and Daybook moved up to Sales Management and Daily Operation
     // (client's sidebar list, 2026-12-19).
+    // POS opens from the Daybook's Quick Entry (client 2026-12-21).
     label: "Point of Sale",
     items: [
-      { title: "POS", url: `${WH}/pos`, icon: CalculatorIcon },
       {
         title: "Sales History",
         url: `${WH}/sales-history`,

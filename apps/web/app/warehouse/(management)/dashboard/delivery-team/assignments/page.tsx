@@ -56,7 +56,7 @@ import {
 import { AssignRiderModal } from "./_components/assign-rider-modal";
 import { GroupDetailDrawer } from "./_components/group-detail-drawer";
 
-const PER_PAGE = 20;
+const PER_PAGE = 30;
 const WH = "/warehouse/dashboard";
 
 type DateFilter = "all" | "today" | "this_month";

@@ -54,7 +54,7 @@ type StatusFilter = "all" | DispatchStatus;
 type DateFilter = "today" | "this_month" | "all";
 type InvoiceFilter = "all" | "not_invoiced" | "partial" | "full";
 
-const PER_PAGE = 20;
+const PER_PAGE = 30;
 
 const statusConfig: { key: StatusFilter; label: string; emoji: string }[] = [
   { key: "all", label: "All", emoji: "📦" },

@@ -195,7 +195,14 @@ export function FulfillmentState({
   return null;
 }
 
-export function FulfillmentStatus({ status }: { status: string }) {
+export function FulfillmentStatus({
+  status,
+  compact,
+}: {
+  status: string;
+  /** Small text that may wrap, for a narrow phone column. */
+  compact?: boolean;
+}) {
   const labels: Record<string, string> = {
     pending: "Pending Approval",
     ready_for_dispatch: "Ready for Dispatch",
@@ -218,7 +225,10 @@ export function FulfillmentStatus({ status }: { status: string }) {
     <Badge
       variant="outline"
       className={cn(
-        "whitespace-nowrap font-medium",
+        "font-medium",
+        compact
+          ? "h-auto max-w-full whitespace-normal px-1 py-0.5 text-center text-[10px] leading-tight"
+          : "whitespace-nowrap",
         success && "border-emerald-200 bg-emerald-50 text-emerald-800",
         danger && "border-red-200 bg-red-50 text-red-800",
         !success && !danger && "border-blue-200 bg-blue-50 text-blue-800",

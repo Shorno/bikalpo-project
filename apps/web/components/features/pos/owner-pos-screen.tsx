@@ -170,6 +170,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
     "cash" | "bank" | "online"
   >("cash");
   const [transactionRef, setTransactionRef] = useState("");
+  const [paidInput, setPaidInput] = useState("");
   const [note, setNote] = useState("");
   const [activeHeldCartId, setActiveHeldCartId] = useState<number | null>(null);
   const [customerDialog, setCustomerDialog] = useState(false);
@@ -285,8 +286,20 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
     cart.length > 0
       ? Math.max(0, subtotal - discountAmount) + deliveryCharge
       : 0;
-  // POS sales are always paid in full (client 2026-12-20): no Paid box, no
-  // due, no change; the total is what is paid.
+  // The Paid box is back (client 2026-12-21, POS.pdf). An empty box means paid
+  // in full. A POS sale still has no due: less than the total can't be
+  // completed, and only cash can be more (the change is given back).
+  const paid =
+    paidInput.trim() === "" ? total : Math.max(0, Number(paidInput) || 0);
+  const outstanding = Math.round((total - paid) * 100) / 100;
+  const paidProblem =
+    cart.length === 0 || outstanding === 0
+      ? null
+      : outstanding > 0
+        ? "POS sales are paid in full. Enter the full amount to complete."
+        : paymentMethod !== "cash"
+          ? "Bank and online payments can't be more than the total."
+          : null;
 
   // Wholesaler: Cash, Online Payment and Bank each go into one of its Finance
   // accounts of that kind; the default (or first) one is picked.
@@ -319,6 +332,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
     setSelectedCustomer(bootstrapQuery.data?.defaultCustomer ?? null);
     setPaymentMethod("cash");
     setTransactionRef("");
+    setPaidInput("");
     setNote("");
     setActiveHeldCartId(null);
     setDeliveryOn(false);
@@ -391,7 +405,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
         checkoutRequestId: checkoutRequestId.current,
         customerId: selectedCustomer?.id,
         paymentMethod,
-        tenderedAmount: total,
+        tenderedAmount: paid,
         deliveryCharge,
         transactionRef: transactionRef || undefined,
         note: note || undefined,
@@ -533,6 +547,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
     cart.length > 0 &&
     previewQuery.isSuccess &&
     !previewQuery.isFetching &&
+    paidProblem === null &&
     (!isWarehouse || chosenAccountId !== null);
 
   // Plain dashboard styling (2026-12-20): app tokens, no custom palette, no
@@ -677,7 +692,8 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
           </div>
 
           {heldCarts.length > 0 && (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
+            // Phones: one row, swiped sideways (client 2026-12-21).
+            <div className="flex snap-x gap-2 overflow-x-auto sm:grid sm:grid-cols-3 sm:overflow-visible 2xl:grid-cols-4">
               {heldCarts.map((held) => {
                 const name =
                   held.customer && !held.customer.isDefault
@@ -686,7 +702,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                 return (
                   <div
                     key={held.id}
-                    className="flex items-center gap-1 rounded-lg border bg-card py-1 pl-3 pr-1"
+                    className="flex w-[calc(50%-0.25rem)] shrink-0 snap-start items-center gap-1 rounded-lg border bg-card py-1 pl-3 pr-1 sm:w-auto"
                   >
                     <button
                       type="button"
@@ -741,13 +757,22 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
+              // Phones: four cards (two rows), the rest by swiping sideways, so
+              // the sale below stays in view (client 2026-12-21).
+              <div
+                className={cn(
+                  "grid gap-2 sm:grid-cols-3 2xl:grid-cols-4",
+                  productCards.length > 4
+                    ? "max-sm:snap-x max-sm:auto-cols-[calc(50%-0.25rem)] max-sm:grid-flow-col max-sm:grid-rows-[auto_auto] max-sm:overflow-x-auto"
+                    : "grid-cols-2",
+                )}
+              >
                 {productCards.map((card) => (
                   <button
                     key={card.key}
                     type="button"
                     onClick={() => addProduct(card)}
-                    className="flex min-h-24 flex-col rounded-lg border bg-card p-3 text-left transition-colors hover:border-foreground/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex min-h-24 snap-start flex-col rounded-lg border bg-card p-3 text-left transition-colors hover:border-foreground/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="line-clamp-2 text-sm font-medium leading-snug">
                       {card.variant.productName}
@@ -1049,17 +1074,59 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
             </div>
           )}
 
-          {/* Reference beside the payment, always shown (client POS layout). */}
-          <div>
-            <Label htmlFor="pos-ref" className="mb-1.5 block text-xs">
-              Reference
-            </Label>
-            <Input
-              id="pos-ref"
-              value={transactionRef}
-              onChange={(event) => setTransactionRef(event.target.value)}
-              placeholder="Reference (optional)"
-            />
+          {/* Paid | Reference, then the balance (client POS.pdf, 2026-12-21). */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label htmlFor="pos-paid" className="mb-1.5 block text-xs">
+                  Paid
+                </Label>
+                <Input
+                  id="pos-paid"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={paidInput}
+                  onChange={(event) => setPaidInput(event.target.value)}
+                  placeholder={formatMoney(total)}
+                  aria-describedby="pos-outstanding"
+                  className="tabular-nums"
+                />
+              </div>
+              <div>
+                <Label htmlFor="pos-ref" className="mb-1.5 block text-xs">
+                  Reference
+                </Label>
+                <Input
+                  id="pos-ref"
+                  value={transactionRef}
+                  onChange={(event) => setTransactionRef(event.target.value)}
+                  placeholder="Optional"
+                />
+              </div>
+            </div>
+            <div id="pos-outstanding" className="text-sm">
+              <div className="flex items-center justify-between">
+                <span>Outstanding Balance</span>
+                <span
+                  className={cn(
+                    "font-medium tabular-nums",
+                    outstanding > 0 && "text-amber-700 dark:text-amber-400",
+                  )}
+                >
+                  {outstanding < 0 ? "− " : ""}BDT{" "}
+                  {formatMoney(Math.abs(outstanding))}
+                </span>
+              </div>
+              {paidProblem ? (
+                <p className="mt-1 text-xs text-destructive">{paidProblem}</p>
+              ) : outstanding < 0 ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Give back BDT {formatMoney(-outstanding)} change.
+                </p>
+              ) : null}
+            </div>
           </div>
 
           <div className="flex gap-2">

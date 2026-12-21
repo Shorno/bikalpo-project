@@ -22,13 +22,6 @@ export type ExternalBillPayee = {
   phone?: string | null;
 };
 
-const DEFAULT_SUPPLIERS = [
-  "ABC Supplier",
-  "Rahim Traders",
-  "Karim Wholesale",
-  "Fresh Goods Supplier",
-] as const;
-
 const DEFAULT_CUSTOMERS = [
   "XYZ Customer",
   "Rahim Store",
@@ -80,8 +73,8 @@ function addPayeeOption(
 
 export function buildDefaultBillPayeeOptions(partyType: DaybookBillPartyType) {
   const options = new Map<string, DaybookBillPayeeOption>();
-  const names =
-    partyType === "supplier" ? DEFAULT_SUPPLIERS : DEFAULT_CUSTOMERS;
+  // Suppliers are only the business's own: no sample names (client 2026-12-21).
+  const names = partyType === "supplier" ? [] : DEFAULT_CUSTOMERS;
 
   for (const name of names) {
     addPayeeOption(options, {

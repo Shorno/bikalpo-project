@@ -105,6 +105,7 @@ import {
 import { z } from "zod";
 
 import { computeProfileCompletion } from "../business-profile";
+import { storePhotoInput } from "../store-photo";
 import { SHOP_OWNER_BUSINESS_NATURES } from "../business-registration";
 import {
   publicProcedure,
@@ -7500,8 +7501,12 @@ const incomingOrderQueries = {
             "cancelled",
           ])
           .default("all"),
+        // The same filters as the wholesaler's Orders (client 2026-12-21).
+        search: z.string().trim().max(100).optional(),
+        since: z.string().datetime().optional(),
+        customer: z.string().optional(),
         page: z.number().default(1),
-        limit: z.number().default(20),
+        limit: z.number().max(100).default(30),
       }),
     )
     .handler(async ({ context, input }) => {
@@ -7519,9 +7524,26 @@ const incomingOrderQueries = {
         conditions.push(eq(order.status, input.status));
       }
 
+      if (input.since) {
+        conditions.push(gte(order.createdAt, new Date(input.since)));
+      }
+      if (input.customer) {
+        conditions.push(eq(order.userId, input.customer));
+      }
+      if (input.search) {
+        const term = `%${input.search}%`;
+        const match = or(
+          ilike(order.orderNumber, term),
+          ilike(order.shippingName, term),
+          ilike(order.shippingPhone, term),
+          ilike(user.name, term),
+        );
+        if (match) conditions.push(match);
+      }
+
       const where = and(...conditions);
 
-      const [orders, countResult] = await Promise.all([
+      const [orders, countResult, buyers] = await Promise.all([
         db
           .select({
             id: order.id,
@@ -7549,7 +7571,17 @@ const incomingOrderQueries = {
           .orderBy(desc(order.createdAt))
           .limit(limit)
           .offset(offset),
-        db.select({ count: count() }).from(order).where(where),
+        db
+          .select({ count: count() })
+          .from(order)
+          .leftJoin(user, eq(order.userId, user.id))
+          .where(where),
+        // The Name filter lists every buyer, whatever the other filters say.
+        db
+          .selectDistinct({ value: user.id, label: user.name })
+          .from(order)
+          .innerJoin(user, eq(order.userId, user.id))
+          .where(and(eq(order.shopId, userId), eq(order.orderType, "b2c"))),
       ]);
 
       // Fetch items for each order
@@ -7626,6 +7658,7 @@ const incomingOrderQueries = {
       const totalCount = Number(countResult[0]?.count) || 0;
 
       return {
+        customers: buyers.sort((a, b) => a.label.localeCompare(b.label)),
         orders: orders.map((o) => {
           const fulfillment = fulfillmentByOrder.get(o.id) ?? null;
           return {
@@ -12259,6 +12292,20 @@ const shopProductEndpoints = {
       });
     }),
 
+  /**
+   * The store picture from My Store's camera button (client 2026-12-21). One
+   * picture for the shop: My Store, its public page and Follow.
+   */
+  updateStorePhoto: permission("shop_store", "update")
+    .input(storePhotoInput)
+    .handler(async ({ context, input }) => {
+      await db
+        .update(user)
+        .set({ image: input.imageUrl, shopLogo: input.imageUrl })
+        .where(eq(user.id, shopTenantId(context.session.user)));
+      return { image: input.imageUrl };
+    }),
+
   getMyStorePreview: permission("shop_store", "view").handler(
     async ({ context }) => {
       const userId = shopTenantId(context.session.user);
@@ -12277,6 +12324,7 @@ const shopProductEndpoints = {
           phoneNumber: true,
           ownerName: true,
           image: true,
+          shopLogo: true,
         },
       });
 
@@ -12469,7 +12517,8 @@ const shopProductEndpoints = {
           lng: storeUser.shopLng,
           phoneNumber: storeUser.phoneNumber,
           ownerName: storeUser.ownerName,
-          image: storeUser.image,
+          // The logo from the business profile when there is one, as in the sidebar.
+          image: storeUser.shopLogo || storeUser.image,
         },
         categories: Array.from(categoryMap.values()),
         products,

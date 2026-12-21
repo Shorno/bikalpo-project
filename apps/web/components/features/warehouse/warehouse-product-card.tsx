@@ -91,17 +91,6 @@ interface WarehouseProductCardProps {
   ) => void;
 }
 
-function getStockDot(status: "high" | "medium" | "low") {
-  switch (status) {
-    case "high":
-      return "bg-emerald-500";
-    case "medium":
-      return "bg-amber-500";
-    case "low":
-      return "bg-red-500";
-  }
-}
-
 export function WarehouseProductCard({
   product,
   detailHref,
@@ -254,12 +243,8 @@ export function WarehouseProductCard({
           <div className={styles.imageLink}>{imageNode}</div>
         )}
 
-        <span className="absolute top-2 left-2 inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white/90 px-2 py-0.5 text-[10px] font-medium text-zinc-700 shadow-sm backdrop-blur-sm">
-          <span
-            className={`size-1.5 rounded-full ${getStockDot(product.stockStatus)}`}
-          />
-          {displayProduct.availableQty} in stock
-        </span>
+        {/* No stock number: a retailer orders whatever the stock is (client
+            2026-12-21). */}
         <OfferTag offer={selectedVariant?.offer} />
 
         {ordering && inCart ? (

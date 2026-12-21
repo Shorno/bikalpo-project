@@ -10,15 +10,9 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Button } from "@/components/ui/button";
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-} from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -75,8 +69,9 @@ function shortPoId(poId: string) {
 
 /**
  * The retailer's Purchase Orders page, per the client's document (2026-12):
- * search and filters, Overview, Quick Actions, then
- * the PO list (PO ID, Name, Item, Amount, Status).
+ * Quick Actions, search and filters, then the PO list (PO ID, Name, Item,
+ * Amount, Status). No overview, so a search result shows right under the
+ * search box on a phone (client 2026-12-21).
  */
 export function PurchaseOrderListView({
   source,
@@ -116,6 +111,22 @@ export function PurchaseOrderListView({
       <header>
         <h1 className="text-xl font-bold tracking-tight">{source.title}</h1>
       </header>
+
+      <section
+        aria-label="Quick actions"
+        className="grid grid-cols-3 gap-2 sm:gap-3"
+      >
+        {/* One-word labels so the three buttons fit a phone (client 2026-12-08). */}
+        <QuickAction href={source.createPurchaseHref} icon={<Plus />} primary>
+          Purchase
+        </QuickAction>
+        <QuickAction href={source.paySupplierHref} icon={<CreditCard />}>
+          Pay
+        </QuickAction>
+        <QuickAction href={source.addSupplierHref} icon={<UserPlus />}>
+          Supplier
+        </QuickAction>
+      </section>
 
       <CatalogFilterPanel
         search={search}
@@ -159,24 +170,6 @@ export function PurchaseOrderListView({
           onValueChange={filterChange(setSupplier)}
         />
       </CatalogFilterPanel>
-
-      <PerformanceOverview source={source} />
-
-      <section
-        aria-label="Quick actions"
-        className="grid grid-cols-3 gap-2 sm:gap-3"
-      >
-        {/* One-word labels so the three buttons fit a phone (client 2026-12-08). */}
-        <QuickAction href={source.createPurchaseHref} icon={<Plus />} primary>
-          Purchase
-        </QuickAction>
-        <QuickAction href={source.paySupplierHref} icon={<CreditCard />}>
-          Pay
-        </QuickAction>
-        <QuickAction href={source.addSupplierHref} icon={<UserPlus />}>
-          Supplier
-        </QuickAction>
-      </section>
 
       <section
         aria-label="Purchase order list"
@@ -342,191 +335,5 @@ function QuickAction({
         {children}
       </Link>
     </Button>
-  );
-}
-
-const chartConfig = {
-  value: { label: "Purchase value", color: "var(--chart-1)" },
-} satisfies ChartConfig;
-
-function PerformanceOverview({ source }: { source: PurchaseOrderSource }) {
-  // Yearly (the last 12 months) by default (client 2026-12-08).
-  const [period, setPeriod] = useState<"month" | "year">("year");
-  const { data, isLoading, isError } = source.useOverview(period);
-  const kpi = data?.kpi;
-  const trend = data?.trend ?? [];
-  const change = kpi?.dueChangePercent;
-
-  return (
-    <section className="overflow-hidden rounded-lg border bg-card">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b bg-zinc-50/70 px-4 py-2.5">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Overview
-        </h2>
-        <div
-          role="group"
-          aria-label="Period"
-          className="inline-flex rounded-md border bg-background p-0.5"
-        >
-          {(
-            [
-              ["month", "Monthly"],
-              ["year", "Yearly"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={period === value}
-              onClick={() => setPeriod(value)}
-              className={cn(
-                "rounded px-2.5 py-1 text-xs font-medium",
-                period === value
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      {isError ? (
-        <p className="px-4 py-6 text-sm text-muted-foreground">
-          The overview could not be loaded.
-        </p>
-      ) : isLoading || !kpi ? (
-        <div className="space-y-3 p-4">
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-44 w-full" />
-        </div>
-      ) : (
-        <>
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 pt-4 sm:grid-cols-3">
-            <Metric
-              label="Total Purchase Value"
-              value={money(kpi.totalPurchaseValue)}
-              strong
-            />
-            <Metric
-              label="Due"
-              value={
-                <>
-                  {money(kpi.due)}{" "}
-                  {change != null && change !== 0 ? (
-                    <span
-                      className={cn(
-                        "text-xs font-medium",
-                        change > 0 ? "text-red-600" : "text-emerald-700",
-                      )}
-                      title={
-                        period === "year"
-                          ? "Compared with the 12 months before"
-                          : "Compared with last month"
-                      }
-                    >
-                      {change > 0 ? "▲" : "▼"} {Math.abs(change)}%
-                    </span>
-                  ) : null}
-                </>
-              }
-              strong
-            />
-            <Metric label="Purchase Orders" value={kpi.purchaseOrders} />
-            <Metric label="Pending Orders" value={kpi.pendingOrders} />
-            <Metric label="Advance" value={money(kpi.advance)} />
-          </dl>
-
-          <div className="px-2 pb-3 pt-4 sm:px-4">
-            <p className="px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:px-0">
-              Performance Trend (Purchase Value)
-            </p>
-            <ChartContainer
-              config={chartConfig}
-              className="mt-2 aspect-auto h-44 w-full"
-            >
-              <AreaChart
-                data={trend}
-                margin={{ left: 0, right: 8, top: 8, bottom: 0 }}
-              >
-                <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="date"
-                  tickLine={false}
-                  axisLine={false}
-                  interval="preserveStartEnd"
-                  minTickGap={16}
-                  tick={{ fontSize: 11 }}
-                />
-                <YAxis
-                  width={44}
-                  tickLine={false}
-                  axisLine={false}
-                  tick={{ fontSize: 11 }}
-                  tickFormatter={(value: number) =>
-                    value >= 1000
-                      ? `${Number((value / 1000).toFixed(1))}k`
-                      : `${value}`
-                  }
-                />
-                <ChartTooltip
-                  cursor={{ stroke: "var(--foreground)", strokeWidth: 1 }}
-                  content={({ active, payload }) => {
-                    const point = active ? payload?.[0]?.payload : null;
-                    if (!point) return null;
-                    return (
-                      <div className="rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums">
-                        <p className="font-medium">{point.date}</p>
-                        <p>Total {money(point.value)}</p>
-                        <p className="text-amber-700">
-                          Pending {money(point.pending)} · {point.pendingOrders}{" "}
-                          {point.pendingOrders === 1 ? "order" : "orders"}
-                        </p>
-                      </div>
-                    );
-                  }}
-                />
-                <Area
-                  dataKey="value"
-                  type="monotone"
-                  stroke="var(--color-value)"
-                  fill="var(--color-value)"
-                  fillOpacity={0.12}
-                  strokeWidth={2}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ChartContainer>
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  strong,
-}: {
-  label: string;
-  value: React.ReactNode;
-  strong?: boolean;
-}) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </dt>
-      <dd
-        className={cn(
-          "mt-0.5 tabular-nums",
-          strong ? "text-lg font-semibold" : "text-sm font-medium",
-        )}
-      >
-        {value}
-      </dd>
-    </div>
   );
 }

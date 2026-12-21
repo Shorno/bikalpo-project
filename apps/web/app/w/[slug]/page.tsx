@@ -1821,8 +1821,16 @@ export default function WarehouseStorefrontPage() {
         <div className="site-container px-4 py-8">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex items-start gap-4 min-w-0">
-              <div className="w-16 h-16 bg-zinc-100 rounded-xl flex items-center justify-center shrink-0 border border-zinc-200">
-                <Warehouse className="w-7 h-7 text-zinc-700" />
+              <div className="w-16 h-16 overflow-hidden bg-zinc-100 rounded-xl flex items-center justify-center shrink-0 border border-zinc-200">
+                {warehouse.image ? (
+                  <img
+                    src={warehouse.image}
+                    alt=""
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <Warehouse className="w-7 h-7 text-zinc-700" />
+                )}
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5 flex-wrap">

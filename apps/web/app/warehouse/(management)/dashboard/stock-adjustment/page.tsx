@@ -128,7 +128,7 @@ export default function StockAdjustmentPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [page, setPage] = useState(1);
   const [sorting, setSorting] = useState<SortingState>([]);
-  const pageSize = 20;
+  const pageSize = 30;
 
   const { data, isLoading } = useQuery({
     queryKey: [

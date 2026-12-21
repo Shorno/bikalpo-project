@@ -71,7 +71,7 @@ export function ReferralClient() {
   // Get referrals list
   const { data: referrals, isLoading: listLoading } = useQuery({
     ...orpc.userInvite.myReferrals.queryOptions({
-      input: { page, limit: 10 },
+      input: { page, limit: 30 },
     }),
   });
 

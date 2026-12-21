@@ -100,7 +100,7 @@ export default function SalesmanDetailPage({
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     initialState: {
-      pagination: { pageSize: 10 },
+      pagination: { pageSize: 30 },
     },
   });
 

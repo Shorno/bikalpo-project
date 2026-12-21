@@ -164,13 +164,11 @@ function money(value: number) {
   })}`;
 }
 
+/**
+ * A new return is always from an invoice (client 2026-12-21). The other two
+ * only appear on returns saved before that.
+ */
 type SourceKind = "invoice" | "order" | "none";
-
-const SOURCE_KINDS: Array<{ value: SourceKind; label: string }> = [
-  { value: "invoice", label: "Invoice" },
-  { value: "order", label: "Order" },
-  { value: "none", label: "No reference" },
-];
 
 type PickerOption = {
   value: string;
@@ -321,48 +319,32 @@ export function BuyerCreateReturnForm({
     if (!data) return [];
     const day = (value: string | Date) =>
       new Date(value).toLocaleDateString("en-GB");
-    if (kind === "invoice") {
-      return data.invoices
-        .filter((row) => !supplierId || row.supplierId === supplierId)
-        .map((row) => ({
+    return data.invoices
+      .filter((row) => !supplierId || row.supplierId === supplierId)
+      .map((row) => ({
         value: String(row.invoiceId),
         title: row.invoiceNumber,
         detail: `${row.orderNumber} · ${row.supplierName} · ${day(row.createdAt)}`,
         amount: row.amount,
         search: `${row.invoiceNumber} ${row.orderNumber} ${row.supplierName}`,
       }));
-    }
-    if (kind === "order") {
-      return data.orders
-        .filter((row) => !supplierId || row.supplierId === supplierId)
-        .map((row) => ({
-        value: String(row.orderId),
-        title: row.orderNumber,
-        detail: `${row.supplierName} · ${day(row.createdAt)}`,
-        amount: row.amount,
-        search: `${row.orderNumber} ${row.supplierName}`,
-      }));
-    }
-    return data.suppliers.map((row) => ({
-      value: row.supplierId,
-      title: row.name,
-      detail: "Anything bought from this supplier",
-      amount: null,
-      search: row.name,
-    }));
-  }, [sources.data, kind, supplierId]);
+  }, [sources.data, supplierId]);
 
-  const supplierOptions = useMemo<PickerOption[]>(
-    () =>
-      (sources.data?.suppliers ?? []).map((row) => ({
+  // Only suppliers with an invoice that can be returned.
+  const supplierOptions = useMemo<PickerOption[]>(() => {
+    const withInvoice = new Set(
+      (sources.data?.invoices ?? []).map((row) => row.supplierId),
+    );
+    return (sources.data?.suppliers ?? [])
+      .filter((row) => withInvoice.has(row.supplierId))
+      .map((row) => ({
         value: row.supplierId,
         title: row.name,
         detail: "",
         amount: null,
         search: row.name,
-      })),
-    [sources.data],
-  );
+      }));
+  }, [sources.data]);
 
   const existing = useQuery({
     ...orpc.shopOwner.getBuyerReturnRequest.queryOptions({
@@ -510,8 +492,6 @@ export function BuyerCreateReturnForm({
     (existing.data != null && existing.data.status !== "draft");
   const pending =
     saveDraft.isPending || submit.isPending || cancelReq.isPending;
-  const kindLabel =
-    kind === "invoice" ? "invoice" : kind === "order" ? "order" : "supplier";
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
@@ -545,17 +525,10 @@ export function BuyerCreateReturnForm({
                 value={supplierId}
                 onChange={(value) => {
                   setSupplierId(value);
-                  const picked =
-                    kind === "invoice"
-                      ? sources.data?.invoices.find(
-                          (row) => String(row.invoiceId) === pickedId,
-                        )
-                      : kind === "order"
-                        ? sources.data?.orders.find(
-                            (row) => String(row.orderId) === pickedId,
-                          )
-                        : null;
-                  if (kind === "none" || picked?.supplierId !== value) {
+                  const picked = sources.data?.invoices.find(
+                    (row) => String(row.invoiceId) === pickedId,
+                  );
+                  if (picked?.supplierId !== value) {
                     setPickedId(null);
                     setLines({});
                   }
@@ -619,61 +592,27 @@ export function BuyerCreateReturnForm({
       ) : null}
 
       {returnId == null ? (
-        <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
-          <div className="space-y-2">
-            <Label>Return from</Label>
-            <Select
-              value={kind}
-              onValueChange={(value) => {
-                setKind(value as SourceKind);
-                setPickedId(null);
-                setLines({});
-              }}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SOURCE_KINDS.map((row) => (
-                  <SelectItem key={row.value} value={row.value}>
-                    {row.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {kind !== "none" ? (
-            <div className="space-y-2">
-              <Label htmlFor="return-source">
-                {kind === "invoice" ? "Invoice" : "Order"}
-              </Label>
-              <SourcePicker
-                options={options}
-                value={pickedId}
-                onChange={(value) => {
-                  setPickedId(value);
-                  setLines({});
-                  // Picking an invoice or order fills in its supplier.
-                  const row =
-                    kind === "invoice"
-                      ? sources.data?.invoices.find(
-                          (item) => String(item.invoiceId) === value,
-                        )
-                      : sources.data?.orders.find(
-                          (item) => String(item.orderId) === value,
-                        );
-                  if (row?.supplierId) setSupplierId(row.supplierId);
-                }}
-                placeholder={
-                  kind === "invoice"
-                    ? "Pick a delivered invoice"
-                    : "Pick an order"
-                }
-                loading={sources.isLoading}
-                disabled={locked}
-              />
-            </div>
-          ) : null}
+        <div className="space-y-2">
+          <Label htmlFor="return-source">
+            Invoice <Required />
+          </Label>
+          <SourcePicker
+            id="return-source"
+            options={options}
+            value={pickedId}
+            onChange={(value) => {
+              setPickedId(value);
+              setLines({});
+              // Picking an invoice fills in its supplier.
+              const row = sources.data?.invoices.find(
+                (item) => String(item.invoiceId) === value,
+              );
+              if (row?.supplierId) setSupplierId(row.supplierId);
+            }}
+            placeholder="Pick a delivered invoice"
+            loading={sources.isLoading}
+            disabled={locked}
+          />
         </div>
       ) : existing.data ? (
         <div className="space-y-2 sm:max-w-md">
@@ -883,9 +822,7 @@ export function BuyerCreateReturnForm({
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : returnId == null ? (
         <p className="text-sm text-muted-foreground">
-          {kind === "none"
-            ? "Choose a supplier by Name to start a return."
-            : `Choose an ${kindLabel} to start a return.`}
+          Choose an invoice to start a return.
         </p>
       ) : null}
     </div>

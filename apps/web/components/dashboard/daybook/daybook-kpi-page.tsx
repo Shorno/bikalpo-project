@@ -6,6 +6,7 @@ import {
   BellIcon,
   BookOpenIcon,
   Building2Icon,
+  CalculatorIcon,
   CalendarDaysIcon,
   ClipboardCheckIcon,
   DownloadIcon,
@@ -235,6 +236,11 @@ const daybookConfigs: Record<DaybookVariant, DaybookConfig> = {
         primary: true,
       },
       {
+        href: "/dashboard/pos",
+        icon: <CalculatorIcon className="size-4" />,
+        label: "POS",
+      },
+      {
         icon: <TrendingUpIcon className="size-4" />,
         kind: "moneyIn",
         label: "Money In",
@@ -420,8 +426,13 @@ const daybookConfigs: Record<DaybookVariant, DaybookConfig> = {
       {
         icon: <ReceiptIcon className="size-4" />,
         kind: "productSale",
-        label: "Sale (POS)",
+        label: "Sale",
         primary: true,
+      },
+      {
+        href: "/warehouse/dashboard/pos",
+        icon: <CalculatorIcon className="size-4" />,
+        label: "POS",
       },
       {
         icon: <TrendingUpIcon className="size-4" />,
@@ -944,7 +955,7 @@ export function DaybookKpiPage({ variant }: { variant: DaybookVariant }) {
             icon={<ShoppingCartIcon className="size-4" />}
             title="Quick Entry"
           />
-          <div className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+          <div className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
             {config.quickActions.map((action) => (
               <QuickAction
                 action={action}

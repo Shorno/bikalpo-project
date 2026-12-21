@@ -68,7 +68,7 @@ export default function WarehouseIncomingOrdersPage() {
       orpc.warehouse.getIncomingOrders.call({
         status: statusFilter,
         page,
-        limit: 20,
+        limit: 30,
       }),
   });
 

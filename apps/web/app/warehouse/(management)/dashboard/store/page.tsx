@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   CreditCard,
@@ -15,6 +15,7 @@ import {
   Warehouse,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { StorePhoto } from "@/components/features/store/store-photo";
 import { WarehouseInfoFooter } from "@/components/features/warehouse/warehouse-info-footer";
 import { WarehouseProductGrid } from "@/components/features/warehouse/warehouse-product-grid";
 import { HorizontalScrollRow } from "@/components/storefront/horizontal-scroll-row";
@@ -35,6 +36,7 @@ const PAGE_SIZE = 12;
  * preview, the same way the retailer My Store does.
  */
 export default function WarehouseMyStorePage() {
+  const queryClient = useQueryClient();
   const { data: session, isPending: sessionPending } = authClient.useSession();
   const slug = (session?.user as { warehouseSlug?: string | null } | undefined)
     ?.warehouseSlug;
@@ -172,17 +174,21 @@ export default function WarehouseMyStorePage() {
       <Card className="overflow-hidden py-0">
         <div className="bg-gradient-to-r from-zinc-800 to-zinc-700 p-6 text-white max-sm:p-4">
           <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-white/15 max-sm:size-12">
-              {warehouse?.image ? (
-                <img
-                  src={warehouse.image}
-                  alt={warehouseName}
-                  className="h-14 w-14 rounded-lg object-cover max-sm:size-10"
-                />
-              ) : (
+            <StorePhoto
+              image={warehouse?.image}
+              name={warehouseName}
+              fallback={
                 <Warehouse className="h-8 w-8 text-white max-sm:size-6" />
-              )}
-            </div>
+              }
+              onSave={async (imageUrl) => {
+                await orpc.warehouseFollow.updateMyStorePhoto.call({
+                  imageUrl,
+                });
+                await queryClient.invalidateQueries({
+                  queryKey: orpc.warehouse.getStorefrontBySlug.key(),
+                });
+              }}
+            />
             <div className="min-w-0 flex-1">
               <h1 className="text-xl font-bold max-sm:text-lg">
                 {warehouseName}

@@ -192,7 +192,7 @@ export default function RetailerStockPage() {
       input: {
         ownerType: "shop",
         page,
-        pageSize: 25,
+        pageSize: 30,
         search: deferredSearch || undefined,
         family: family === "all" ? undefined : family,
         status: status === "all" ? undefined : status,

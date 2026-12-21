@@ -1,24 +1,14 @@
 "use client";
 
-import { CheckCircle2, Clock3, PackageCheck, ShoppingBag } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import {
-  FulfillmentDesk,
-  FulfillmentKpis,
-  FulfillmentPanel,
-  FulfillmentState,
-  FulfillmentStatus,
-} from "@/components/features/fulfillment/fulfillment-desk";
-import { RETAILER_FULFILLMENT_ADAPTER } from "@/components/features/fulfillment/owner-adapters";
+import { FulfillmentStatus } from "@/components/features/fulfillment/fulfillment-desk";
+import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
+import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -27,29 +17,94 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useDebounce } from "@/hooks/use-debounce";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useIncomingOrders } from "@/hooks/use-shop-owner-api";
+import { cn } from "@/lib/utils";
 
-type OrderFilter =
-  | "all"
-  | "pending"
-  | "ready_for_dispatch"
-  | "invoiced"
-  | "processing"
-  | "delivered"
-  | "cancelled";
+const ALL = "all";
+const PAGE_SIZE = 30;
+const COLUMNS = 5;
 
-const money = new Intl.NumberFormat("en-BD", {
-  style: "currency",
-  currency: "BDT",
-  maximumFractionDigits: 0,
-});
+type StatusFilter = NonNullable<
+  NonNullable<Parameters<typeof useIncomingOrders>[0]>["status"]
+>;
 
+const STATUSES: Array<{ id: StatusFilter; name: string }> = [
+  { id: "pending", name: "Pending Approval" },
+  { id: "ready_for_dispatch", name: "Ready for Dispatch" },
+  { id: "invoiced", name: "Invoiced" },
+  { id: "processing", name: "Out for Delivery" },
+  { id: "delivered", name: "Delivered" },
+  { id: "returned", name: "Returned" },
+  { id: "cancelled", name: "Cancelled" },
+];
+
+// The same Date Range options as the wholesaler's Orders.
+const DATE_RANGES = [
+  { id: "today", name: "Today" },
+  { id: "7d", name: "Last 7 days" },
+  { id: "month", name: "This month" },
+  { id: "year", name: "This year" },
+];
+
+function rangeStart(range: string) {
+  const now = new Date();
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  switch (range) {
+    case "today":
+      return day;
+    case "7d":
+      return new Date(day.getFullYear(), day.getMonth(), day.getDate() - 6);
+    case "month":
+      return new Date(now.getFullYear(), now.getMonth(), 1);
+    case "year":
+      return new Date(now.getFullYear(), 0, 1);
+    default:
+      return null;
+  }
+}
+
+const amount = (value: unknown) => Number(value || 0).toLocaleString("en-IN");
+
+/** The order number without its prefix, for the narrow phone column. */
+const shortOrderId = (orderNumber: string) =>
+  orderNumber.replace(/^[A-Z]+-/, "");
+
+/**
+ * The retailer's Orders list, laid out like the wholesaler's (client
+ * 2026-12-21): no KPI cards, the same filters and footer, 30 rows a page. No
+ * Type column: every order here is a direct consumer order. A row click opens
+ * the order.
+ */
 export default function IncomingOrdersPage() {
-  const [status, setStatus] = useState<OrderFilter>("all");
+  const router = useRouter();
+  const isMobile = useIsMobile();
   const [page, setPage] = useState(1);
-  const query = useIncomingOrders({ status, page, limit: 20 });
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState(ALL);
+  const [range, setRange] = useState(ALL);
+  const [customer, setCustomer] = useState(ALL);
+  const debouncedSearch = useDebounce(search.trim(), 300);
+
+  const query = useIncomingOrders({
+    status: status as StatusFilter,
+    search: debouncedSearch || undefined,
+    since: rangeStart(range)?.toISOString(),
+    customer: customer === ALL ? undefined : customer,
+    page,
+    limit: PAGE_SIZE,
+  });
   const orders = query.data?.orders ?? [];
   const pagination = query.data?.pagination;
+  const hasFilters =
+    Boolean(search) || status !== ALL || range !== ALL || customer !== ALL;
+  const filterChange = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setPage(1);
+  };
+  const cellPad = isMobile ? "px-1.5" : undefined;
+
   const presentationStatus = (order: (typeof orders)[number]) => {
     if (
       order.fulfillment?.fulfillmentMode === "self_pickup" &&
@@ -67,149 +122,219 @@ export default function IncomingOrdersPage() {
   };
 
   return (
-    <FulfillmentDesk
-      adapter={RETAILER_FULFILLMENT_ADAPTER}
-      activeHref="/dashboard/incoming-orders"
-      title="Order Management"
-      description="Review consumer orders here. Approval and cancellation stay on the order detail; invoicing, grouping, and rider assignment each have their own operational desk."
-    >
-      <FulfillmentKpis
-        items={[
-          {
-            label: "Visible orders",
-            value: pagination?.totalCount ?? 0,
-            icon: ShoppingBag,
-          },
-          {
-            label: "Pending approval",
-            value: orders.filter((order) => order.status === "pending").length,
-            icon: Clock3,
-            tone: "amber",
-          },
-          {
-            label: "Ready for dispatch",
-            value: orders.filter(
-              (order) => order.status === "ready_for_dispatch",
-            ).length,
-            icon: PackageCheck,
-            tone: "blue",
-          },
-          {
-            label: "Completed",
-            value: orders.filter((order) => order.status === "delivered")
-              .length,
-            icon: CheckCircle2,
-            tone: "emerald",
-          },
-        ]}
-      />
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold tracking-tight">Orders</h1>
+        <Button asChild variant="outline" size="sm">
+          <Link href="/dashboard/dispatch-orders">
+            <FileText className="size-4" />
+            Dispatch Orders
+          </Link>
+        </Button>
+      </header>
 
-      <FulfillmentPanel
-        title="Consumer orders"
-        actions={
-          <Select
-            value={status}
-            onValueChange={(value) => {
-              setStatus(value as OrderFilter);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-52 bg-white">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              <SelectItem value="pending">Pending Approval</SelectItem>
-              <SelectItem value="ready_for_dispatch">
-                Ready for Dispatch
-              </SelectItem>
-              <SelectItem value="invoiced">Invoiced</SelectItem>
-              <SelectItem value="processing">Out for Delivery</SelectItem>
-              <SelectItem value="delivered">Delivered</SelectItem>
-              <SelectItem value="cancelled">Cancelled</SelectItem>
-            </SelectContent>
-          </Select>
-        }
+      <CatalogFilterPanel
+        search={search}
+        onSearchChange={filterChange(setSearch)}
+        searchPlaceholder="Search by order ID, customer or phone"
+        hasFilters={hasFilters}
+        onClear={() => {
+          setSearch("");
+          setStatus(ALL);
+          setRange(ALL);
+          setCustomer(ALL);
+          setPage(1);
+        }}
       >
-        <FulfillmentState
-          loading={query.isLoading}
-          error={query.isError}
-          empty={!query.isLoading && orders.length === 0}
+        <FilterSelect
+          compact={isMobile}
+          label="Date Range"
+          value={range}
+          options={DATE_RANGES}
+          onValueChange={filterChange(setRange)}
         />
-        {orders.length > 0 ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Order</TableHead>
-                <TableHead>Delivery Recipient</TableHead>
-                <TableHead>Placed</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead className="w-24" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {orders.map((order) => (
-                <TableRow key={order.id}>
-                  <TableCell>
-                    <p className="font-medium">{order.orderNumber}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {order.items.length} item lines
-                    </p>
-                  </TableCell>
-                  <TableCell>
-                    <p className="font-medium">{order.shippingName}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {order.shippingPhone}
-                    </p>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {new Date(order.createdAt).toLocaleDateString()}
-                  </TableCell>
-                  <TableCell>
-                    <FulfillmentStatus status={presentationStatus(order)} />
-                  </TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">
-                    {money.format(Number(order.total))}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button asChild variant="outline" size="sm">
-                      <Link href={`/dashboard/incoming-orders/${order.id}`}>
-                        Review
-                      </Link>
-                    </Button>
+        <FilterSelect
+          compact={isMobile}
+          label="Status"
+          value={status}
+          options={STATUSES}
+          onValueChange={filterChange(setStatus)}
+        />
+        <FilterSelect
+          compact={isMobile}
+          label="Name"
+          value={customer}
+          options={(query.data?.customers ?? []).map((item) => ({
+            id: item.value,
+            name: item.label,
+          }))}
+          onValueChange={filterChange(setCustomer)}
+        />
+      </CatalogFilterPanel>
+
+      <section
+        aria-label="Order list"
+        className="overflow-hidden rounded-lg border bg-card"
+      >
+        <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+          {isMobile ? (
+            <colgroup>
+              <col className="w-[27%]" />
+              <col className="w-[25%]" />
+              <col className="w-[9%]" />
+              <col className="w-[17%]" />
+              <col className="w-[22%]" />
+            </colgroup>
+          ) : null}
+          <TableHeader>
+            <TableRow className="bg-muted/40 hover:bg-muted/40">
+              <TableHead className={cellPad}>Order ID</TableHead>
+              <TableHead className={cellPad}>Customer</TableHead>
+              <TableHead className={cn("text-right", cellPad)}>Qty</TableHead>
+              <TableHead className={cn("text-right", cellPad)}>
+                Amount
+              </TableHead>
+              <TableHead className={cn("text-right", cellPad)}>
+                Status
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {query.isLoading ? (
+              Array.from({ length: 6 }, (_, index) => (
+                <TableRow key={index}>
+                  <TableCell colSpan={COLUMNS}>
+                    <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : null}
-        {pagination && pagination.totalPages > 1 ? (
-          <div className="flex items-center justify-between border-t p-4 text-sm text-muted-foreground">
-            <span>
-              Page {pagination.page} of {pagination.totalPages}
-            </span>
-            <div className="flex gap-2">
+              ))
+            ) : query.isError ? (
+              <TableRow>
+                <TableCell
+                  colSpan={COLUMNS}
+                  className="h-24 text-center text-muted-foreground"
+                >
+                  Orders could not be loaded.{" "}
+                  <button
+                    type="button"
+                    className="font-medium text-foreground underline"
+                    onClick={() => query.refetch()}
+                  >
+                    Try again
+                  </button>
+                </TableCell>
+              </TableRow>
+            ) : orders.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={COLUMNS}
+                  className="h-24 whitespace-normal text-center text-muted-foreground"
+                >
+                  {hasFilters
+                    ? "No orders match these filters."
+                    : "No orders yet. Orders from your customers appear here."}
+                </TableCell>
+              </TableRow>
+            ) : (
+              orders.map((order) => {
+                const href = `/dashboard/incoming-orders/${order.id}`;
+                const name = order.customerName || order.shippingName;
+                return (
+                  <TableRow
+                    key={order.id}
+                    className="cursor-pointer"
+                    onClick={() => router.push(href)}
+                  >
+                    <TableCell
+                      className={cn("whitespace-nowrap tabular-nums", cellPad)}
+                    >
+                      <Link
+                        href={href}
+                        title={order.orderNumber}
+                        onClick={(event) => event.stopPropagation()}
+                        className={cn(
+                          "font-medium hover:underline",
+                          isMobile && "block truncate",
+                        )}
+                      >
+                        {isMobile
+                          ? shortOrderId(order.orderNumber)
+                          : order.orderNumber}
+                      </Link>
+                    </TableCell>
+                    <TableCell className={cn("font-medium", cellPad)}>
+                      <p
+                        className={isMobile ? "truncate" : "max-w-56 truncate"}
+                        title={name}
+                      >
+                        {name}
+                      </p>
+                    </TableCell>
+                    <TableCell
+                      className={cn("text-right tabular-nums", cellPad)}
+                    >
+                      {order.items.reduce(
+                        (sum, item) => sum + Number(item.quantity || 0),
+                        0,
+                      )}
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        "whitespace-nowrap text-right font-medium tabular-nums",
+                        cellPad,
+                      )}
+                    >
+                      {isMobile
+                        ? amount(order.total)
+                        : `৳ ${amount(order.total)}`}
+                    </TableCell>
+                    <TableCell className={cn("text-right", cellPad)}>
+                      <FulfillmentStatus
+                        status={presentationStatus(order)}
+                        compact={isMobile}
+                      />
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+
+        <footer className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-xs text-muted-foreground">
+          <p>
+            {pagination?.totalCount ?? 0}{" "}
+            {pagination?.totalCount === 1 ? "order" : "orders"}
+          </p>
+          {pagination && pagination.totalPages > 1 ? (
+            <nav aria-label="Pages" className="flex items-center gap-2">
+              <span className="tabular-nums">
+                {pagination.page} / {pagination.totalPages}
+              </span>
               <Button
                 variant="outline"
-                size="sm"
+                size="icon"
+                className="size-7"
                 disabled={page <= 1}
-                onClick={() => setPage((value) => value - 1)}
+                onClick={() => setPage((current) => current - 1)}
+                aria-label="Previous page"
               >
-                Previous
+                <ChevronLeft className="size-4" />
               </Button>
               <Button
                 variant="outline"
-                size="sm"
+                size="icon"
+                className="size-7"
                 disabled={page >= pagination.totalPages}
-                onClick={() => setPage((value) => value + 1)}
+                onClick={() => setPage((current) => current + 1)}
+                aria-label="Next page"
               >
-                Next
+                <ChevronRight className="size-4" />
               </Button>
-            </div>
-          </div>
-        ) : null}
-      </FulfillmentPanel>
-    </FulfillmentDesk>
+            </nav>
+          ) : null}
+        </footer>
+      </section>
+    </div>
   );
 }

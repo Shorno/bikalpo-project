@@ -41,7 +41,7 @@ export default function CartonListPage() {
     "active",
   );
   const [page, setPage] = useState(1);
-  const limit = 20;
+  const limit = 30;
 
   // Fetch cartons for this variant
   const { data, isLoading } = useQuery({
@@ -78,7 +78,7 @@ export default function CartonListPage() {
   const stats = data?.stats ?? { active: 0, total: 0 };
   const pagination = data?.pagination ?? {
     page: 1,
-    limit: 20,
+    limit,
     totalCount: 0,
     totalPages: 1,
   };

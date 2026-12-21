@@ -834,6 +834,9 @@ export function useIncomingOrders(params?: {
     | "delivered"
     | "returned"
     | "cancelled";
+  search?: string;
+  since?: string;
+  customer?: string;
   page?: number;
   limit?: number;
 }) {
@@ -841,8 +844,11 @@ export function useIncomingOrders(params?: {
     orpc.shopOwner.getIncomingOrders.queryOptions({
       input: {
         status: params?.status ?? "all",
+        search: params?.search,
+        since: params?.since,
+        customer: params?.customer,
         page: params?.page ?? 1,
-        limit: params?.limit ?? 20,
+        limit: params?.limit ?? 30,
       },
       staleTime: 1000 * 30,
     }),
@@ -1297,7 +1303,7 @@ export function useShopAdjustments(params?: {
         search: params?.search || undefined,
         adjustmentType: params?.adjustmentType as any,
         page: params?.page ?? 1,
-        pageSize: 20,
+        pageSize: 30,
       },
       staleTime: 1000 * 30,
     }),
@@ -1347,7 +1353,7 @@ export function useDamageEntries(params?: {
         search: params?.search || undefined,
         damageType: params?.damageType as any,
         page: params?.page ?? 1,
-        pageSize: 20,
+        pageSize: 30,
       },
       staleTime: 1000 * 30,
     }),

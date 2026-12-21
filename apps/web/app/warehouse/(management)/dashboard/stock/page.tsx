@@ -213,7 +213,7 @@ export default function StockOverviewDashboard() {
       (orpc.stockOverview as any).getStockDashboardVariants.call({
         ownerType: "warehouse",
         page,
-        pageSize: 25,
+        pageSize: 30,
         search: deferredSearch || undefined,
         family: family || undefined,
         status: status || undefined,

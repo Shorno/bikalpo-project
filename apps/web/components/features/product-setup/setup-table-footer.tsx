@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-export const SETUP_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
+export const SETUP_PAGE_SIZE_OPTIONS = [30, 50, 100] as const;
 
 interface SetupTableFooterProps {
   page: number;

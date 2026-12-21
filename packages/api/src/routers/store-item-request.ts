@@ -49,8 +49,8 @@ export const storeItemRequestRouter = {
           .from(storeItemRequest)
           .where(where)
           .orderBy(desc(storeItemRequest.createdAt), desc(storeItemRequest.id))
-          .limit(20)
-          .offset((input.page - 1) * 20),
+          .limit(30)
+          .offset((input.page - 1) * 30),
         db.select({ total: count() }).from(storeItemRequest).where(where),
       ]);
       return { requests, total: totals[0]?.total ?? 0 };
@@ -68,8 +68,8 @@ export const storeItemRequestRouter = {
           .innerJoin(user, eq(user.id, storeItemRequest.customerId))
           .where(where)
           .orderBy(desc(storeItemRequest.createdAt), desc(storeItemRequest.id))
-          .limit(20)
-          .offset((input.page - 1) * 20),
+          .limit(30)
+          .offset((input.page - 1) * 30),
         db.select({ total: count() }).from(storeItemRequest).where(where),
       ]);
       return { requests, total: totals[0]?.total ?? 0 };

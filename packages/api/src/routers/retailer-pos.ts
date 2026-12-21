@@ -3,6 +3,7 @@ import { db } from "@bikalpo-project/db";
 import {
   inventory,
   invoice,
+  invoiceItem,
   order,
   warehousePosCart as posCart,
   warehousePosCustomer as posCustomer,
@@ -14,6 +15,7 @@ import {
 import { ORPCError } from "@orpc/server";
 import {
   and,
+  count,
   desc,
   eq,
   gte,
@@ -1037,6 +1039,7 @@ export const retailerPosRouter = {
           : await db.query.warehousePosSale.findMany({
               where: and(...posConditions),
               orderBy: [desc(posSale.createdAt)],
+              with: { items: { columns: { id: true } } },
             });
 
       const onlineConditions: SQL[] = [
@@ -1064,6 +1067,18 @@ export const retailerPosRouter = {
               .from(invoice)
               .innerJoin(order, eq(invoice.orderId, order.id))
               .where(and(...onlineConditions));
+      const onlineIds = onlineRows.map((row) => row.id);
+      const onlineItems =
+        onlineIds.length === 0
+          ? []
+          : await db
+              .select({ invoiceId: invoiceItem.invoiceId, items: count() })
+              .from(invoiceItem)
+              .where(inArray(invoiceItem.invoiceId, onlineIds))
+              .groupBy(invoiceItem.invoiceId);
+      const onlineItemCount = new Map(
+        onlineItems.map((row) => [row.invoiceId, Number(row.items)]),
+      );
 
       const rows = [
         ...posRows.map((sale) => ({
@@ -1074,6 +1089,7 @@ export const retailerPosRouter = {
           date: sale.createdAt,
           customerName: sale.customerName,
           customerPhone: sale.customerPhone,
+          itemCount: sale.items.length,
           total: numeric(sale.total),
           paid: numeric(sale.paid),
           due: sale.status === "cancelled" ? 0 : numeric(sale.due),
@@ -1097,6 +1113,7 @@ export const retailerPosRouter = {
           date: row.createdAt,
           customerName: row.customerName,
           customerPhone: row.customerPhone,
+          itemCount: onlineItemCount.get(row.id) ?? 0,
           total: numeric(row.total),
           paid: row.paymentStatus === "unpaid" ? 0 : numeric(row.total),
           due: row.paymentStatus === "unpaid" ? numeric(row.total) : 0,

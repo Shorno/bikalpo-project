@@ -44,3 +44,23 @@ export function useRetailerSuppliers(scope: DaybookExpenseScope) {
     phone: supplier.phone,
   })) satisfies RetailerSupplierOption[];
 }
+
+/**
+ * Online suppliers: the wholesalers this business orders from on Bikalpo
+ * (client 2026-12-21, for the Bill's supplier list).
+ */
+export function useConnectedSuppliers(scope: DaybookExpenseScope) {
+  const query = useQuery({
+    queryKey: [scope, "suppliers", "daybook-connected"],
+    queryFn: () =>
+      scope === "warehouse"
+        ? orpc.warehouse.getSupplierPageList.call({ kind: "connected" })
+        : orpc.shopOwner.getSupplierPageList.call({ kind: "connected" }),
+  });
+
+  return (query.data?.suppliers ?? []).map((supplier) => ({
+    id: supplier.key,
+    name: supplier.name,
+    phone: supplier.phone,
+  }));
+}

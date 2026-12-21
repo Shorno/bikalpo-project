@@ -118,7 +118,7 @@ export default function MyComplaintsPage() {
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
-    const limit = 10;
+    const limit = 30;
 
     const [statusFilter, setStatusFilter] = useState("all");
 

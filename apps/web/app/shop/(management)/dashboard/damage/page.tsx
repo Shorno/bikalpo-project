@@ -367,7 +367,7 @@ export default function DamageListPage() {
               <p className="text-xs text-gray-500">
                 Showing{" "}
                 <span className="font-medium text-gray-900">
-                  {(page - 1) * 20 + 1}–{Math.min(page * 20, totalCount)}
+                  {(page - 1) * 30 + 1}–{Math.min(page * 30, totalCount)}
                 </span>{" "}
                 of{" "}
                 <span className="font-medium text-gray-900">{totalCount}</span>

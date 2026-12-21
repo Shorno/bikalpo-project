@@ -12,7 +12,7 @@ import { orpc } from "@/utils/orpc";
 import { BackLink } from "@/components/navigation/back-link";
 
 const WH = "/warehouse/dashboard";
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 30;
 
 type StockCategory = {
   id: number;

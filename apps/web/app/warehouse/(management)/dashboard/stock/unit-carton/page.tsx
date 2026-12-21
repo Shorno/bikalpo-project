@@ -374,7 +374,7 @@ export default function UnitCartonPage() {
   const [page, setPage] = useState(1);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [expanded, setExpanded] = useState<ExpandedState>({});
-  const pageSize = 20;
+  const pageSize = 30;
 
   const { data: catData } = useQuery({
     queryKey: ["stockOverview", "categories", "warehouse"],

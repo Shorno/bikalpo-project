@@ -96,7 +96,7 @@ export function IncomingSupportPanel() {
         orpc.userTicket.getIncomingTickets.queryOptions({
             input: {
                 page: currentPage,
-                limit: 10,
+                limit: 30,
                 status: statusFilter === "all" ? undefined : statusFilter,
             },
         }),
@@ -104,7 +104,7 @@ export function IncomingSupportPanel() {
 
     const stats = statsData ?? null;
     const tickets = (ticketsData?.tickets ?? []) as any[];
-    const pagination = ticketsData?.pagination ?? { page: 1, limit: 10, totalCount: 0, totalPages: 0 };
+    const pagination = ticketsData?.pagination ?? { page: 1, limit: 30, totalCount: 0, totalPages: 0 };
 
     return (
         <div className="space-y-6">

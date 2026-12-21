@@ -59,7 +59,7 @@ import {
 } from "./_components/delivery-team-utils";
 
 const WH = "/warehouse/dashboard";
-const PER_PAGE = 20;
+const PER_PAGE = 30;
 
 type TeamKpiKey = "all" | "active" | "deliveries";
 

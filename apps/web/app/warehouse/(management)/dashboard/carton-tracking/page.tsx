@@ -83,7 +83,7 @@ export default function CartonTrackingPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [variantFilter, setVariantFilter] = useState("");
   const [page, setPage] = useState(1);
-  const pageSize = 20;
+  const pageSize = 30;
 
   const { data, isLoading } = useQuery({
     queryKey: ["warehouse", "getCartonTrackingProducts", debouncedSearch, page],
@@ -109,7 +109,7 @@ export default function CartonTrackingPage() {
   };
   const pagination = data?.pagination ?? {
     page: 1,
-    pageSize: 20,
+    pageSize,
     totalCount: 0,
     totalPages: 1,
   };

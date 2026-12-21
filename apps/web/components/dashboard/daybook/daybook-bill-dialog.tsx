@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarIcon,
+  ChevronsUpDownIcon,
   FileTextIcon,
   PlusIcon,
   SaveIcon,
@@ -27,8 +28,19 @@ import {
 } from "@/components/dashboard/daybook/daybook-expense-ledger";
 import { useDaybookBills } from "@/components/dashboard/daybook/use-daybook-bills";
 import { useDaybookProductPurchases } from "@/components/dashboard/daybook/use-daybook-product-purchases";
-import { useRetailerSuppliers } from "@/components/dashboard/daybook/use-retailer-suppliers";
+import {
+  useConnectedSuppliers,
+  useRetailerSuppliers,
+} from "@/components/dashboard/daybook/use-retailer-suppliers";
 import { Button } from "@/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import {
   Dialog,
   DialogContent,
@@ -38,6 +50,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -45,6 +62,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
 type DaybookBillDialogProps = {
@@ -67,15 +85,6 @@ type BillAccountOption = {
 };
 
 const PAYMENT_METHODS = ["Cash", "Bank"] as const;
-
-const DEFAULT_BILL_ACCOUNTS: BillAccountOption[] = [
-  { id: "furniture", name: "Furniture" },
-  { id: "inventory", name: "Inventory" },
-  { id: "purchase", name: "Purchase" },
-  { id: "bills-utilities", name: "Bills / Utilities" },
-  { id: "rent", name: "Rent" },
-  { id: "miscellaneous", name: "Miscellaneous" },
-];
 
 type PaymentMethodLabel = (typeof PAYMENT_METHODS)[number];
 
@@ -120,17 +129,12 @@ function createDefaultBillNo(existingBills: DaybookBillEntry[] = []) {
 }
 
 function createDraftLine(): DraftBillLine {
-  const defaultAccount = DEFAULT_BILL_ACCOUNTS[0] ?? {
-    id: "furniture",
-    name: "Furniture",
-  };
-
   return {
-    accountId: defaultAccount.id,
-    accountName: defaultAccount.name,
+    accountId: "",
+    accountName: "",
     id: createDaybookBillId("bill-line"),
     price: "",
-    productName: `${defaultAccount.name} Purchased`,
+    productName: "",
   };
 }
 
@@ -143,12 +147,13 @@ export function DaybookBillDialog({
   const { data: paymentAccountsData } = useQuery(
     orpc.finance.getPaymentAccounts.queryOptions({ input: {} }),
   );
-  const { data: chartAccountsData } = useQuery(
+  const { data: chartAccountsData, isLoading: accountsLoading } = useQuery(
     orpc.finance.getChartOfAccounts.queryOptions({ input: {} }),
   );
   const savedBills = useDaybookBills(scope);
   const savedProductPurchases = useDaybookProductPurchases(scope);
   const retailerSuppliers = useRetailerSuppliers(scope);
+  const connectedSuppliers = useConnectedSuppliers(scope);
   const recordSupplierBillMutation = useMutation({
     mutationFn: async (input: {
       amount: number;
@@ -209,10 +214,6 @@ export function DaybookBillDialog({
   const billAccounts = useMemo(() => {
     const options = new Map<string, BillAccountOption>();
 
-    for (const account of DEFAULT_BILL_ACCOUNTS) {
-      options.set(account.name.toLowerCase(), account);
-    }
-
     for (const account of chartAccountsData?.accounts ?? []) {
       if (!account.name.trim()) {
         continue;
@@ -250,14 +251,14 @@ export function DaybookBillDialog({
     () =>
       buildDaybookBillPayeeOptions({
         bills: savedBills,
-        externalPayees: retailerSuppliers,
+        externalPayees: [...retailerSuppliers, ...connectedSuppliers],
         partyType: "supplier",
         productPurchases: savedProductPurchases,
       }),
-    [retailerSuppliers, savedBills, savedProductPurchases],
+    [connectedSuppliers, retailerSuppliers, savedBills, savedProductPurchases],
   );
   const filteredSuppliers = useMemo(
-    () => filterDaybookBillPayees(supplierOptions, supplierName).slice(0, 6),
+    () => filterDaybookBillPayees(supplierOptions, supplierName).slice(0, 50),
     [supplierName, supplierOptions],
   );
   const selectedSupplier = useMemo(
@@ -392,7 +393,7 @@ export function DaybookBillDialog({
         continue;
       }
 
-      const accountName = line.accountName.trim() || "Furniture";
+      const accountName = line.accountName.trim();
       const productName = line.productName.trim() || `${accountName} Purchased`;
 
       billLines.push({
@@ -447,6 +448,14 @@ export function DaybookBillDialog({
 
     if (!paymentAccount) {
       setMessage({ text: "Select a payment account.", tone: "error" });
+      return;
+    }
+
+    if (billLines.some((line) => !line.accountName)) {
+      setMessage({
+        text: "Select an account name for every row with a price.",
+        tone: "error",
+      });
       return;
     }
 
@@ -705,11 +714,9 @@ export function DaybookBillDialog({
                   key={line.id}
                 >
                   <BillAccountNameInput
+                    label={`Account name ${index + 1}`}
+                    loading={accountsLoading}
                     onSelect={(account) => updateAccount(line.id, account.name)}
-                    onValueChange={(value) => {
-                      updateLine(line.id, "accountName", value);
-                      updateLine(line.id, "accountId", "");
-                    }}
                     options={billAccounts}
                     value={line.accountName}
                   />
@@ -719,7 +726,7 @@ export function DaybookBillDialog({
                     onChange={(event) =>
                       updateLine(line.id, "productName", event.target.value)
                     }
-                    placeholder="Furniture Purchased"
+                    placeholder="What was bought"
                     value={line.productName}
                   />
                   <Input
@@ -834,60 +841,80 @@ function SummaryLine({
   );
 }
 
+/**
+ * Searchable account list. It opens in a popover, so the table can't cut it
+ * off, and holds only accounts that exist in Finance (client 2026-12-21).
+ */
 function BillAccountNameInput({
+  label,
+  loading,
   onSelect,
-  onValueChange,
   options,
   value,
 }: {
+  label: string;
+  loading: boolean;
   onSelect: (account: BillAccountOption) => void;
-  onValueChange: (value: string) => void;
   options: BillAccountOption[];
   value: string;
 }) {
-  const [focused, setFocused] = useState(false);
-  const filteredOptions = useMemo(() => {
-    const query = value.trim().toLowerCase();
-
-    return options
-      .filter((account) =>
-        query ? account.name.toLowerCase().includes(query) : true,
-      )
-      .slice(0, 8);
-  }, [options, value]);
+  const [open, setOpen] = useState(false);
 
   return (
-    <div className="relative">
-      <Input
-        autoComplete="off"
-        className="h-10 w-full"
-        onBlur={() => window.setTimeout(() => setFocused(false), 120)}
-        onChange={(event) => {
-          onValueChange(event.target.value);
-          setFocused(true);
-        }}
-        onFocus={() => setFocused(true)}
-        placeholder="Select account"
-        value={value}
-      />
-      {focused && filteredOptions.length > 0 ? (
-        <div className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-          {filteredOptions.map((account) => (
-            <button
-              className="flex w-full rounded-md px-3 py-2 text-left font-medium text-slate-900 text-sm hover:bg-slate-100"
-              key={account.id}
-              onClick={() => {
-                onSelect(account);
-                setFocused(false);
-              }}
-              onMouseDown={(event) => event.preventDefault()}
-              type="button"
-            >
-              {account.name}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+    <Popover modal onOpenChange={setOpen} open={open}>
+      <PopoverTrigger asChild>
+        <Button
+          aria-expanded={open}
+          aria-label={label}
+          className="h-10 w-full justify-between px-3 font-normal"
+          role="combobox"
+          type="button"
+          variant="outline"
+        >
+          <span
+            className={cn("truncate", !value && "text-muted-foreground")}
+          >
+            {value || "Select account"}
+          </span>
+          <ChevronsUpDownIcon className="size-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-(--radix-popover-trigger-width) min-w-72 p-0"
+      >
+        <Command
+          // Names where a word starts with the search come first: "rent" finds
+          // Rent before Other Current Assets.
+          filter={(text, search) => {
+            const at = ` ${text.toLowerCase()}`;
+            const term = search.trim().toLowerCase();
+            if (at.includes(` ${term}`)) return 1;
+            return at.includes(term) ? 0.5 : 0;
+          }}
+        >
+          <CommandInput placeholder="Search account" />
+          <CommandList>
+            <CommandEmpty>
+              {loading ? "Loading accounts…" : "No account found."}
+            </CommandEmpty>
+            <CommandGroup>
+              {options.map((account) => (
+                <CommandItem
+                  key={account.id}
+                  onSelect={() => {
+                    onSelect(account);
+                    setOpen(false);
+                  }}
+                  value={account.name}
+                >
+                  {account.name}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }

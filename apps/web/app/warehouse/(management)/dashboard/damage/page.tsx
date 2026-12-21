@@ -227,7 +227,7 @@ export default function WarehouseDamagePage() {
 
   const listQuery = useQuery(
     orpc.warehouseDamage.list.queryOptions({
-      input: { ...filters, page, pageSize: 20 },
+      input: { ...filters, page, pageSize: 30 },
     }),
   );
   const summaryQuery = useQuery(
@@ -557,8 +557,8 @@ export default function WarehouseDamagePage() {
             </div>
             <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3">
               <p className="text-xs text-slate-500">
-                Showing {Math.min((page - 1) * 20 + 1, data.totalCount)}–
-                {Math.min(page * 20, data.totalCount)} of {data.totalCount}
+                Showing {Math.min((page - 1) * 30 + 1, data.totalCount)}–
+                {Math.min(page * 30, data.totalCount)} of {data.totalCount}
               </p>
               <div className="flex items-center gap-2">
                 <Button

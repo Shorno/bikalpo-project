@@ -183,7 +183,7 @@ const shopOwnerNavGroups: NavGroup[] = [
   {
     label: "Sales",
     items: [
-      { title: "Point of Sale", url: `${D}/pos`, icon: ReceiptIcon },
+      // POS opens from the Daybook's Quick Entry (client 2026-12-21).
       { title: "Sales", url: `${D}/sales`, icon: ShoppingCartIcon },
       // Invoices its consumers returned (client 2026-12-18).
       { title: "Returns", url: `${D}/sales-returns`, icon: RotateCcwIcon },

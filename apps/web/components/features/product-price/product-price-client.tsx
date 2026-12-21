@@ -111,7 +111,7 @@ export function ProductPriceClient({ mode = "admin" }: { mode?: PriceMode }) {
   const page = parseIntParam(searchParams.get("page")) ?? 1;
   const requestedPageSize = parseIntParam(searchParams.get("size"));
   const pageSize =
-    SETUP_PAGE_SIZE_OPTIONS.find((size) => size === requestedPageSize) ?? 10;
+    SETUP_PAGE_SIZE_OPTIONS.find((size) => size === requestedPageSize) ?? 30;
   const filterKey = JSON.stringify([filterInput, page, pageSize]);
   // Admin filters list the whole catalog; sellers only see what they stock.
   const { data: typesData } = useQuery({

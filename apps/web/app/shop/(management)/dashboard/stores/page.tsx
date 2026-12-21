@@ -17,7 +17,9 @@ import {
   Store,
   Truck,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, Suspense, useMemo, useState } from "react";
+import { StorePhoto } from "@/components/features/store/store-photo";
 import { CatalogProductGrid } from "@/components/features/products/catalog-product-grid";
 import { HorizontalScrollRow } from "@/components/storefront/horizontal-scroll-row";
 import { ShopFooter } from "@/components/storefront/layout/shop-footer";
@@ -45,6 +47,7 @@ import {
 } from "@/lib/customer-storefront-preview";
 import { getRetailerProductHref } from "@/lib/retailer-storefront-url";
 import { cn } from "@/lib/utils";
+import { orpc } from "@/utils/orpc";
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -119,6 +122,7 @@ const stockFilters: Array<{ value: StockFilter; label: string }> = [
 // ─── Main Page ───────────────────────────────────────────────────
 
 export default function MyStorePage() {
+  const queryClient = useQueryClient();
   const { data, isLoading } = useMyStorePreview();
   const { data: stats } = useMyStoreStats();
 
@@ -249,17 +253,17 @@ export default function MyStorePage() {
       <Card className="overflow-hidden py-0">
         <div className="bg-gradient-to-r from-emerald-600 to-teal-600 p-6 text-white max-sm:p-4">
           <div className="flex items-start gap-4">
-            <div className="w-16 h-16 rounded-xl bg-white/20 flex items-center justify-center shrink-0 max-sm:size-12">
-              {store.image ? (
-                <img
-                  src={store.image}
-                  alt={store.name}
-                  className="w-14 h-14 rounded-lg object-cover max-sm:size-10"
-                />
-              ) : (
-                <Store className="h-8 w-8 text-white max-sm:size-6" />
-              )}
-            </div>
+            <StorePhoto
+              image={store.image}
+              name={store.name || "My Store"}
+              fallback={<Store className="h-8 w-8 text-white max-sm:size-6" />}
+              onSave={async (imageUrl) => {
+                await orpc.shopOwner.updateStorePhoto.call({ imageUrl });
+                await queryClient.invalidateQueries({
+                  queryKey: orpc.shopOwner.getMyStorePreview.key(),
+                });
+              }}
+            />
             <div className="flex-1 min-w-0">
               <h1 className="text-xl font-bold max-sm:text-lg">
                 {store.name || "My Store"}

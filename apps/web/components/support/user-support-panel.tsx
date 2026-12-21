@@ -127,7 +127,7 @@ export function UserSupportPanel({ userRole = "consumer" }: UserSupportPanelProp
         orpc.userTicket.getMyTickets.queryOptions({
             input: {
                 page,
-                limit: 10,
+                limit: 30,
                 status: statusFilter !== "all" ? statusFilter : undefined,
             },
         }),

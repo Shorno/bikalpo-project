@@ -68,11 +68,11 @@ function Pages({
         Previous
       </Button>
       <span className="text-sm">
-        Page {page} of {Math.ceil(total / 20)}
+        Page {page} of {Math.ceil(total / 30)}
       </span>
       <Button
         variant="outline"
-        disabled={page * 20 >= total}
+        disabled={page * 30 >= total}
         onClick={() => setPage(page + 1)}
       >
         Next
