@@ -380,16 +380,23 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     cancelOrder.isPending ||
     uploading;
 
+  // A blank box invoices what is left on that line; 0 skips the product
+  // (client 2026-12-20, item 2). Accepted units are already reserved, so
+  // free stock doesn't limit it.
+  const blankQtyOf = (item: Item) => Math.max(0, remainingOf(item));
+  const qtyOf = (item: Item) => typed[item.id] ?? blankQtyOf(item);
+  const itemById = new Map(lines.map((item) => [item.id, item]));
   const typedLines = lines
-    .map((item) => ({ orderItemId: item.id, quantity: typed[item.id] ?? 0 }))
+    .map((item) => ({ orderItemId: item.id, quantity: qtyOf(item) }))
     .filter((line) => line.quantity > 0);
   const subtotal = lines.reduce(
-    (sum, item) => sum + (typed[item.id] ?? 0) * rateOf(item),
+    (sum, item) => sum + qtyOf(item) * rateOf(item),
     0,
   );
-  const fullyInvoiced = (invoicing?.lines ?? []).every(
-    (line) => line.remainingQty - (typed[line.orderItemId] ?? 0) <= 0,
-  );
+  const fullyInvoiced = (invoicing?.lines ?? []).every((line) => {
+    const item = itemById.get(line.orderItemId);
+    return line.remainingQty - (item ? qtyOf(item) : 0) <= 0;
+  });
   const charges = invoicing
     ? previewCharges({
         charges: invoicing.charges,
@@ -492,7 +499,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
 
   const submit = () => {
     if (typedLines.length === 0) {
-      toast.error("Type how many to invoice for at least one product");
+      toast.error("Nothing to invoice: every product is set to 0");
       return;
     }
     if (mode === "third_party") {
@@ -543,7 +550,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     }
   };
 
-  /** The Invoice box: current stock as faded text until the seller types. */
+  /** The Invoice box: what a blank box will invoice, as faded text. */
   const invoiceInput = (item: Item) => {
     const remaining = remainingOf(item);
     const stock = toNumber(item.stock?.availableQty);
@@ -554,17 +561,15 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
         min={0}
         max={remaining}
         value={typed[item.id] ?? ""}
-        placeholder={stock.toLocaleString("en-IN")}
+        placeholder={blankQtyOf(item).toLocaleString("en-IN")}
         disabled={busy || !canInvoice || remaining <= 0}
         aria-label={`Quantity of ${item.productName} to invoice, ${stock} in stock`}
         title={`${stock} in stock, ${remaining} left to invoice`}
         onChange={(event) => setTypedQty(item, event.target.value)}
         className={cn(
           "h-8 rounded-md border bg-background px-2 text-right text-sm tabular-nums outline-none transition-colors [appearance:textfield] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+          "placeholder:text-muted-foreground/70",
           isMobile ? "w-16" : "w-20",
-          stock < remaining
-            ? "placeholder:text-red-400"
-            : "placeholder:text-muted-foreground/70",
         )}
       />
     );
@@ -761,7 +766,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
             </TableHeader>
             <TableBody>
               {lines.map((item) => {
-                const left = remainingOf(item) - (typed[item.id] ?? 0);
+                const left = remainingOf(item) - qtyOf(item);
                 return (
                   <TableRow key={item.id}>
                     <TableCell className="whitespace-normal align-top">
@@ -813,7 +818,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
             </TableHeader>
             <TableBody>
               {lines.map((item) => {
-                const left = remainingOf(item) - (typed[item.id] ?? 0);
+                const left = remainingOf(item) - qtyOf(item);
                 return (
                   <TableRow key={item.id}>
                     <TableCell className="align-top tabular-nums text-muted-foreground">
