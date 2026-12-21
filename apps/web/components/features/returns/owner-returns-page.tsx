@@ -1,19 +1,27 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Eye, FileText, Plus, RotateCcw, Search, X } from "lucide-react";
+import {
+  Ban,
+  CheckCircle2,
+  Clock,
+  Eye,
+  FileText,
+  PackageCheck,
+  Paperclip,
+  Plus,
+  RotateCcw,
+  X,
+  XCircle,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
-import {
-  Amount,
-  Field,
-  Panel,
-} from "@/components/features/purchases/purchase-order-detail-view";
+import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
+import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -28,18 +36,43 @@ import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
 /**
- * Returns per invoice (client 2026-12-18), at most five columns (client):
- * Invoice (Return ID under it) · Customer/Supplier · Amount · Status ·
- * Action; phones leave out Status. "sales": what customers returned to
- * this wholesaler, under Sales Management. "purchase": what it returned to its
- * suppliers, under Purchase Management, view only. A row opens a full-screen
- * detail laid out like the Purchase Order detail.
+ * Returns, laid out like the Purchase Order list (client 2026-12-20): search
+ * and Date Range / Status / Name filters, then five columns: Return ID (its
+ * invoice or order under it) · Name · Item · Amount · Status with View beside
+ * it. "sales": what customers returned to this seller. "purchase": its own
+ * returns to suppliers. The View follows the client's return document.
  */
 type Portal = "warehouse" | "shopOwner";
 
 /** Both portals serve the same shapes; the retailer's are scoped to its shop. */
 function returnsApi(portal: Portal) {
   return portal === "warehouse" ? orpc.warehouse : orpc.shopOwner;
+}
+
+const ALL = "all";
+
+const DATE_RANGES = [
+  { id: "today", name: "Today" },
+  { id: "7d", name: "Last 7 days" },
+  { id: "month", name: "This month" },
+  { id: "year", name: "This year" },
+];
+
+function rangeStart(range: string) {
+  const now = new Date();
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  switch (range) {
+    case "today":
+      return day;
+    case "7d":
+      return new Date(day.getFullYear(), day.getMonth(), day.getDate() - 6);
+    case "month":
+      return new Date(now.getFullYear(), now.getMonth(), 1);
+    case "year":
+      return new Date(now.getFullYear(), 0, 1);
+    default:
+      return null;
+  }
 }
 
 export function OwnerReturnsPage({
@@ -52,8 +85,11 @@ export function OwnerReturnsPage({
   const isMobile = useIsMobile();
   const router = useRouter();
   const [search, setSearch] = useState("");
+  const [range, setRange] = useState(ALL);
+  const [status, setStatus] = useState(ALL);
+  const [name, setName] = useState(ALL);
   const [openId, setOpenId] = useState<number | null>(null);
-  const partyLabel = side === "sales" ? "Customer" : "Supplier";
+  const partyLabel = side === "sales" ? "customer" : "supplier";
   const buyerReturns = side === "purchase" && portal === "shopOwner";
   const sellerBuyerReturns = side === "sales" && portal === "warehouse";
 
@@ -69,7 +105,24 @@ export function OwnerReturnsPage({
       input: { side, search: search.trim() || undefined },
     }),
   );
-  const rows = list.data ?? [];
+  const allRows = list.data ?? [];
+  const labelOf = (row: { status: string; requestedByBuyer: boolean }) =>
+    statusLabel(row.status, row.requestedByBuyer);
+  const statusOptions = [...new Set(allRows.map(labelOf))]
+    .sort()
+    .map((label) => ({ id: label, name: label }));
+  const nameOptions = [...new Set(allRows.map((row) => row.party))]
+    .sort()
+    .map((party) => ({ id: party, name: party }));
+  const from = rangeStart(range);
+  const rows = allRows.filter(
+    (row) =>
+      (!from || new Date(row.createdAt) >= from) &&
+      (status === ALL || labelOf(row) === status) &&
+      (name === ALL || row.party === name),
+  );
+  const hasFilters =
+    Boolean(search) || range !== ALL || status !== ALL || name !== ALL;
 
   // A buyer's request opens its own page: the form while it's a draft, the
   // approval page for the seller. Other returns open the View box.
@@ -105,16 +158,8 @@ export function OwnerReturnsPage({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">Returns</h1>
-          <p className="text-sm text-muted-foreground">
-            {side === "sales"
-              ? "Invoices returned by your customers, one row per invoice."
-              : buyerReturns
-                ? "Your return requests to suppliers."
-                : "Invoices your suppliers took back, one row per invoice."}
-          </p>
-        </div>
+        {/* Title only, like the Purchase Order list. */}
+        <h1 className="text-xl font-bold tracking-tight">Returns</h1>
         {buyerReturns ? (
           <Button asChild className="gap-1.5">
             <Link href="/dashboard/purchase-returns/create">
@@ -147,15 +192,40 @@ export function OwnerReturnsPage({
         </div>
       ) : null}
 
-      <div className="relative max-w-sm">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder={`Search return, invoice, order or ${partyLabel.toLowerCase()}`}
-          className="pl-9"
+      <CatalogFilterPanel
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={`Search return, invoice, order or ${partyLabel}`}
+        hasFilters={hasFilters}
+        onClear={() => {
+          setSearch("");
+          setRange(ALL);
+          setStatus(ALL);
+          setName(ALL);
+        }}
+      >
+        <FilterSelect
+          compact={isMobile}
+          label="Date Range"
+          value={range}
+          options={DATE_RANGES}
+          onValueChange={setRange}
         />
-      </div>
+        <FilterSelect
+          compact={isMobile}
+          label="Status"
+          value={status}
+          options={statusOptions}
+          onValueChange={setStatus}
+        />
+        <FilterSelect
+          compact={isMobile}
+          label="Name"
+          value={name}
+          options={nameOptions}
+          onValueChange={setName}
+        />
+      </CatalogFilterPanel>
 
       <div className="overflow-hidden rounded-lg border bg-card">
         <Table
@@ -167,20 +237,21 @@ export function OwnerReturnsPage({
         >
           {isMobile ? (
             <colgroup>
-              <col className="w-[42%]" />
-              <col className="w-[26%]" />
-              <col className="w-[22%]" />
+              <col className="w-[30%]" />
+              <col className="w-[28%]" />
               <col className="w-[10%]" />
+              <col className="w-[18%]" />
+              <col className="w-[14%]" />
             </colgroup>
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              <TableHead>Invoice</TableHead>
-              <TableHead>{partyLabel}</TableHead>
+              <TableHead>Return ID</TableHead>
+              <TableHead>Name</TableHead>
+              <TableHead className="text-right">Item</TableHead>
               <TableHead className="text-right">Amount</TableHead>
-              {isMobile ? null : <TableHead>Status</TableHead>}
-              <TableHead className="text-right">
-                {isMobile ? <span className="sr-only">View</span> : "Action"}
+              <TableHead className={isMobile ? "text-center" : "text-right"}>
+                {isMobile ? <span className="sr-only">Status</span> : "Status"}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -188,26 +259,29 @@ export function OwnerReturnsPage({
             {list.isLoading ? (
               Array.from({ length: 4 }).map((_, index) => (
                 <TableRow key={index}>
-                  <TableCell colSpan={isMobile ? 4 : 5}>
+                  <TableCell colSpan={5}>
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
               ))
             ) : rows.length === 0 ? (
               <TableRow className="hover:bg-transparent">
-                <TableCell
-                  colSpan={isMobile ? 4 : 5}
-                  className="py-12 text-center"
-                >
+                <TableCell colSpan={5} className="py-12 text-center">
                   <RotateCcw className="mx-auto mb-2 size-8 text-muted-foreground/60" />
-                  <p className="font-medium">No returns yet</p>
-                  <p className="text-sm text-muted-foreground">
-                    {side === "sales"
-                      ? portal === "warehouse"
-                        ? "Cancel an undelivered invoice with Order Cancel on its Invoicing page, and it shows here."
-                        : "Cancel an undelivered invoice with Order Cancel on Dispatch Orders, and it shows here."
-                      : "When a supplier cancels one of your invoices, it shows here."}
+                  <p className="font-medium">
+                    {hasFilters
+                      ? "No returns match these filters"
+                      : "No returns yet"}
                   </p>
+                  {hasFilters ? null : (
+                    <p className="text-sm text-muted-foreground">
+                      {side === "sales"
+                        ? "Returns from your customers and cancelled invoices show here."
+                        : buyerReturns
+                          ? "Use Create Return to send goods back to a supplier."
+                          : "Returns to your suppliers show here."}
+                    </p>
+                  )}
                 </TableCell>
               </TableRow>
             ) : (
@@ -217,41 +291,67 @@ export function OwnerReturnsPage({
                   className="cursor-pointer"
                   onClick={() => openRow(row)}
                 >
-                  <TableCell className="whitespace-nowrap font-medium tabular-nums">
-                    {row.invoiceNumber}
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      {row.returnNumber}
+                  <TableCell className="tabular-nums">
+                    <span
+                      className={cn(
+                        "block font-medium",
+                        isMobile && "truncate",
+                      )}
+                      title={row.returnNumber}
+                    >
+                      {isMobile
+                        ? row.returnNumber.replace(/^RET-/, "")
+                        : row.returnNumber}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {row.invoiceNumber}
                     </span>
                   </TableCell>
-                  <TableCell className="whitespace-normal">
+                  <TableCell
+                    className={cn("font-medium", isMobile && "truncate")}
+                  >
                     {row.party}
                   </TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">
-                    {money(row.amount)}
+                  <TableCell className="text-right tabular-nums">
+                    {row.itemCount}
                   </TableCell>
-                  {isMobile ? null : (
-                    <TableCell>
-                      <StatusPill
+                  <TableCell className="text-right tabular-nums">
+                    {isMobile
+                      ? row.amount.toLocaleString("en-IN")
+                      : money(row.amount)}
+                  </TableCell>
+                  {isMobile ? (
+                    // Phone: a status icon, like the Purchase Order list;
+                    // tapping the row opens the View (client 2026-12-21).
+                    <TableCell className="text-center">
+                      <StatusIcon
                         status={row.status}
                         requestedByBuyer={row.requestedByBuyer}
                       />
                     </TableCell>
+                  ) : (
+                    <TableCell className="text-right">
+                      {/* Status and View side by side (client 2026-12-20). */}
+                      <span className="inline-flex items-center justify-end gap-1">
+                        <StatusText
+                          status={row.status}
+                          requestedByBuyer={row.requestedByBuyer}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 shrink-0"
+                          aria-label={`View ${row.returnNumber}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openRow(row);
+                          }}
+                        >
+                          <Eye className="size-4" />
+                        </Button>
+                      </span>
+                    </TableCell>
                   )}
-                  <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size={isMobile ? "icon" : "sm"}
-                      className={isMobile ? "size-7" : "gap-1.5"}
-                      aria-label={`View ${row.returnNumber}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openRow(row);
-                      }}
-                    >
-                      <Eye className="size-4" />
-                      {isMobile ? null : "View"}
-                    </Button>
-                  </TableCell>
                 </TableRow>
               ))
             )}
@@ -308,17 +408,49 @@ function ReturnDetail({
   );
   const detail = query.data;
 
+  const party = detail
+    ? detail.side === "sales"
+      ? detail.customer
+      : detail.supplier
+    : null;
+  const charges = detail
+    ? (
+        [
+          ["Discount", -detail.amounts.discount],
+          ["VAT", detail.amounts.vat],
+          ["Delivery Charge", detail.amounts.delivery],
+          ["Other Charge", detail.amounts.other],
+        ] as const
+      ).filter(([, value]) => value !== 0)
+    : [];
+
+  // Laid out like the client's return document: Name, Date, Return Ref and
+  // Reason at the top with the Amount on the right, then the items with their
+  // Product ID, the note and attachment, and the totals.
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
-        <DialogTitle className="min-w-0 flex-1 truncate text-base font-semibold">
-          {detail?.returnNumber ?? "Return"}
-        </DialogTitle>
+        <div className="min-w-0 flex-1">
+          <DialogTitle className="truncate text-base font-semibold tabular-nums">
+            {detail?.returnNumber ?? "Return"}
+          </DialogTitle>
+          {detail ? (
+            <StatusText
+              status={detail.status}
+              requestedByBuyer={detail.requestedByBuyer}
+              className="text-xs"
+            />
+          ) : null}
+        </div>
         {detail ? (
-          <StatusPill
-            status={detail.status}
-            requestedByBuyer={detail.requestedByBuyer}
-          />
+          <div className="shrink-0 text-right">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Amount
+            </p>
+            <p className="font-semibold tabular-nums">
+              {money(detail.amounts.total)}
+            </p>
+          </div>
         ) : null}
         <Button
           variant="ghost"
@@ -331,73 +463,33 @@ function ReturnDetail({
         </Button>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto bg-muted/20">
-        <div className="flex w-full flex-col gap-3 p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex w-full flex-col gap-4 p-4">
           {query.isLoading ? (
             <Skeleton className="h-64 w-full" />
-          ) : !detail ? (
+          ) : !detail || !party ? (
             <p className="text-sm text-muted-foreground">
               {query.error?.message ?? "Return not found."}
             </p>
           ) : (
             <>
-              <Panel title="Return Information">
-                <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 sm:[&>div]:grid-cols-[6.5rem_minmax(0,1fr)]">
-                  <Field label="Return ID" mono>
-                    {detail.returnNumber}
-                  </Field>
-                  <Field label="Invoice" mono>
-                    {detail.invoice?.invoiceNumber ?? "—"}
-                  </Field>
-                  <Field label="Order Ref" mono>
-                    {detail.orderNumber ?? "No reference"}
-                  </Field>
-                  <Field
-                    label={detail.side === "sales" ? "Customer" : "Supplier"}
-                  >
-                    {
-                      (detail.side === "sales"
-                        ? detail.customer
-                        : detail.supplier
-                      ).name
-                    }
-                    {(detail.side === "sales"
-                      ? detail.customer
-                      : detail.supplier
-                    ).phone ? (
-                      <span className="text-muted-foreground">
-                        {" "}
-                        (
-                        {
-                          (detail.side === "sales"
-                            ? detail.customer
-                            : detail.supplier
-                          ).phone
-                        }
-                        )
-                      </span>
-                    ) : null}
-                  </Field>
-                  <Field label="Return Date">
-                    {formatDateTime(detail.createdAt)}
-                  </Field>
-                  <Field label="Invoice Date">
-                    {detail.invoice
-                      ? formatDateTime(detail.invoice.createdAt)
-                      : "—"}
-                  </Field>
-                  <Field label="Return Type">
-                    {detail.returnType === "full" ? "Full invoice" : "Partial"}
-                  </Field>
-                  <Field label="Returned By">{detail.processedBy ?? "—"}</Field>
-                  <Field label="Reason">{detail.reason}</Field>
-                  <Field label="Status">
-                    {statusLabel(detail.status, detail.requestedByBuyer)}
-                  </Field>
-                </dl>
-              </Panel>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                <Info label="Name">
+                  {party.name}
+                  {party.phone ? (
+                    <span className="block text-xs text-muted-foreground tabular-nums">
+                      {party.phone}
+                    </span>
+                  ) : null}
+                </Info>
+                <Info label="Date">{formatDateTime(detail.createdAt)}</Info>
+                <Info label="Return Ref" mono>
+                  {detail.reference}
+                </Info>
+                <Info label="Reason">{detail.reason}</Info>
+              </dl>
 
-              <Panel title="Product Details" flush>
+              <div className="overflow-hidden rounded-lg border">
                 <Table className={isMobile ? "table-fixed text-xs" : undefined}>
                   {isMobile ? (
                     <colgroup>
@@ -408,27 +500,33 @@ function ReturnDetail({
                   ) : null}
                   <TableHeader>
                     <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      {isMobile ? null : <TableHead>Product ID</TableHead>}
                       <TableHead>Product</TableHead>
                       <TableHead>Variant</TableHead>
                       {isMobile ? null : (
-                        <TableHead className="text-right">Qty</TableHead>
+                        <TableHead className="text-right">Order</TableHead>
                       )}
                       <TableHead className="text-right">
-                        {isMobile ? "Returned" : "Rate"}
+                        {isMobile ? "Returned" : "Return"}
                       </TableHead>
-                      {isMobile ? null : (
-                        <TableHead className="text-right">Value</TableHead>
-                      )}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {detail.lines.map((line, index) => (
                       <TableRow key={`${line.product}-${index}`}>
+                        {isMobile ? null : (
+                          <TableCell className="align-top tabular-nums text-muted-foreground">
+                            {line.productCode ?? "—"}
+                          </TableCell>
+                        )}
                         <TableCell className="whitespace-normal align-top font-medium">
                           {line.product}
-                          {isMobile && line.saleType
-                            ? ` - ${line.saleType}`
-                            : ""}
+                          {line.saleType ? (
+                            <span className="font-normal text-muted-foreground">
+                              {" "}
+                              - {line.saleType}
+                            </span>
+                          ) : null}
                           {isMobile && line.productCode ? (
                             <span className="block font-normal tabular-nums text-muted-foreground">
                               {line.productCode}
@@ -439,8 +537,8 @@ function ReturnDetail({
                           {line.variant}
                         </TableCell>
                         {isMobile ? (
-                          // Phone, per the client's mobile document: the
-                          // returned quantity, with the ordered one under it.
+                          // Phone, per the client's document: the returned
+                          // quantity, with the ordered one under it.
                           <TableCell className="text-right align-top tabular-nums">
                             <span className="inline-flex h-7 min-w-10 items-center justify-center rounded-md border px-2 text-sm font-medium">
                               {line.quantity}
@@ -454,13 +552,10 @@ function ReturnDetail({
                         ) : (
                           <>
                             <TableCell className="text-right align-top tabular-nums">
-                              {line.quantity}
-                            </TableCell>
-                            <TableCell className="text-right align-top tabular-nums">
-                              {money(line.rate)}
+                              {line.ordered ?? "—"}
                             </TableCell>
                             <TableCell className="text-right align-top font-medium tabular-nums">
-                              {money(line.value)}
+                              {line.quantity}
                             </TableCell>
                           </>
                         )}
@@ -468,28 +563,53 @@ function ReturnDetail({
                     ))}
                   </TableBody>
                 </Table>
-                <dl className="space-y-1 border-t px-4 py-3 text-sm md:ml-auto md:w-80">
-                  <Amount label="Subtotal" value={detail.amounts.subtotal} />
-                  <Amount label="Discount" value={-detail.amounts.discount} />
-                  <Amount label="VAT" value={detail.amounts.vat} />
-                  <Amount
-                    label="Delivery Charge"
-                    value={detail.amounts.delivery}
-                  />
-                  <Amount label="Other Charge" value={detail.amounts.other} />
-                  <Amount
-                    label="Return Amount"
-                    value={detail.amounts.total}
-                    total
-                  />
-                </dl>
-              </Panel>
+              </div>
 
-              {detail.refundNote ? (
-                <Panel title="Refund">
-                  <p className="text-sm">{detail.refundNote}</p>
-                </Panel>
+              {detail.notes ? (
+                <p className="text-sm">
+                  <span className="font-medium">Note: </span>
+                  {detail.notes}
+                </p>
               ) : null}
+
+              {detail.attachments.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {detail.attachments.map((url, index) => (
+                    <a
+                      key={url}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm hover:bg-muted"
+                    >
+                      <Paperclip className="size-4" />
+                      Attachment{" "}
+                      {detail.attachments.length > 1 ? index + 1 : ""}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+
+              <dl className="space-y-1.5 rounded-lg border px-4 py-3 text-sm">
+                <Total label="Subtotal" value={detail.amounts.subtotal} />
+                {charges.map(([label, value]) => (
+                  <Total key={label} label={label} value={value} />
+                ))}
+                {detail.settlement && detail.settlementAmount != null ? (
+                  <Total
+                    label={detail.settlement === "refund" ? "Refund" : "Adjust"}
+                    value={detail.settlementAmount}
+                  />
+                ) : null}
+                <div className="border-t pt-1.5">
+                  <Total label="Amount" value={detail.amounts.total} strong />
+                </div>
+                {detail.refundNote ? (
+                  <p className="text-xs text-muted-foreground">
+                    {detail.refundNote}
+                  </p>
+                ) : null}
+              </dl>
             </>
           )}
         </div>
@@ -516,29 +636,112 @@ function ReturnDetail({
   );
 }
 
-function StatusPill({
+function Info({
+  label,
+  mono,
+  children,
+}: {
+  label: string;
+  mono?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd
+        className={cn("mt-0.5 break-words font-medium", mono && "tabular-nums")}
+      >
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+function Total({
+  label,
+  value,
+  strong,
+}: {
+  label: string;
+  value: number;
+  strong?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between gap-4",
+        strong && "font-semibold",
+      )}
+    >
+      <dt>{label}</dt>
+      <dd className="tabular-nums">{money(value)}</dd>
+    </div>
+  );
+}
+
+const RED = "text-red-700 border-red-200 bg-red-50";
+const GREY = "text-zinc-600 border-zinc-200 bg-zinc-50";
+
+/** The phone list's status: an icon in the Purchase Order list's style. */
+function StatusIcon({
   status,
   requestedByBuyer,
 }: {
   status: string;
   requestedByBuyer: boolean;
 }) {
-  const cancelOrder = isCancelOrder(status, requestedByBuyer);
+  const label = statusLabel(status, requestedByBuyer);
+  const [Glyph, tone] = isCancelOrder(status, requestedByBuyer)
+    ? [Ban, RED]
+    : status === "rejected"
+      ? [XCircle, RED]
+      : status === "cancelled"
+        ? [XCircle, GREY]
+        : status === "pending"
+          ? [Clock, "text-amber-700 border-amber-200 bg-amber-50"]
+          : status === "approved"
+            ? [CheckCircle2, "text-blue-700 border-blue-200 bg-blue-50"]
+            : status === "draft"
+              ? [FileText, GREY]
+              : [
+                  PackageCheck,
+                  "text-emerald-700 border-emerald-200 bg-emerald-50",
+                ];
+  return (
+    <span
+      title={label}
+      className={cn(
+        "inline-flex size-7 items-center justify-center rounded-md border",
+        tone,
+      )}
+    >
+      <Glyph aria-hidden="true" className="size-3.5" />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/** Plain status text; only cancels, rejections and pending get a colour. */
+function StatusText({
+  status,
+  requestedByBuyer,
+  className,
+}: {
+  status: string;
+  requestedByBuyer: boolean;
+  className?: string;
+}) {
+  const red = isCancelOrder(status, requestedByBuyer) || status === "rejected";
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-        cancelOrder
-          ? "bg-red-100 text-red-800"
-          : status === "processed" ||
-              status === "approved" ||
-              status === "collected"
-            ? "bg-emerald-100 text-emerald-800"
-            : status === "rejected"
-              ? "bg-red-100 text-red-800"
-              : status === "draft"
-                ? "bg-zinc-100 text-zinc-800"
-                : "bg-amber-100 text-amber-800",
+        "font-medium",
+        red
+          ? "text-red-700"
+          : status === "pending"
+            ? "text-amber-700"
+            : "text-foreground",
+        className,
       )}
     >
       {statusLabel(status, requestedByBuyer)}

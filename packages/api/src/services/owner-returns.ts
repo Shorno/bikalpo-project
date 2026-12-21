@@ -154,6 +154,8 @@ export async function listOwnerReturns(input: {
         orderNumber: row.orderNumber,
         party: party?.name ?? "Unknown",
         partyPhone: party?.phone ?? null,
+        // Product lines, like Item on the Purchase Order list.
+        itemCount: (row.items ?? []).length,
         quantity: (row.items ?? []).reduce(
           (sum, item) => sum + (Number(item.quantity) || 0),
           0,
@@ -311,7 +313,16 @@ export async function getOwnerReturnDetail(input: {
     returnType: row.returnType,
     reason: row.reason,
     notes: row.notes,
+    attachments: row.attachments ?? [],
     refundNote: row.adminNotes,
+    settlement: row.settlement,
+    settlementAmount: row.settlementAmount == null ? null : num(row.settlementAmount),
+    // What the return refers to, as Return Ref on the client's return doc.
+    reference: inv
+      ? inv.invoiceNumber
+      : row.referenceKind === "none"
+        ? "No reference"
+        : parent.orderNumber,
     createdAt: row.createdAt,
     processedAt: row.processedAt,
     processedBy: row.processedBy
