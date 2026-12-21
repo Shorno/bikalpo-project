@@ -452,7 +452,7 @@ export async function reserveB2bOrderItemsAtApproval(
       .returning({ id: inventory.id });
     if (reserved.length === 0) {
       throw new Error(
-        `Stock changed while reserving ${requirement.productNames.join(", ")}; please review the order again`,
+        `Not enough stock for ${requirement.productNames.join(", ")}. Add stock or lower the quantity, then accept the order`,
       );
     }
   }

@@ -205,7 +205,7 @@ export function FulfillmentStatus({
 }) {
   const labels: Record<string, string> = {
     pending: "Pending Approval",
-    ready_for_dispatch: "Ready for Dispatch",
+    ready_for_dispatch: "Ready to Invoice",
     invoiced: "Invoiced",
     not_assigned: "Not Grouped",
     pending_assignment: "Pending Assignment",

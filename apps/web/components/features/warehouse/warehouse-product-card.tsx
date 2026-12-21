@@ -172,7 +172,6 @@ export function WarehouseProductCard({
     mode === "view-only" ||
     mode === "preview" ||
     !selectedVariant ||
-    displayProduct.availableQty <= 0 ||
     (ordering ? !onAddToCart : !onBuyNow);
   const variantLabel = isCylinder ? "Size" : "Pack";
   const variantSelect = (

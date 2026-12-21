@@ -189,7 +189,9 @@ export function DaybookBillDialog({
         productName: string;
       }>;
       notes?: string;
+      paymentAccountId: string;
       paymentDate: string;
+      paymentMethod: DaybookPaymentAccountType;
       referenceNo?: string;
       supplier: string;
     }) =>
@@ -197,8 +199,12 @@ export function DaybookBillDialog({
         billNo: input.billNo,
         items: input.items,
         notes: input.notes,
+        // The bill is paid from the chosen account, so it shows in that
+        // account's history too (client 2026-12-21, item 22).
+        paymentAccountId: input.paymentAccountId,
         paymentDate: input.paymentDate,
-        paymentType: "due",
+        paymentMethod: input.paymentMethod,
+        paymentType: "cash",
         postingSource: "bill",
         referenceNo: input.referenceNo,
         supplier: input.supplier,
@@ -296,7 +302,8 @@ export function DaybookBillDialog({
     () => lines.reduce((sum, line) => sum + toAmount(line.price), 0),
     [lines],
   );
-  const totalPaid = 0;
+  // A payment account is required, so a bill is always paid in full.
+  const totalPaid = subtotal;
   const amountDue = Math.max(subtotal - totalPaid, 0);
 
   useEffect(() => {
@@ -464,7 +471,7 @@ export function DaybookBillDialog({
       return;
     }
 
-    const nextTotalPaid = 0;
+    const nextTotalPaid = nextSubtotal;
     const nextAmountDue = Math.max(nextSubtotal - nextTotalPaid, 0);
     const selectedPaymentMethod =
       paymentAccount.type ?? methodToPaymentType(paymentMethod);
@@ -505,12 +512,14 @@ export function DaybookBillDialog({
           productName: line.productName,
         })),
         notes: savedBill.notes || undefined,
+        paymentAccountId: savedBill.paymentAccountId,
         paymentDate: savedBill.paymentDate,
+        paymentMethod: savedBill.paymentMethod,
         referenceNo: savedBill.referenceNo || undefined,
         supplier,
       });
 
-      if (activeRetailerSupplier) {
+      if (activeRetailerSupplier && nextAmountDue > 0) {
         await recordSupplierBillMutation.mutateAsync({
           amount: nextAmountDue,
           billNo: savedBill.billNo,
@@ -778,7 +787,7 @@ export function DaybookBillDialog({
 
             <div className="grid content-start gap-2 text-sm">
               <SummaryLine label="Subtotal" value={money(subtotal)} />
-              <SummaryLine label="Total" value={money(0)} />
+              <SummaryLine label="Total" value={money(subtotal)} />
               <SummaryLine label="Total Paid" value={money(totalPaid)} />
               <SummaryLine label="Amount Due" value={money(amountDue)} strong />
             </div>

@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { consumerOrderStatus } from "@/components/features/fulfillment/consumer-order-status";
 import { FulfillmentStatus } from "@/components/features/fulfillment/fulfillment-desk";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
@@ -32,7 +33,7 @@ type StatusFilter = NonNullable<
 
 const STATUSES: Array<{ id: StatusFilter; name: string }> = [
   { id: "pending", name: "Pending Approval" },
-  { id: "ready_for_dispatch", name: "Ready for Dispatch" },
+  { id: "ready_for_dispatch", name: "Ready to Invoice" },
   { id: "invoiced", name: "Invoiced" },
   { id: "processing", name: "Out for Delivery" },
   { id: "delivered", name: "Delivered" },
@@ -75,7 +76,7 @@ const shortOrderId = (orderNumber: string) =>
  * The retailer's Orders list, laid out like the wholesaler's (client
  * 2026-12-21): no KPI cards, the same filters and footer, 30 rows a page. No
  * Type column: every order here is a direct consumer order. A row click opens
- * the order.
+ * the order, where its invoice is made (client 2026-12-21).
  */
 export default function IncomingOrdersPage() {
   const router = useRouter();
@@ -105,33 +106,9 @@ export default function IncomingOrdersPage() {
   };
   const cellPad = isMobile ? "px-1.5" : undefined;
 
-  const presentationStatus = (order: (typeof orders)[number]) => {
-    if (
-      order.fulfillment?.fulfillmentMode === "self_pickup" &&
-      order.fulfillment.deliveryStatus === "pending"
-    ) {
-      return "ready_for_pickup";
-    }
-    if (
-      order.fulfillment?.fulfillmentMode === "self_pickup" &&
-      order.fulfillment.deliveryStatus === "delivered"
-    ) {
-      return "picked_up";
-    }
-    return order.status;
-  };
-
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-bold tracking-tight">Orders</h1>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/dispatch-orders">
-            <FileText className="size-4" />
-            Dispatch Orders
-          </Link>
-        </Button>
-      </header>
+      <h1 className="text-xl font-bold tracking-tight">Orders</h1>
 
       <CatalogFilterPanel
         search={search}
@@ -290,7 +267,10 @@ export default function IncomingOrdersPage() {
                     </TableCell>
                     <TableCell className={cn("text-right", cellPad)}>
                       <FulfillmentStatus
-                        status={presentationStatus(order)}
+                        status={consumerOrderStatus(
+                          order.status,
+                          order.fulfillment,
+                        )}
                         compact={isMobile}
                       />
                     </TableCell>

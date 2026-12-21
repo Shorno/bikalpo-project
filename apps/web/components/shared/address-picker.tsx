@@ -1,7 +1,7 @@
 "use client";
 
 import { Crosshair, Loader2, MapPin } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 /** Resolved address from reverse geocoding */
@@ -35,6 +35,10 @@ interface AddressPickerProps {
     height?: string;
     /** Whether the picker is disabled */
     disabled?: boolean;
+    /** Starts on the current location when nothing is picked yet */
+    autoLocate?: boolean;
+    /** What the line above the map says before a location is picked */
+    hint?: string;
 }
 
 /** Default center: Dhaka, Bangladesh */
@@ -91,6 +95,8 @@ export function AddressPicker({
     onAddressResolved,
     height = "250px",
     disabled = false,
+    autoLocate = false,
+    hint = "Tap the map or use GPS to set your location",
 }: AddressPickerProps) {
     const [isMounted, setIsMounted] = useState(false);
     const [isLocating, setIsLocating] = useState(false);
@@ -100,6 +106,7 @@ export function AddressPicker({
     >(null);
     const [addressLabel, setAddressLabel] = useState<string>("");
     const [flyTarget, setFlyTarget] = useState<[number, number] | null>(null);
+    const pickedRef = useRef(false);
 
     // Only mount after client-side hydration
     useEffect(() => {
@@ -121,6 +128,7 @@ export function AddressPicker({
     const handleLocationPick = useCallback(
         async (pickLat: number, pickLng: number) => {
             if (disabled) return;
+            pickedRef.current = true;
             setMarkerPosition([pickLat, pickLng]);
             onLocationChange(pickLat.toFixed(6), pickLng.toFixed(6));
 
@@ -144,9 +152,10 @@ export function AddressPicker({
         [disabled, onLocationChange, onAddressResolved],
     );
 
-    const handleGeolocation = useCallback(() => {
+    /** `quiet` is the automatic try on opening: a refusal needs no message. */
+    const handleGeolocation = useCallback((quiet = false) => {
         if (!navigator.geolocation) {
-            alert("Geolocation is not supported by your browser");
+            if (!quiet) alert("Geolocation is not supported by your browser");
             return;
         }
 
@@ -163,9 +172,16 @@ export function AddressPicker({
                     longitude <= 92.7;
 
                 if (!inBangladesh) {
-                    alert(
-                        "GPS returned a location outside Bangladesh. This can happen with VPN/proxy. Please click the map to pin your location instead.",
-                    );
+                    if (!quiet) {
+                        alert(
+                            "GPS returned a location outside Bangladesh. This can happen with VPN/proxy. Please click the map to pin your location instead.",
+                        );
+                    }
+                    setIsLocating(false);
+                    return;
+                }
+                // The buyer picked a place while GPS was still looking.
+                if (quiet && pickedRef.current) {
                     setIsLocating(false);
                     return;
                 }
@@ -176,15 +192,27 @@ export function AddressPicker({
                 handleLocationPick(latitude, longitude);
             },
             (error) => {
-                console.error("Geolocation error:", error);
-                alert(
-                    "Could not get your location. Please allow location access or pick on the map.",
-                );
+                if (!quiet) {
+                    console.error("Geolocation error:", error);
+                    alert(
+                        "Could not get your location. Please allow location access or pick on the map.",
+                    );
+                }
                 setIsLocating(false);
             },
             { enableHighAccuracy: true, timeout: 10000 },
         );
     }, [handleLocationPick]);
+
+    // The current location is picked on opening; the pin can then be moved
+    // (client 2026-12-21).
+    const triedAutoLocate = useRef(false);
+    useEffect(() => {
+        if (!autoLocate || triedAutoLocate.current || disabled) return;
+        triedAutoLocate.current = true;
+        if (lat && lng) return;
+        handleGeolocation(true);
+    }, [autoLocate, disabled, handleGeolocation, lat, lng]);
 
     const center = markerPosition || DEFAULT_CENTER;
 
@@ -193,13 +221,13 @@ export function AddressPicker({
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-sm text-muted-foreground min-w-0">
                     <MapPin className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
+                    <span className="line-clamp-2">
                         {isResolving
                             ? "Resolving address..."
                             : addressLabel ||
                               (markerPosition
                                   ? `${markerPosition[0].toFixed(4)}, ${markerPosition[1].toFixed(4)}`
-                                  : "Tap the map or use GPS to set your location")}
+                                  : hint)}
                     </span>
                 </div>
                 <Button
@@ -207,7 +235,7 @@ export function AddressPicker({
                     variant="outline"
                     size="sm"
                     className="h-7 text-xs gap-1 shrink-0 ml-2"
-                    onClick={handleGeolocation}
+                    onClick={() => handleGeolocation()}
                     disabled={isLocating || disabled}
                 >
                     {isLocating ? (
@@ -331,7 +359,18 @@ function LeafletMap({
                 />
             )}
             <FlyHandler useMap={useMap} position={flyTarget} />
-            {markerPosition && <Marker position={markerPosition} />}
+            {markerPosition && (
+                <Marker
+                    position={markerPosition}
+                    draggable={!disabled}
+                    eventHandlers={{
+                        dragend(event: any) {
+                            const moved = event.target.getLatLng();
+                            onLocationPick(moved.lat, moved.lng);
+                        },
+                    }}
+                />
+            )}
         </MapContainer>
     );
 }

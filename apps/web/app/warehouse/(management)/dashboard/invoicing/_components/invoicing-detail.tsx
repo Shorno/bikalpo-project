@@ -52,6 +52,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { fileToDataUrl } from "@/lib/cloudinary";
+import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
 import { client, orpc } from "@/utils/orpc";
 import { ORDER_TYPE_LABELS } from "../../order-management/_components/order-columns";
@@ -76,14 +77,6 @@ type Draft = {
   note: string;
   proofs: PurchaseOrderProof[];
   savedAt: string;
-};
-
-const PAYMENT_METHODS: Record<string, string> = {
-  cash_on_delivery: "Cash",
-  bkash: "bKash",
-  nagad: "Nagad",
-  bank_transfer: "Bank Transfer",
-  card: "Card",
 };
 
 const draftKey = (orderId: number) => `bikalpo:invoicing-draft:${orderId}`;
@@ -646,8 +639,13 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
             {area}
           </InfoRow>
           <InfoRow side="right" label="Payment / Ref">
-            {PAYMENT_METHODS[order.paymentMethod ?? ""] ?? "Cash"}
-            <span className="text-muted-foreground"> / {paymentState}</span>
+            {orderPaymentLabel(order)}
+            <span className="text-muted-foreground">
+              {purchase.payment.reference
+                ? ` / ${purchase.payment.reference}`
+                : null}{" "}
+              / {paymentState}
+            </span>
           </InfoRow>
           <InfoRow side="left" label="Status">
             {purchase.stage ? (

@@ -83,7 +83,7 @@ export function OrderCard({ order }: OrderCardProps) {
         <span className="font-medium text-gray-900">
           {isPickup && order.journey.pickupLocation
             ? order.journey.pickupLocation.address
-            : `${order.shippingAddress}, ${order.shippingCity}`}
+            : [order.shippingAddress, order.shippingCity].filter(Boolean).join(", ")}
           {!isPickup &&
             order.shippingPostalCode &&
             ` - ${order.shippingPostalCode}`}

@@ -262,11 +262,6 @@ const shopOwnerNavGroups: NavGroup[] = [
         icon: PackageIcon,
       },
       {
-        title: "Dispatch Orders",
-        url: `${D}/dispatch-orders`,
-        icon: TruckIcon,
-      },
-      {
         title: "Delivery Management",
         url: `${D}/delivery-management`,
         icon: PackageSearchIcon,

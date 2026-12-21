@@ -117,12 +117,21 @@ import {
 } from "../services/open-order-matching";
 import { estimateReference } from "../services/estimate-reference";
 import { nextOrderNumber } from "../services/order-id";
+import {
+  checkoutPaymentMethodSchema,
+  checkoutPaymentProvider,
+  checkoutPaymentReferenceSchema,
+  orderPaymentMethod,
+} from "../services/checkout-payment";
+import { assertCheckoutPaymentSelectionAllowed } from "../services/checkout-domain";
+import { getProductDeliveryCost } from "../services/product-delivery-cost";
 import { resolveRetailerCylinderSale } from "../services/retailer-cylinder-sale";
 import {
   evaluateRetailerOffer,
   getStoreOfferPrices,
 } from "../services/retailer-offer-engine";
 import { buildStoreProductDetail } from "../services/retailer-store-product-detail";
+import { sellerCodes } from "./customer-pages";
 import { globalCatalogOnly } from "./helpers/catalog-owner";
 import { buildConsumerOrderJourney } from "./helpers/consumer-order-journey";
 import {
@@ -134,6 +143,8 @@ import {
   receiverVisibleCondition,
   rejectReceivedEstimate,
 } from "./helpers/estimate-receiver";
+import { orderLineSize } from "./helpers/product-codes";
+import { isSellableRetailerInventory } from "./helpers/retailer-inventory-sellability";
 import {
   collectAvailableRetailerBrands,
   isAvailableRetailerStock,
@@ -204,7 +215,9 @@ const shippingInfoSchema = z.object({
   phone: z.string().min(1),
   email: z.string().optional(),
   address: z.string().min(1),
-  city: z.string().min(1),
+  // The checkout no longer asks for a city (client 2026-12-21); the map pin
+  // fills it in when there is one.
+  city: z.string().default(""),
   area: z.string().optional(),
   postalCode: z.string().optional(),
   customerNote: z.string().optional(),
@@ -223,6 +236,7 @@ const checkoutSubmissionSchema = checkoutSelectionSchema.extend({
   quoteVersion: z.string().min(10).max(80).optional(),
   quoteExpiresAt: z.coerce.date().optional(),
   idempotencyKey: z.string().trim().min(8).max(100).optional(),
+  paymentReference: checkoutPaymentReferenceSchema,
   invoiceContact: z
     .object({
       name: z.string().trim().min(1).max(150),
@@ -438,6 +452,73 @@ async function getRetailerCartInventorySnapshots(
   return snapshots;
 }
 
+type CartSizeOption = { variantId: number; label: string };
+
+/**
+ * The sizes a cart line can switch to, keyed "shopId:productId" ("open" for
+ * an open order): what the retailer sells of that product, or its orderable
+ * catalog sizes.
+ */
+async function getCartSizeOptions(
+  items: Array<{ shopId: string | null; productId: number }>,
+) {
+  const options = new Map<string, CartSizeOption[]>();
+  const productIds = [...new Set(items.map((item) => item.productId))];
+  if (productIds.length === 0) return options;
+  const variants = await db.query.productVariant.findMany({
+    where: and(
+      inArray(productVariant.productId, productIds),
+      eq(productVariant.isActive, true),
+    ),
+    with: { sourceVariantOption: true, catalogVariant: true, product: true },
+    orderBy: [asc(productVariant.sortOrder), asc(productVariant.id)],
+  });
+  const retailerKeys = items.flatMap((item) =>
+    item.shopId
+      ? variants
+          .filter((variant) => variant.productId === item.productId)
+          .map((variant) => ({
+            shopId: item.shopId!,
+            productId: item.productId,
+            variantId: variant.id,
+          }))
+      : [],
+  );
+  const snapshots = await getRetailerCartInventorySnapshots(retailerKeys);
+  for (const item of items) {
+    const key = `${item.shopId ?? "open"}:${item.productId}`;
+    if (options.has(key)) continue;
+    options.set(
+      key,
+      variants
+        .filter((variant) => {
+          if (variant.productId !== item.productId) return false;
+          if (!item.shopId) {
+            return isOpenOrderReferenceSelectionEligible({
+              product: variant.product,
+              variant,
+            });
+          }
+          return isSellableRetailerInventory(
+            snapshots.get(
+              getRetailerCartInventoryKey({
+                shopId: item.shopId,
+                productId: item.productId,
+                variantId: variant.id,
+              }),
+            ),
+            { shopId: item.shopId, productId: item.productId },
+          );
+        })
+        .map((variant) => ({
+          variantId: variant.id,
+          label: orderLineSize({ variant }) ?? variant.unitLabel,
+        })),
+    );
+  }
+  return options;
+}
+
 async function getRetailerCartInventorySnapshot(
   requestedItem: RetailerCartInventoryKey,
   database: CustomerDbClient = db,
@@ -575,6 +656,38 @@ async function calculateDeliveryCost(
     // delivery_rule table may not exist – fall back to 0
   }
   return 0;
+}
+
+/**
+ * A retailer order's delivery: what its products say delivery costs (client
+ * 2026-12-21, item 15). The older weight rule and the seller's flat fee only
+ * count when no product in the cart carries a cost. The quote and the placed
+ * order both use this, so their totals match.
+ */
+async function getRetailDeliveryFees(input: {
+  area?: string;
+  configuration: { defaultShippingFee: number };
+  deliveryMode: "self_pickup" | "courier";
+  lines: Array<{ variantId: number | null; quantity: number }>;
+  totalWeightKg: number;
+}) {
+  if (input.deliveryMode !== "courier") {
+    return { deliveryFee: 0, shippingFee: 0 };
+  }
+  const productDelivery = await getProductDeliveryCost(
+    input.lines.flatMap((line) =>
+      line.variantId == null
+        ? []
+        : [{ variantId: line.variantId, quantity: line.quantity }],
+    ),
+  );
+  if (productDelivery > 0) {
+    return { deliveryFee: productDelivery, shippingFee: 0 };
+  }
+  return {
+    deliveryFee: await calculateDeliveryCost(input.totalWeightKg, input.area),
+    shippingFee: input.configuration.defaultShippingFee,
+  };
 }
 
 async function getSellerCheckoutConfiguration(ownerId: string) {
@@ -2815,9 +2928,11 @@ const queries = {
                 },
                 with: {
                   category: { columns: { slug: true } },
+                  coreProduct: { columns: { catalogCode: true } },
                 },
               },
               variant: {
+                with: { sourceVariantOption: true },
                 columns: {
                   id: true,
                   unitLabel: true,
@@ -2875,6 +2990,10 @@ const queries = {
           });
         }
       }
+      const [shopCodes, sizeOptions] = await Promise.all([
+        sellerCodes(shopIds),
+        getCartSizeOptions(userCart.items),
+      ]);
 
       const retailerInventoryByKey = await getRetailerCartInventorySnapshots(
         userCart.items.flatMap((item) =>
@@ -2959,6 +3078,15 @@ const queries = {
           categorySlug: item.product.category?.slug,
           image: item.product.image,
           size: displaySize,
+          // The client's cart line (Check out.pdf 2026-12-21): the product
+          // name alone, its ID, and its size as a dropdown.
+          productName: item.product.name,
+          productCode: item.product.coreProduct?.catalogCode ?? null,
+          sizeLabel: variant
+            ? (orderLineSize({ variant }) ?? variant.unitLabel)
+            : item.product.size,
+          sizeOptions:
+            sizeOptions.get(`${item.shopId ?? "open"}:${item.productId}`) ?? [],
           price: effectivePrice,
           currentPrice,
           quantity: item.quantity,
@@ -2967,6 +3095,7 @@ const queries = {
             : item.product.inStock,
           shopId: item.shopId,
           shopName: item.shopId ? shopMap.get(item.shopId)?.name || null : null,
+          shopCode: item.shopId ? (shopCodes.get(item.shopId) ?? null) : null,
           shopSlug: item.shopId
             ? shopMap.get(item.shopId)?.shopSlug || null
             : null,
@@ -3286,16 +3415,13 @@ const queries = {
       const quoteContext = await getRetailCheckoutQuoteContext(
         context.session.user.id,
       );
-      const [configuration, promotion, deliveryFee, appliedOffer] =
+      const [configuration, promotion, appliedOffer] =
         await Promise.all([
           getSellerCheckoutConfiguration(quoteContext.sellerId),
           getCheckoutPromotionRecord({
             sellerId: quoteContext.sellerId,
             code: input.promotionCode,
           }),
-          input.deliveryMode === "courier"
-            ? calculateDeliveryCost(quoteContext.totalWeightKg, input.area)
-            : Promise.resolve(0),
           // The offer placing the order takes off, shown before it is
           // placed (client 2026-12-20, item 16). An offer for one area is
           // only known once the order's location is.
@@ -3315,6 +3441,14 @@ const queries = {
         });
       }
 
+      const deliveryFees = await getRetailDeliveryFees({
+        area: input.area,
+        configuration,
+        deliveryMode: input.deliveryMode,
+        lines: quoteContext.offerLines,
+        totalWeightKg: quoteContext.totalWeightKg,
+      });
+
       try {
         const quote = buildCheckoutQuote({
           audience: "retail",
@@ -3324,8 +3458,7 @@ const queries = {
           paymentPlan: input.paymentPlan,
           partialAmount: input.partialAmount,
           allowRetailDeposits: configuration.allowRetailDeposits,
-          deliveryFee,
-          shippingFee: configuration.defaultShippingFee,
+          ...deliveryFees,
           taxPercentage: configuration.taxPercentage,
           promotion,
         });
@@ -5320,6 +5453,8 @@ const mutations = {
         cartItemId: z.number().int().positive(),
         quantity: z.number().int().min(0),
         cylinderSaleMode: z.enum(["new", "exchange"]).optional(),
+        /** Another size of the same product (client 2026-12-21). */
+        variantId: z.number().int().positive().optional(),
       }),
     )
     .handler(async ({ context, input }) => {
@@ -5328,7 +5463,7 @@ const mutations = {
       return db.transaction(async (tx) => {
         await lockCustomerCart(tx, userId);
 
-        const item = await tx.query.cartItem.findFirst({
+        const cartLine = await tx.query.cartItem.findFirst({
           where: eq(cartItem.id, input.cartItemId),
           with: {
             cart: true,
@@ -5336,9 +5471,28 @@ const mutations = {
             variant: { with: { catalogVariant: true } },
           },
         });
-        if (!item || item.cart.userId !== userId) {
+        if (!cartLine || cartLine.cart.userId !== userId) {
           throw new ORPCError("NOT_FOUND", { message: "Cart item not found" });
         }
+        const sizeChanged =
+          input.variantId != null && input.variantId !== cartLine.variantId;
+        const newVariant = sizeChanged
+          ? await tx.query.productVariant.findFirst({
+              where: and(
+                eq(productVariant.id, input.variantId!),
+                eq(productVariant.productId, cartLine.productId),
+              ),
+              with: { catalogVariant: true },
+            })
+          : null;
+        if (sizeChanged && !newVariant) {
+          throw new ORPCError("NOT_FOUND", {
+            message: "This size is no longer available",
+          });
+        }
+        const item = newVariant
+          ? { ...cartLine, variantId: newVariant.id, variant: newVariant }
+          : cartLine;
 
         if (input.quantity < 1) {
           await tx.delete(cartItem).where(eq(cartItem.id, input.cartItemId));
@@ -5356,8 +5510,7 @@ const mutations = {
         }
 
         let effectiveUnitPrice: string | undefined;
-        const cylinderSaleMode =
-          input.cylinderSaleMode ?? item.cylinderSaleMode;
+        let cylinderSaleMode = input.cylinderSaleMode ?? item.cylinderSaleMode;
         if (item.shopId) {
           if (!item.variantId) {
             throw new ORPCError("NOT_FOUND", {
@@ -5381,6 +5534,10 @@ const mutations = {
               existingQuantity: 0,
             }),
           );
+          // The picked size may not be sold as Exchange.
+          if (sizeChanged && !retailerCylinderExchangeAvailable(snapshot)) {
+            cylinderSaleMode = "new";
+          }
           try {
             effectiveUnitPrice = resolveRetailerCylinderSale({
               newUnitPrice: decision.retailPrice,
@@ -5409,6 +5566,9 @@ const mutations = {
               message: "This reference variant is no longer orderable.",
             });
           }
+          if (sizeChanged && !item.variant.exchangeEnabled) {
+            cylinderSaleMode = "new";
+          }
           const referencePricesByProduct =
             await getReferenceVariantPricesByProduct([item.variant], tx);
           try {
@@ -5432,7 +5592,7 @@ const mutations = {
           }
         }
 
-        if (cylinderSaleMode !== item.cylinderSaleMode) {
+        if (sizeChanged || cylinderSaleMode !== item.cylinderSaleMode) {
           const sibling = await tx.query.cartItem.findFirst({
             where: and(
               eq(cartItem.cartId, item.cartId),
@@ -5444,6 +5604,7 @@ const mutations = {
                 ? eq(cartItem.shopId, item.shopId)
                 : isNull(cartItem.shopId),
               eq(cartItem.cylinderSaleMode, cylinderSaleMode),
+              ne(cartItem.id, item.id),
             ),
           });
           if (sibling) {
@@ -5465,6 +5626,7 @@ const mutations = {
             quantity: input.quantity,
             ...(effectiveUnitPrice ? { price: effectiveUnitPrice } : {}),
             cylinderSaleMode,
+            ...(sizeChanged ? { variantId: item.variantId } : {}),
           })
           .where(eq(cartItem.id, input.cartItemId));
 
@@ -5548,9 +5710,7 @@ const mutations = {
     .input(
       z.object({
         shippingInfo: shippingInfoSchema,
-        paymentMethod: z
-          .enum(["cash_on_delivery", "bkash", "nagad", "bank_transfer", "card"])
-          .default("cash_on_delivery"),
+        paymentMethod: checkoutPaymentMethodSchema.default("cash_on_delivery"),
         checkout: checkoutSubmissionSchema.optional(),
       }),
     )
@@ -5844,22 +6004,33 @@ const mutations = {
         deliveryMode: input.checkout?.deliveryMode ?? ("courier" as const),
         paymentPlan:
           input.checkout?.paymentPlan ??
-          (input.paymentMethod === "cash_on_delivery"
+          (input.paymentMethod === null ||
+          input.paymentMethod === "cash_on_delivery"
             ? ("pay_later" as const)
             : ("pay_now" as const)),
         partialAmount: input.checkout?.partialAmount,
       };
+      try {
+        assertCheckoutPaymentSelectionAllowed({
+          paymentMethod: input.paymentMethod,
+          paymentPlan: checkoutSelection.paymentPlan,
+        });
+      } catch (error) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            error instanceof Error
+              ? error.message
+              : "The payment selection is invalid",
+        });
+      }
       const sellerId = userCart.directShopId ?? "bikalpo-platform";
-      const [configuration, promotion, calculatedDeliveryFee] =
+      const [configuration, promotion] =
         await Promise.all([
           getSellerCheckoutConfiguration(sellerId),
           getCheckoutPromotionRecord({
             sellerId,
             code: input.checkout?.promotionCode,
           }),
-          checkoutSelection.deliveryMode === "courier"
-            ? calculateDeliveryCost(totalWeightKg, input.shippingInfo.area)
-            : Promise.resolve(0),
         ]);
       if (
         (checkoutSelection.deliveryMode === "self_pickup" &&
@@ -5871,6 +6042,13 @@ const mutations = {
           message: "The selected delivery method is not available",
         });
       }
+      const deliveryFees = await getRetailDeliveryFees({
+        area: input.shippingInfo.area,
+        configuration,
+        deliveryMode: checkoutSelection.deliveryMode,
+        lines: orderItems,
+        totalWeightKg,
+      });
       let checkoutQuote: ReturnType<typeof buildCheckoutQuote>;
       try {
         checkoutQuote = buildCheckoutQuote({
@@ -5885,8 +6063,7 @@ const mutations = {
           paymentPlan: checkoutSelection.paymentPlan,
           partialAmount: checkoutSelection.partialAmount,
           allowRetailDeposits: configuration.allowRetailDeposits,
-          deliveryFee: calculatedDeliveryFee,
-          shippingFee: configuration.defaultShippingFee,
+          ...deliveryFees,
           taxPercentage: configuration.taxPercentage,
           promotion,
         });
@@ -6006,7 +6183,7 @@ const mutations = {
             promotionCode: checkoutQuote.promotionCode,
             status: "pending",
             paymentStatus: "pending",
-            paymentMethod: input.paymentMethod,
+            paymentMethod: orderPaymentMethod(input.paymentMethod),
             paymentPlan: checkoutQuote.paymentPlan,
             deliveryMode: checkoutQuote.deliveryMode,
             checkoutQuoteVersion: checkoutQuote.version,
@@ -6107,19 +6284,15 @@ const mutations = {
           });
         }
 
-        if (initialPaymentAmount > 0) {
+        if (initialPaymentAmount > 0 && input.paymentMethod) {
           await tx.insert(payment).values({
             orderId: newOrder!.id,
             idempotencyKey: input.checkout?.idempotencyKey
               ? `${input.checkout.idempotencyKey}:initial`
               : undefined,
             paymentMethod: input.paymentMethod,
-            paymentProvider:
-              input.paymentMethod === "bank_transfer"
-                ? "manual_bank"
-                : input.paymentMethod === "cash_on_delivery"
-                  ? "delivery"
-                  : "sslcommerz",
+            paymentProvider: checkoutPaymentProvider(input.paymentMethod),
+            referenceNo: input.checkout?.paymentReference || null,
             status: "pending",
             amount: initialPaymentAmount.toFixed(2),
           });

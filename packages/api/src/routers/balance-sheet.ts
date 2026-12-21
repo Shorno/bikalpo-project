@@ -14,6 +14,8 @@ import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
+import { mergeRowsByLabel } from "../services/finance-account-groups";
+import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
 const ACTIVE_SALE_STATUSES = new Set(["confirmed", "processing", "delivered"]);
@@ -124,6 +126,7 @@ export const balanceSheetRouter = {
         .select({
           amount: financePaymentAccount.currentBalance,
           label: financePaymentAccount.name,
+          type: financePaymentAccount.type,
         })
         .from(financePaymentAccount)
         .where(
@@ -131,17 +134,23 @@ export const balanceSheetRouter = {
             eq(financePaymentAccount.ownerId, ownerId),
             eq(financePaymentAccount.ownerType, ownerType),
             eq(financePaymentAccount.isActive, true),
-            inArray(financePaymentAccount.type, ["cash", "bank"]),
           ),
         )
         .orderBy(
           asc(financePaymentAccount.type),
           asc(financePaymentAccount.name),
         );
-      const currentCashBankRows = cashBankRows.map((row) => ({
-        amount: toNumber(row.amount),
-        label: row.label,
-      }));
+      // One row per account name. Online money counts too; its accounts are
+      // listed only when they hold some.
+      const currentCashBankRows = mergeRowsByLabel(
+        cashBankRows
+          .map((row) => ({
+            amount: toNumber(row.amount),
+            label: row.label,
+            type: row.type,
+          }))
+          .filter((row) => row.type !== "mobile_banking" || row.amount !== 0),
+      );
 
       const balanceSheetAccountRows = await db
         .select({
@@ -176,12 +185,12 @@ export const balanceSheetRouter = {
           row.accountType === "asset" &&
           row.balanceSheetLine === "fixed_assets",
       );
-      const longTermAssetRows = fixedAssetRows
-        .map((row) => ({
+      const longTermAssetRows = mergeRowsByLabel(
+        fixedAssetRows.map((row) => ({
           amount: toNumber(row.amount),
           label: row.label,
-        }))
-        .filter((row) => row.amount !== 0);
+        })),
+      ).filter((row) => row.amount !== 0);
       const fixedAssets = longTermAssetRows.reduce(
         (sum, row) => sum + row.amount,
         0,
@@ -192,12 +201,12 @@ export const balanceSheetRouter = {
           row.accountType === "asset" &&
           row.balanceSheetLine === "supplier_advance",
       );
-      const currentSupplierAdvanceRows = supplierAdvanceRows
-        .map((row) => ({
+      const currentSupplierAdvanceRows = mergeRowsByLabel(
+        supplierAdvanceRows.map((row) => ({
           amount: toNumber(row.amount),
           label: row.label,
-        }))
-        .filter((row) => row.amount !== 0);
+        })),
+      ).filter((row) => row.amount !== 0);
       const supplierAdvance = currentSupplierAdvanceRows.reduce(
         (sum, row) => sum + row.amount,
         0,
@@ -223,12 +232,12 @@ export const balanceSheetRouter = {
         (row) =>
           row.accountType === "asset" && row.balanceSheetLine === "inventory",
       );
-      const currentInventoryRows = inventoryRows
-        .map((row) => ({
+      const currentInventoryRows = mergeRowsByLabel(
+        inventoryRows.map((row) => ({
           amount: toNumber(row.amount),
           label: row.label,
-        }))
-        .filter((row) => row.amount !== 0);
+        })),
+      ).filter((row) => row.amount !== 0);
       const inventory = currentInventoryRows.reduce(
         (sum, row) => sum + row.amount,
         0,
@@ -239,12 +248,12 @@ export const balanceSheetRouter = {
           row.accountType === "liability" &&
           row.balanceSheetLine === "loan_payable",
       );
-      const currentLoanRows = loanPayableRows
-        .map((row) => ({
+      const currentLoanRows = mergeRowsByLabel(
+        loanPayableRows.map((row) => ({
           amount: toNumber(row.amount),
           label: row.label,
-        }))
-        .filter((row) => row.amount !== 0);
+        })),
+      ).filter((row) => row.amount !== 0);
       const loanPayable = currentLoanRows.reduce(
         (sum, row) => sum + row.amount,
         0,
@@ -255,12 +264,12 @@ export const balanceSheetRouter = {
           row.accountType === "liability" &&
           row.balanceSheetLine === "customer_advance",
       );
-      const currentCustomerAdvanceRows = customerAdvanceRows
-        .map((row) => ({
+      const currentCustomerAdvanceRows = mergeRowsByLabel(
+        customerAdvanceRows.map((row) => ({
           amount: toNumber(row.amount),
           label: row.label,
-        }))
-        .filter((row) => row.amount !== 0);
+        })),
+      ).filter((row) => row.amount !== 0);
       const customerAdvance = currentCustomerAdvanceRows.reduce(
         (sum, row) => sum + row.amount,
         0,
@@ -349,6 +358,8 @@ export const balanceSheetRouter = {
             eq(financialLedger.ownerId, ownerId),
             eq(financialLedger.ownerType, ownerType),
             eq(financialLedger.entryType, "sale"),
+            // Wholesaler POS sales are counted from the sale itself below.
+            sql`COALESCE(${financialLedger.description}, '') NOT LIKE 'Warehouse POS sale %'`,
             eq(financialLedger.referenceType, "adjustment"),
             gte(financialLedger.createdAt, startDateTime),
             lte(financialLedger.createdAt, asOfEnd),
@@ -605,6 +616,11 @@ export const balanceSheetRouter = {
           }
           return sum + toNumber(row.total);
         }, 0);
+        revenue += await getRetailerPosJournalRevenue({
+          endDate,
+          ownerId,
+          startDate,
+        });
 
         receivable = isCashBasis
           ? 0

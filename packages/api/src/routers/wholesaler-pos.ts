@@ -24,8 +24,14 @@ import {
   posCartOwnerCondition,
   resolveOwnerPosSaleLines,
 } from "../services/owner-pos-store";
+import {
+  ensurePosPaymentAccount,
+  POS_PAYMENT_ACCOUNTS,
+} from "../services/owner-finance-accounts";
+import { getProductDeliveryCost } from "../services/product-delivery-cost";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
 import { postWarehousePosSaleAccounting } from "../services/warehouse-pos-accounting";
+import { dhakaDateString } from "../utils/date";
 import { creditPosExchangeEmptyPack } from "./helpers/empty-pack-stock";
 import {
   assertExpectedPrices,
@@ -58,22 +64,6 @@ function money(value: number | string | null | undefined) {
   return (Number.isFinite(parsed) ? parsed : 0).toFixed(2);
 }
 
-const ACCOUNT_TYPE_BY_METHOD = {
-  cash: "cash",
-  online: "mobile_banking",
-  bank: "bank",
-} as const;
-
-/** Today's date in Bangladesh, the day the books record the sale. */
-function dhakaDate() {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Dhaka",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
-
 async function getOwnedPosCustomer(warehouseId: string, customerId: number) {
   const customer = await db.query.warehousePosCustomer.findFirst({
     where: and(
@@ -93,8 +83,21 @@ export const wholesalerPosRouter = {
     .handler(async ({ context }) => {
       const owner = warehouseOwner(context);
       const walkIn = await ensurePosWalkInCustomer(owner, owner.id);
-      // Where Cash / Online Payment / Bank money goes: the wholesaler's own
-      // Finance accounts of that kind.
+      // Where Cash / Bank / Online money goes: Cash on Hand, Bank Account and
+      // Online Banking come first, so the screen picks them unless the
+      // wholesaler chooses another account of that kind (client 2026-12-21).
+      await Promise.all(
+        (["cash", "bank", "online"] as const).map((method) =>
+          ensurePosPaymentAccount(db, {
+            method,
+            ownerId: owner.id,
+            ownerType: "warehouse",
+          }),
+        ),
+      );
+      const posAccountCodes = new Set<string>(
+        Object.values(POS_PAYMENT_ACCOUNTS).map((account) => account.code),
+      );
       const accounts = await db.query.financePaymentAccount.findMany({
         where: and(
           eq(financePaymentAccount.ownerId, owner.id),
@@ -108,7 +111,10 @@ export const wholesalerPosRouter = {
       });
       return {
         today: new Date().toISOString(),
-        paymentAccounts: accounts.map((account) => ({
+        paymentAccounts: [
+          ...accounts.filter((account) => posAccountCodes.has(account.code)),
+          ...accounts.filter((account) => !posAccountCodes.has(account.code)),
+        ].map((account) => ({
           id: account.id,
           name: account.name,
           isDefault: account.isDefault,
@@ -237,6 +243,9 @@ export const wholesalerPosRouter = {
         deliveryCharge: totals.deliveryCharge,
         total: totals.total,
         offer: offer ? { name: offer.name, code: offer.code } : null,
+        // What the products say delivery costs; the seller can type over it
+        // (client 2026-12-21, item 15).
+        productDelivery: await getProductDeliveryCost(lines),
       };
     }),
 
@@ -345,7 +354,7 @@ export const wholesalerPosRouter = {
       });
       if (
         !account ||
-        account.type !== ACCOUNT_TYPE_BY_METHOD[input.paymentMethod]
+        account.type !== POS_PAYMENT_ACCOUNTS[input.paymentMethod].type
       ) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Pick an active account for this payment method",
@@ -403,7 +412,7 @@ export const wholesalerPosRouter = {
           message: "Non-cash payment cannot exceed the sale total",
         });
       }
-      const saleDate = dhakaDate();
+      const saleDate = dhakaDateString();
 
       const invoiceNo = await generateInvoiceNo();
       const result = await db.transaction(async (tx) => {

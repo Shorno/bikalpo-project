@@ -863,6 +863,9 @@ function invalidateIncomingOrderQueries(
       queryKey: orpc.shopOwner.getIncomingOrders.key(),
     }),
     queryClient.invalidateQueries({
+      queryKey: orpc.shopOwner.getIncomingOrderById.key(),
+    }),
+    queryClient.invalidateQueries({
       queryKey: orpc.shopOwner.getDashboardStats.key(),
     }),
     queryClient.invalidateQueries({
@@ -902,7 +905,7 @@ export function useCreateIncomingOrderInvoice() {
   const queryClient = useQueryClient();
   return useMutation(
     orpc.shopOwner.createIncomingOrderInvoice.mutationOptions({
-      onSuccess: () => invalidateIncomingOrderQueries(queryClient),
+      onSuccess: () => invalidateRetailFulfillmentQueries(queryClient),
     }),
   );
 }
@@ -911,7 +914,7 @@ export function useConfigureIncomingOrderFulfillment() {
   const queryClient = useQueryClient();
   return useMutation(
     orpc.shopOwner.configureIncomingOrderFulfillment.mutationOptions({
-      onSuccess: () => invalidateIncomingOrderQueries(queryClient),
+      onSuccess: () => invalidateRetailFulfillmentQueries(queryClient),
     }),
   );
 }
@@ -920,7 +923,27 @@ export function useVerifyIncomingSelfPickup() {
   const queryClient = useQueryClient();
   return useMutation(
     orpc.shopOwner.verifyIncomingSelfPickup.mutationOptions({
-      onSuccess: () => invalidateIncomingOrderQueries(queryClient),
+      onSuccess: () => invalidateRetailFulfillmentQueries(queryClient),
+    }),
+  );
+}
+
+/** The owner's own Order Complete, no rider (client 2026-12-18). */
+export function useCompleteIncomingInvoice() {
+  const queryClient = useQueryClient();
+  return useMutation(
+    orpc.shopOwner.completeIncomingInvoice.mutationOptions({
+      onSuccess: () => invalidateRetailFulfillmentQueries(queryClient),
+    }),
+  );
+}
+
+/** Cancel Invoice: the undelivered invoice becomes a full return. */
+export function useCancelIncomingInvoice() {
+  const queryClient = useQueryClient();
+  return useMutation(
+    orpc.shopOwner.cancelIncomingInvoice.mutationOptions({
+      onSuccess: () => invalidateRetailFulfillmentQueries(queryClient),
     }),
   );
 }
@@ -970,18 +993,6 @@ export function useIncomingOrderDetail(orderId: number) {
   );
 }
 
-export function useRetailDispatchOrders(
-  view: "ready_for_dispatch" | "invoiced",
-  search?: string,
-) {
-  return useQuery(
-    orpc.shopOwner.getRetailDispatchOrders.queryOptions({
-      input: { view, search: search || undefined },
-      staleTime: 1000 * 15,
-    }),
-  );
-}
-
 export function useRetailDeliveryInvoices(
   status:
     | "all"
@@ -1027,9 +1038,6 @@ function invalidateRetailFulfillmentQueries(
   return Promise.all([
     invalidateIncomingOrderQueries(queryClient),
     queryClient.invalidateQueries({
-      queryKey: orpc.shopOwner.getRetailDispatchOrders.key(),
-    }),
-    queryClient.invalidateQueries({
       queryKey: orpc.shopOwner.getRetailDeliveryInvoices.key(),
     }),
     queryClient.invalidateQueries({
@@ -1037,6 +1045,13 @@ function invalidateRetailFulfillmentQueries(
     }),
     queryClient.invalidateQueries({
       queryKey: orpc.deliveryman.getGroups.key(),
+    }),
+    // A delivered invoice reaches Sales, a cancelled one Sales Returns.
+    queryClient.invalidateQueries({
+      queryKey: orpc.retailerPos.listSales.key(),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: orpc.shopOwner.getOwnerReturns.key(),
     }),
   ]);
 }

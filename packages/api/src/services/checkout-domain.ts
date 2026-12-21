@@ -7,7 +7,9 @@ export type CheckoutPaymentMethod =
 	| "bkash"
 	| "nagad"
 	| "bank_transfer"
-	| "card";
+	| "card"
+	/** Cash handed over at the store, under Pay now (client 2026-12-21). */
+	| "cash";
 
 export type CheckoutPaymentStatus =
 	| "pending"

@@ -350,8 +350,7 @@ export function EditPendingOrderDialog({
   const infoValid =
     info.shippingName.trim() &&
     info.shippingPhone.trim() &&
-    info.shippingAddress.trim() &&
-    info.shippingCity.trim();
+    info.shippingAddress.trim();
   const setField =
     (field: keyof PendingOrderInfo) =>
     (event: { target: { value: string } }) =>

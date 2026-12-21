@@ -4,8 +4,11 @@ import {
 	financialLedger,
 	journalEntry,
 	journalLine,
+	warehousePosPayment,
 } from "@bikalpo-project/db/schema";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, like, lte, sql } from "drizzle-orm";
+
+import { resolveOwnerPostingAccounts } from "./owner-finance-accounts";
 
 type PaymentPostingLine = {
 	kind: "payment";
@@ -67,69 +70,6 @@ function toMoney(value: number) {
 	return (Math.round((value + Number.EPSILON) * 100) / 100).toFixed(2);
 }
 
-async function resolveOwnerAccount(
-	tx: WarehousePosTransaction,
-	input: { code: string; ownerId: string },
-) {
-	const load = () =>
-		tx.query.financeAccount.findFirst({
-			where: and(
-				eq(financeAccount.code, input.code),
-				eq(financeAccount.ownerId, input.ownerId),
-				eq(financeAccount.ownerType, "warehouse"),
-			),
-		});
-	let account = await load();
-	if (account) return account;
-
-	const { ensureDefaultFinanceAccounts } = await import(
-		"@bikalpo-project/db/accounting-seed"
-	);
-	await ensureDefaultFinanceAccounts(tx as unknown as Database);
-	const template = await tx.query.financeAccount.findFirst({
-		where: and(
-			eq(financeAccount.code, input.code),
-			isNull(financeAccount.ownerId),
-			isNull(financeAccount.ownerType),
-		),
-	});
-	if (!template)
-		throw new Error(`Finance account ${input.code} is not configured`);
-
-	await tx
-		.insert(financeAccount)
-		.values({
-			accountType: template.accountType,
-			balanceSheetLine: template.balanceSheetLine,
-			categoryId: template.categoryId,
-			code: template.code,
-			currentBalance: "0.00",
-			description: template.description,
-			isActive: true,
-			isPaymentAccount: template.isPaymentAccount,
-			isSystem: false,
-			name: template.name,
-			normalBalance: template.normalBalance,
-			openingBalance: "0.00",
-			ownerId: input.ownerId,
-			ownerType: "warehouse",
-			parentAccountId: null,
-			profitAndLossLine: template.profitAndLossLine,
-			sortOrder: template.sortOrder,
-		})
-		.onConflictDoNothing({
-			target: [
-				financeAccount.ownerId,
-				financeAccount.ownerType,
-				financeAccount.code,
-			],
-		});
-	account = await load();
-	if (!account)
-		throw new Error(`Could not create finance account ${input.code}`);
-	return account;
-}
-
 export async function postWarehousePosSaleAccounting(
 	tx: WarehousePosTransaction,
 	input: {
@@ -176,17 +116,17 @@ export async function postWarehousePosSaleAccounting(
 		throw new Error("Select active payment accounts owned by this warehouse");
 	}
 
-	const receivableAccount =
-		input.due > 0
-			? await resolveOwnerAccount(tx, {
-					code: "1101-accounts-receivable",
-					ownerId: input.ownerId,
-				})
-			: null;
-	const salesAccount = await resolveOwnerAccount(tx, {
-		code: "4004-wholesale-sales",
+	const accounts = await resolveOwnerPostingAccounts(tx, {
+		accountCodes: [
+			"4004-wholesale-sales",
+			...(input.due > 0 ? ["1101-accounts-receivable"] : []),
+		],
 		ownerId: input.ownerId,
+		ownerType: "warehouse",
 	});
+	const receivableAccount = accounts.get("1101-accounts-receivable") ?? null;
+	const salesAccount = accounts.get("4004-wholesale-sales");
+	if (!salesAccount) throw new Error("Wholesale Sales is not configured");
 	const resolvedLines = posting.map((line) => {
 		const account =
 			line.kind === "payment"
@@ -230,6 +170,8 @@ export async function postWarehousePosSaleAccounting(
 	}
 
 	for (const line of resolvedLines) {
+		// A shared account holds no one's balance; the payment account does.
+		if (line.account.ownerId === null) continue;
 		const delta =
 			line.account.normalBalance === "debit"
 				? line.debit - line.credit
@@ -279,6 +221,10 @@ export async function postWarehousePosSaleAccounting(
 		referenceType: "adjustment",
 	});
 
+	const paidTo = paymentAccounts.map((account) => account.name).join(", ");
+	const memo = `Warehouse POS sale ${input.invoiceNo}${
+		paidTo ? ` | Payment account: ${paidTo}` : ""
+	}`;
 	const [created] = await tx
 		.insert(journalEntry)
 		.values({
@@ -289,7 +235,7 @@ export async function postWarehousePosSaleAccounting(
 			sourceType: "adjustment",
 			sourceId: String(input.saleId),
 			transactionDate: input.saleDate,
-			memo: `Warehouse POS sale ${input.invoiceNo}`,
+			memo,
 			status: "posted",
 			createdById: input.actorId,
 		})
@@ -306,10 +252,221 @@ export async function postWarehousePosSaleAccounting(
 			normalBalance: line.account.normalBalance,
 			debit: toMoney(line.debit),
 			credit: toMoney(line.credit),
-			memo: `Warehouse POS sale ${input.invoiceNo}`,
+			memo,
 			lineOrder: index + 1,
 		})),
 	);
 
 	return created;
+}
+
+/** Journal number of a retailer POS sale. Reports find the sales by prefix. */
+export const RETAILER_POS_JOURNAL_PREFIX = "RPOS-";
+
+/**
+ * Books a retailer POS sale like the wholesaler's (client 2026-12-21, item
+ * 23): the money goes into the payment account of the method, and Retail Sales
+ * gets the full amount paid (offer discount taken off, delivery charge added).
+ * Runs in the sale's own transaction; a sale is only ever booked once.
+ */
+export async function postRetailerPosSaleAccounting(
+	tx: WarehousePosTransaction,
+	input: {
+		actorId: string;
+		invoiceNo: string;
+		ownerId: string;
+		paymentAccountId: number;
+		saleDate: string;
+		saleId: number;
+		total: number;
+	},
+) {
+	const journalNumber = `${RETAILER_POS_JOURNAL_PREFIX}${input.saleId}`;
+	const existing = await tx.query.journalEntry.findFirst({
+		where: eq(journalEntry.journalNumber, journalNumber),
+	});
+	if (existing) return existing;
+
+	const posting = buildWarehousePosPosting({
+		due: 0,
+		payments: [
+			{
+				appliedAmount: input.total,
+				paymentAccountId: input.paymentAccountId,
+			},
+		],
+		total: input.total,
+	});
+	const accounts = await resolveOwnerPostingAccounts(tx, {
+		accountCodes: ["4005-retail-sales"],
+		ownerId: input.ownerId,
+		ownerType: "shop",
+	});
+	const salesAccount = accounts.get("4005-retail-sales");
+	if (!salesAccount) throw new Error("Retail Sales is not configured");
+
+	const [paymentAccount] = await tx
+		.update(financePaymentAccount)
+		.set({
+			currentBalance: sql`${financePaymentAccount.currentBalance}::numeric + ${input.total}`,
+			updatedAt: new Date(),
+		})
+		.where(
+			and(
+				eq(financePaymentAccount.id, input.paymentAccountId),
+				eq(financePaymentAccount.ownerId, input.ownerId),
+				eq(financePaymentAccount.ownerType, "shop"),
+			),
+		)
+		.returning();
+	if (!paymentAccount) throw new Error("POS payment account was not found");
+	const moneyAccount = await tx.query.financeAccount.findFirst({
+		where: eq(financeAccount.id, paymentAccount.financeAccountId),
+	});
+	if (!moneyAccount) throw new Error("POS finance account was not found");
+	await tx
+		.update(financeAccount)
+		.set({
+			currentBalance: sql`${financeAccount.currentBalance}::numeric + ${input.total}`,
+			updatedAt: new Date(),
+		})
+		.where(eq(financeAccount.id, salesAccount.id));
+
+	const memo = `POS sale ${input.invoiceNo} | Payment account: ${paymentAccount.name}`;
+	const [created] = await tx
+		.insert(journalEntry)
+		.values({
+			createdById: input.actorId,
+			journalNumber,
+			memo,
+			ownerId: input.ownerId,
+			ownerType: "shop",
+			sourceId: String(input.saleId),
+			sourceType: "adjustment",
+			status: "posted",
+			transactionDate: input.saleDate,
+			transactionType: "product_sale_cash",
+		})
+		.returning();
+	if (!created) throw new Error("Could not create retailer POS journal");
+
+	await tx.insert(journalLine).values(
+		posting.map((line, index) => {
+			const account = line.kind === "payment" ? moneyAccount : salesAccount;
+			return {
+				accountCode: account.code,
+				accountName:
+					line.kind === "payment" ? paymentAccount.name : account.name,
+				accountType: account.accountType,
+				credit: toMoney(line.credit),
+				debit: toMoney(line.debit),
+				financeAccountId: account.id,
+				journalEntryId: created.id,
+				lineOrder: index + 1,
+				memo,
+				normalBalance: account.normalBalance,
+			};
+		}),
+	);
+
+	return created;
+}
+
+/**
+ * Takes a voided retailer POS sale back out of the books. Sales made before
+ * POS was connected to Finance have no journal, so nothing changes for them.
+ */
+export async function voidRetailerPosSaleAccounting(
+	tx: WarehousePosTransaction,
+	input: { ownerId: string; reason: string; saleId: number },
+) {
+	const [entry] = await tx
+		.update(journalEntry)
+		.set({
+			status: "voided",
+			updatedAt: new Date(),
+			voidReason: input.reason,
+			voidedAt: new Date(),
+		})
+		.where(
+			and(
+				eq(
+					journalEntry.journalNumber,
+					`${RETAILER_POS_JOURNAL_PREFIX}${input.saleId}`,
+				),
+				eq(journalEntry.ownerId, input.ownerId),
+				eq(journalEntry.ownerType, "shop"),
+				eq(journalEntry.status, "posted"),
+			),
+		)
+		.returning({ id: journalEntry.id });
+	if (!entry) return;
+
+	const [lines, payments] = await Promise.all([
+		tx.query.journalLine.findMany({
+			where: eq(journalLine.journalEntryId, entry.id),
+		}),
+		tx.query.warehousePosPayment.findMany({
+			where: and(
+				eq(warehousePosPayment.saleId, input.saleId),
+				eq(warehousePosPayment.entryType, "payment"),
+			),
+		}),
+	]);
+	for (const line of lines.filter((row) => Number(row.credit) > 0)) {
+		await tx
+			.update(financeAccount)
+			.set({
+				currentBalance: sql`${financeAccount.currentBalance}::numeric - ${line.credit}::numeric`,
+				updatedAt: new Date(),
+			})
+			.where(
+				and(
+					eq(financeAccount.id, line.financeAccountId),
+					eq(financeAccount.ownerId, input.ownerId),
+				),
+			);
+	}
+	for (const payment of payments) {
+		if (!payment.paymentAccountId) continue;
+		await tx
+			.update(financePaymentAccount)
+			.set({
+				currentBalance: sql`${financePaymentAccount.currentBalance}::numeric - ${payment.amount}::numeric`,
+				updatedAt: new Date(),
+			})
+			.where(
+				and(
+					eq(financePaymentAccount.id, payment.paymentAccountId),
+					eq(financePaymentAccount.ownerId, input.ownerId),
+				),
+			);
+	}
+}
+
+/** Retailer POS sales booked in Finance in a period; voided sales are out. */
+export async function getRetailerPosJournalRevenue(input: {
+	endDate: string;
+	ownerId: string;
+	startDate: string;
+}) {
+	const { db } = await import("@bikalpo-project/db");
+	const [row] = await db
+		.select({
+			total: sql<string>`COALESCE(SUM(${journalLine.credit}::numeric - ${journalLine.debit}::numeric), 0)::text`,
+		})
+		.from(journalLine)
+		.innerJoin(journalEntry, eq(journalLine.journalEntryId, journalEntry.id))
+		.where(
+			and(
+				eq(journalEntry.ownerId, input.ownerId),
+				eq(journalEntry.ownerType, "shop"),
+				eq(journalEntry.status, "posted"),
+				like(journalEntry.journalNumber, `${RETAILER_POS_JOURNAL_PREFIX}%`),
+				eq(journalLine.accountType, "income"),
+				gte(journalEntry.transactionDate, input.startDate),
+				lte(journalEntry.transactionDate, input.endDate),
+			),
+		);
+	return Number(row?.total ?? 0);
 }

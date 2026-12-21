@@ -24,6 +24,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { buyerPaymentReference } from "./buyer-payment-reference";
 import {
   CLOSED_PURCHASE_ORDER_STATUSES,
   isPurchaseOrderEdited,
@@ -575,6 +576,8 @@ export async function purchaseOrderSummary(
     payment: {
       total,
       paid,
+      /** What the buyer typed beside Pay now at checkout. */
+      reference: await buyerPaymentReference(result.id),
       // A cancelled order owes nothing (client rules 2026-12-20).
       due:
         result.status === "cancelled"

@@ -44,6 +44,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import { ORDER_TYPE_LABELS } from "../_components/order-columns";
@@ -56,15 +57,6 @@ const NO_CHARGES: OrderChargeEntries = {
   vat: { mode: "amount", value: 0 },
   delivery: { mode: "amount", value: 0 },
   other: { mode: "amount", value: 0 },
-};
-
-const PAYMENT_METHODS: Record<string, string> = {
-  cash_on_delivery: "Cash",
-  bkash: "bKash",
-  nagad: "Nagad",
-  bank_transfer: "Bank Transfer",
-  card: "Card",
-  credit: "Credit",
 };
 
 const toNumber = (value: unknown) => {
@@ -365,8 +357,13 @@ export default function OrderManagementDetailPage() {
           </Field>
           <Field label="Order Date">{formatDateTime(order.createdAt)}</Field>
           <Field label="Payment Account">
-            {PAYMENT_METHODS[order.paymentMethod ?? ""] ??
-              String(order.paymentMethod ?? "Cash").replace(/_/g, " ")}
+            {orderPaymentLabel(order)}
+            {purchase.payment.reference ? (
+              <span className="text-muted-foreground">
+                {" "}
+                (Ref: {purchase.payment.reference})
+              </span>
+            ) : null}
           </Field>
           <Field label="Status">
             {purchase.stage ? (

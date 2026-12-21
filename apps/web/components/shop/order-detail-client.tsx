@@ -47,6 +47,7 @@ import {
   getConsumerJourneySteps,
   getConsumerPhasePresentationForMode,
 } from "@/lib/consumer-order-presentation";
+import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
 import { client } from "@/utils/orpc";
 import { BackLink } from "@/components/navigation/back-link";
@@ -55,13 +56,6 @@ interface OrderDetailClientProps {
   orderNumber: string;
   store?: { shopId: string; viewerId: string; backHref: string; name: string };
 }
-
-const paymentMethodLabels: Record<string, string> = {
-  cash_on_delivery: "Cash on delivery",
-  bkash: "bKash",
-  nagad: "Nagad",
-  bank_transfer: "Bank transfer",
-};
 
 const money = new Intl.NumberFormat("en-BD", {
   style: "currency",
@@ -521,10 +515,7 @@ export function OrderDetailClient({
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="font-semibold text-slate-950">Payment</h2>
             <p className="mt-2 text-sm text-slate-600">
-              {order.paymentMethod
-                ? paymentMethodLabels[order.paymentMethod] ||
-                  order.paymentMethod
-                : "Not selected"}
+              {orderPaymentLabel(order)}
             </p>
           </div>
           {order.customerNote && (

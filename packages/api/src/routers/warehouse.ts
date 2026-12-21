@@ -113,6 +113,11 @@ import {
   allocateCurrentStockLots,
   unitCostFromStockEntry,
 } from "../services/warehouse-stock-lots";
+import {
+  checkoutPaymentMethodSchema,
+  checkoutPaymentProvider,
+  orderPaymentMethod,
+} from "../services/checkout-payment";
 import { getStoreOfferPrices } from "../services/retailer-offer-engine";
 import {
   buildWholesaleCheckoutQuote,
@@ -256,6 +261,38 @@ const productFiltersSchema = z.object({
 // Public Storefront Queries (accessible by anyone with the slug)
 // ────────────────────────────────────────────────────────────────
 
+/**
+ * What a wholesaler's store shows: active sizes of active products with a
+ * price. Stock doesn't matter (client 2026-12-21, item 19): a buyer orders
+ * whatever the stock is.
+ */
+function isStorefrontListed(row: {
+  retailPrice: string | null;
+  variant?: {
+    isActive: boolean | null;
+    price: string | null;
+    product?: { status: string; visibility: string } | null;
+  } | null;
+}) {
+  const variant = row.variant;
+  return (
+    !!variant?.product &&
+    variant.isActive !== false &&
+    variant.product.status === "active" &&
+    variant.product.visibility !== "private" &&
+    storefrontUnitPrice(row) > 0
+  );
+}
+
+/** The price an order charges: the wholesaler's, else the variant's own. */
+function storefrontUnitPrice(row: {
+  retailPrice: string | null;
+  variant?: { price: string | null } | null;
+}) {
+  const own = Number(row.retailPrice || 0);
+  return own > 0 ? own : Number(row.variant?.price || 0);
+}
+
 const storefrontQueries = {
   /**
    * Get warehouse info by slug (public).
@@ -293,7 +330,7 @@ const storefrontQueries = {
       const warehouse = warehouseUser[0]!;
 
       // Count products in this warehouse's inventory
-      const [[productCount], checkoutConfiguration] = await Promise.all([
+      const [[productCount], checkoutConfiguration, codes] = await Promise.all([
         db
           .select({ count: count() })
           .from(inventory)
@@ -306,10 +343,13 @@ const storefrontQueries = {
         db.query.checkoutSetting.findFirst({
           where: eq(checkoutSetting.ownerId, warehouse.id),
         }),
+        sellerCodes([warehouse.id]),
       ]);
 
       return {
         ...warehouse,
+        /** The wholesaler's User ID, beside its name at checkout. */
+        userCode: codes.get(warehouse.id) ?? null,
         productCount: productCount?.count || 0,
         checkoutConfiguration: {
           allowSelfPickup: checkoutConfiguration?.allowSelfPickup ?? true,
@@ -321,6 +361,129 @@ const storefrontQueries = {
           wholesaleCreditDays: checkoutConfiguration?.wholesaleCreditDays ?? 0,
         },
       };
+    }),
+
+  /**
+   * What the store cart shows for its lines (client 2026-12-21, item 16):
+   * the product ID, today's price, and the product's other sizes.
+   */
+  getStorefrontCartOptions: publicProcedure
+    .route({
+      method: "POST",
+      path: "/warehouse/storefront/{slug}/cart-options",
+      tags: ["Warehouse Storefront"],
+      summary: "Sizes, prices and product IDs for store cart lines",
+    })
+    .input(
+      z.object({
+        slug: z.string().min(1),
+        variantIds: z.array(z.number().int().positive()).max(100),
+      }),
+    )
+    .handler(async ({ input }) => {
+      if (input.variantIds.length === 0) return { products: [] };
+      const warehouse = await db.query.user.findFirst({
+        where: and(
+          eq(user.warehouseSlug, input.slug),
+          eq(user.role, "warehouse"),
+        ),
+        columns: { id: true },
+      });
+      if (!warehouse) {
+        throw new ORPCError("NOT_FOUND", { message: "Warehouse not found" });
+      }
+      const picked = await db
+        .selectDistinct({ productId: productVariant.productId })
+        .from(productVariant)
+        .where(inArray(productVariant.id, input.variantIds));
+      const productIds = picked.map((row) => row.productId);
+      if (productIds.length === 0) return { products: [] };
+      const siblings = await db
+        .select({ id: productVariant.id })
+        .from(productVariant)
+        .where(inArray(productVariant.productId, productIds));
+      const rows = await db.query.inventory.findMany({
+        where: and(
+          eq(inventory.ownerType, "warehouse"),
+          eq(inventory.ownerId, warehouse.id),
+          inArray(
+            inventory.variantId,
+            siblings.map((row) => row.id),
+          ),
+        ),
+        with: {
+          variant: {
+            with: {
+              sourceVariantOption: true,
+              product: {
+                with: {
+                  coreProduct: { columns: { catalogCode: true } },
+                  category: { with: { type: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+      const products = new Map<
+        number,
+        {
+          productId: number;
+          productCode: string | null;
+          sizes: Array<{
+            variantId: number;
+            inventoryId: number;
+            label: string;
+            unitLabel: string;
+            price: number;
+            canExchange: boolean;
+            exchangeCreditAmount: number;
+            fulfillmentMode: ReturnType<
+              typeof buildProductTypeFulfillmentProfile
+            >["defaultMode"];
+            targetVariantId: number | null;
+          }>;
+        }
+      >();
+      rows
+        .filter(isStorefrontListed)
+        .sort(
+          (a, b) =>
+            (a.variant.sortOrder ?? 0) - (b.variant.sortOrder ?? 0) ||
+            a.variantId - b.variantId,
+        )
+        .forEach((row) => {
+          const { variant } = row;
+          const found = products.get(variant.productId) ?? {
+            productId: variant.productId,
+            productCode: variant.product.coreProduct?.catalogCode ?? null,
+            sizes: [],
+          };
+          const type = variant.product.category?.type;
+          const canExchange = warehouseVariantAllowsCylinderExchange(variant);
+          found.sizes.push({
+            variantId: variant.id,
+            inventoryId: row.id,
+            label: orderLineSize({ variant }) ?? variant.unitLabel ?? "Unit",
+            unitLabel: variant.unitLabel || variant.packType || "Unit",
+            price: storefrontUnitPrice(row),
+            canExchange,
+            exchangeCreditAmount: canExchange
+              ? Number(variant.exchangeCreditAmount) || 0
+              : 0,
+            fulfillmentMode: buildProductTypeFulfillmentProfile({
+              family: type?.family,
+              name: type?.name,
+              slug: type?.slug,
+              inventoryBehaviour: type?.inventoryBehaviour,
+              trackingType: variant.product.trackingType,
+              isReturnablePack: variant.product.isReturnablePack,
+            }).defaultMode,
+            targetVariantId: variant.linkedRetailVariantId ?? null,
+          });
+          products.set(variant.productId, found);
+        });
+      return { products: [...products.values()] };
     }),
 
   getStorefrontCheckoutQuote: publicProcedure
@@ -452,7 +615,6 @@ const storefrontQueries = {
         where: and(
           eq(inventory.ownerType, "warehouse"),
           eq(inventory.ownerId, warehouseId),
-          sql`CAST(${inventory.availableQty} AS numeric) > 0`,
         ),
         with: {
           variant: {
@@ -488,7 +650,7 @@ const storefrontQueries = {
       // Filter in application layer
       const filtered = warehouseInventory.filter((inv) => {
         const prod = inv.variant?.product;
-        if (!prod) return false;
+        if (!prod || !isStorefrontListed(inv)) return false;
 
         if (categorySlug) {
           if (prod.category?.slug !== categorySlug) return false;
@@ -733,7 +895,6 @@ const storefrontQueries = {
                 eq(inventory.ownerType, "warehouse"),
                 eq(inventory.ownerId, warehouse.id),
                 inArray(inventory.variantId, variantIds),
-                sql`CAST(${inventory.availableQty} AS numeric) > 0`,
               ),
               columns: {
                 id: true,
@@ -750,11 +911,21 @@ const storefrontQueries = {
       const variants = foundProduct.variants
         .map((variant) => {
           const inventoryRow = inventoryByVariantId.get(variant.id);
-          if (!inventoryRow || variant.isActive === false) return null;
+          if (
+            !inventoryRow ||
+            !isStorefrontListed({
+              retailPrice: inventoryRow.retailPrice,
+              variant: { ...variant, product: foundProduct },
+            })
+          ) {
+            return null;
+          }
 
           const availableQty = Number(inventoryRow.availableQty) || 0;
-          const retailPrice =
-            Number(inventoryRow.retailPrice ?? variant.price) || 0;
+          const retailPrice = storefrontUnitPrice({
+            retailPrice: inventoryRow.retailPrice,
+            variant,
+          });
           const productType = foundProduct.category?.type;
           const fulfillmentProfile = buildProductTypeFulfillmentProfile({
             family: productType?.family,
@@ -889,7 +1060,8 @@ const storefrontQueries = {
           image: foundProduct.image,
           images: foundProduct.images.map((image) => image.imageUrl),
           features: foundProduct.features,
-          inStock: totalAvailableQty > 0,
+          // Always orderable (client 2026-12-21, item 19).
+          inStock: true,
           stockQuantity: totalAvailableQty,
           lowestPrice: Math.min(
             ...variants.map((variant) => variant.retailPrice),
@@ -948,7 +1120,6 @@ const storefrontQueries = {
         where: and(
           eq(inventory.ownerType, "warehouse"),
           eq(inventory.ownerId, warehouseId),
-          sql`CAST(${inventory.availableQty} AS numeric) > 0`,
         ),
         with: {
           variant: {
@@ -970,7 +1141,7 @@ const storefrontQueries = {
       >();
       for (const inv of inventoryItems) {
         const cat = inv.variant?.product?.category;
-        if (!cat) continue;
+        if (!cat || !isStorefrontListed(inv)) continue;
         const existing = categoryMap.get(cat.id);
         if (existing) {
           existing.productCount++;
@@ -1733,7 +1904,10 @@ const warehouseSupplierConnectionQueries = {
       const conditions: SQL[] = [
         eq(inventory.ownerType, "warehouse"),
         eq(inventory.ownerId, supplier.id),
-        sql`CAST(${inventory.availableQty} AS numeric) > 0`,
+        // Listed whatever the stock is (client 2026-12-21, item 19).
+        eq(productTable.status, "active"),
+        sql`${productVariant.isActive} IS NOT FALSE`,
+        sql`COALESCE(NULLIF(${inventory.retailPrice}, 0), ${productVariant.price}, 0) > 0`,
       ];
 
       if (input.search?.trim()) {
@@ -1852,13 +2026,13 @@ const warehouseSupplierConnectionQueries = {
         shippingName: z.string().min(1),
         shippingPhone: z.string().min(1),
         shippingAddress: z.string().min(1),
-        shippingCity: z.string().min(1),
+        // No longer asked at checkout; the map pin fills it (client 2026-12-21).
+        shippingCity: z.string().default(""),
         shippingArea: z.string().optional(),
+        lat: z.string().optional(),
+        lng: z.string().optional(),
         customerNote: z.string().optional(),
-        paymentMethod: z
-          .enum(["cash_on_delivery", "bkash", "nagad", "bank_transfer", "card"])
-          .nullable()
-          .default("cash_on_delivery"),
+        paymentMethod: checkoutPaymentMethodSchema.default("cash_on_delivery"),
         checkout: wholesaleCheckoutSubmissionSchema.optional(),
       }),
     )
@@ -1927,17 +2101,17 @@ const warehouseSupplierConnectionQueries = {
           });
         }
 
-        const availableQty = Number(inv.availableQty || 0);
-        if (availableQty < quantity) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `Insufficient stock for ${inv.variant?.product?.name || "product"}. Available: ${availableQty}, requested: ${quantity}`,
-          });
-        }
-
+        // Stock never limits an order (client 2026-12-21, item 19); the
+        // supplier needs it when accepting.
         const rp = Number(inv.retailPrice || 0);
         const vp = Number(inv.variant?.price || 0);
         const unitPrice =
           rp > 0 ? inv.retailPrice! : vp > 0 ? inv.variant!.price! : "0";
+        if (!(Number(unitPrice) > 0)) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: `${inv.variant?.product?.name || "This product"} has no price yet`,
+          });
+        }
         const totalPrice = (Number(unitPrice) * quantity).toFixed(2);
 
         validatedItems.push({
@@ -2039,7 +2213,7 @@ const warehouseSupplierConnectionQueries = {
             promotionCode: quote.promotionCode,
             status: "pending",
             paymentStatus: "pending",
-            paymentMethod: input.paymentMethod,
+            paymentMethod: orderPaymentMethod(input.paymentMethod),
             paymentPlan: quote.paymentPlan,
             paymentDueAt,
             creditDays: configuration.wholesaleCreditDays,
@@ -2052,6 +2226,8 @@ const warehouseSupplierConnectionQueries = {
             shippingAddress: input.shippingAddress,
             shippingCity: input.shippingCity,
             shippingArea: input.shippingArea || null,
+            locationLat: input.lat || null,
+            locationLng: input.lng || null,
             invoiceName:
               input.checkout?.invoiceContact?.name ?? input.shippingName,
             invoicePhone:
@@ -2130,10 +2306,8 @@ const warehouseSupplierConnectionQueries = {
                 ? `${input.checkout.idempotencyKey}:initial`
                 : undefined,
               paymentMethod: input.paymentMethod,
-              paymentProvider:
-                input.paymentMethod === "bank_transfer"
-                  ? "manual_bank"
-                  : "sslcommerz",
+              paymentProvider: checkoutPaymentProvider(input.paymentMethod),
+              referenceNo: input.checkout?.paymentReference || null,
               status: "pending",
               amount: quote.initialPaymentAmount.toFixed(2),
               purchasePurpose: "supplier_advance",

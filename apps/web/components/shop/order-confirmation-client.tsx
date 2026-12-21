@@ -21,17 +21,11 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOrderByNumber } from "@/hooks/use-customer-api";
+import { orderPaymentLabel } from "@/lib/order-payment-label";
 
 interface OrderDetailClientProps {
   orderNumber: string;
 }
-
-const paymentMethodLabels: Record<string, string> = {
-  cash_on_delivery: "Cash on Delivery",
-  bkash: "bKash",
-  nagad: "Nagad",
-  bank_transfer: "Bank Transfer",
-};
 
 const formatPrice = (price: string | number) => {
   return new Intl.NumberFormat("en-BD", {
@@ -205,10 +199,7 @@ export function OrderConfirmationClient({
                     Payment
                   </p>
                   <p className="text-xs font-semibold text-gray-900 mt-0.5">
-                    {order.paymentMethod
-                      ? paymentMethodLabels[order.paymentMethod] ||
-                        order.paymentMethod
-                      : "Not selected"}
+                    {orderPaymentLabel(order)}
                   </p>
                 </div>
               </div>

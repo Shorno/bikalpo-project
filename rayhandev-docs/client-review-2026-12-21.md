@@ -26,6 +26,8 @@ Client files used, all in Downloads: `Check out.pdf`, `Daybook.pdf` (both from 2
 
 ## B. Medium changes
 
+Items 15–23 built 2026-12-22, before/after in [changes-2026-12-22-part-2](changes-2026-12-22-part-2/README.md). A real retailer order was tested (ORD-261222-00001). Consumer orders, invoices, bills and POS sales are still to be tested. Item 29 is partly done too: W Transactions, History and Trial Balance now have pages.
+
 | # | Page | What the client asked | What the code does now | Size |
 |---|------|------------------------|------------------------|------|
 | 15 | POS + checkouts | Turning Delivery on fills in the cost **from the products** (cost per unit × quantity, added up). The seller can still type over it in POS | The product's delivery cost and method are saved but never used in any charge. POS cost is typed by hand | M |
@@ -78,6 +80,6 @@ Client files used, all in Downloads: `Check out.pdf`, `Daybook.pdf` (both from 2
 - Item 10: does "only invoice" also remove No reference? (Transcript says yes.)
 - Item 12: one store picture for Follow and My Store (suggested), or a separate wide cover too?
 - Item 14: Online Banking or Online Payment as the name? Rony said both.
-- Item 15: products have nine delivery methods (per unit, per order, per KG, area...). Rony said count per unit for now. What about products set to another method?
-- Item 20: does the Dispatch Orders page go away?
+- Item 15: products have nine delivery methods (per unit, per order, per KG, area...). Rony said count per unit for now. What about products set to another method? (Built: Per KG counts weight; Fixed Per Order and Area Based are charged once; Free is 0; the rest count units.)
+- Item 20: does the Dispatch Orders page go away? (Built: yes, its link opens the Order List.)
 - Open orders: Rony said the radius is 5 km; the code uses 10 km.

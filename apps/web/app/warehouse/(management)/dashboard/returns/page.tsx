@@ -141,7 +141,7 @@ function ReturnCard({
                 <Phone size={12} /> {o.shippingPhone}
               </div>
               <div className="flex items-center gap-1.5">
-                <MapPin size={12} /> {o.shippingAddress}, {o.shippingCity} {o.shippingArea ? `(${o.shippingArea})` : ""}
+                <MapPin size={12} /> {[o.shippingAddress, o.shippingCity].filter(Boolean).join(", ")} {o.shippingArea ? `(${o.shippingArea})` : ""}
               </div>
             </div>
           </div>

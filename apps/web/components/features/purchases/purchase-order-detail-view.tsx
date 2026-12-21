@@ -37,6 +37,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
 import type { orpc } from "@/utils/orpc";
 import { purchaseCharges } from "./purchase-order-charges";
@@ -66,6 +67,7 @@ export type PurchaseOrderDetailModel = {
   supplierPhone: string | null;
   createdAt: string | Date;
   paymentMethod: string | null;
+  paymentPlan: string | null;
   status: string;
   items: any[];
   subtotal: unknown;
@@ -102,14 +104,6 @@ export type PurchaseOrderDetailActions = {
 
 const money = (value: number) =>
   `৳${(Math.round(value * 100) / 100).toLocaleString("en-IN")}`;
-
-const PAYMENT_METHODS: Record<string, string> = {
-  cash_on_delivery: "Cash",
-  bkash: "bKash",
-  nagad: "Nagad",
-  bank_transfer: "Bank Transfer",
-  card: "Card",
-};
 
 function formatDateTime(value: string | Date | null | undefined) {
   if (!value) return "—";
@@ -248,7 +242,12 @@ export function PurchaseOrderDetailView({
           <Field label="Order Date">{formatDateTime(order.createdAt)}</Field>
           <Field label="Payment Account">
             <span className="inline-flex items-center gap-1">
-              {PAYMENT_METHODS[order.paymentMethod ?? ""] ?? "Cash"}
+              {orderPaymentLabel(order)}
+              {payment.reference ? (
+                <span className="text-muted-foreground">
+                  (Ref: {payment.reference})
+                </span>
+              ) : null}
               {payment.due > 0 ? (
                 <AlertTriangle
                   aria-label="Payment due"

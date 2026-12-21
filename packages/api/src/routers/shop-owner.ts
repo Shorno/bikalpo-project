@@ -146,7 +146,13 @@ import {
   EXPIRY_ALERT_DAY_OPTIONS,
 } from "./helpers/expiry-batches";
 import { loadBatchStock } from "./helpers/batch-stock";
+import { buyerPaymentReference } from "./helpers/buyer-payment-reference";
 import { loadExpiryStock } from "./helpers/expiry-stock";
+import {
+  checkoutPaymentMethodSchema,
+  checkoutPaymentProvider,
+  orderPaymentMethod,
+} from "../services/checkout-payment";
 import { resolveRetailerCylinderSale } from "../services/retailer-cylinder-sale";
 import {
   buildWholesaleCheckoutQuote,
@@ -3141,7 +3147,7 @@ const mutations = {
             shippingName: z.string().trim().min(1).max(120),
             shippingPhone: z.string().trim().min(1).max(30),
             shippingAddress: z.string().trim().min(1).max(500),
-            shippingCity: z.string().trim().min(1).max(120),
+            shippingCity: z.string().trim().max(120).default(""),
             shippingArea: z.string().trim().max(120).optional(),
             customerNote: z.string().trim().max(1000).optional(),
           })
@@ -7520,7 +7526,16 @@ const incomingOrderQueries = {
         eq(order.orderType, "b2c"),
       ];
 
-      if (input.status !== "all") {
+      if (input.status === "ready_for_dispatch") {
+        // Older approved orders are still "confirmed": they wait for the
+        // same invoice.
+        conditions.push(
+          inArray(
+            order.status,
+            getRetailerDispatchQueryStatuses("ready_for_dispatch"),
+          ),
+        );
+      } else if (input.status !== "all") {
         conditions.push(eq(order.status, input.status));
       }
 
@@ -7663,6 +7678,7 @@ const incomingOrderQueries = {
           const fulfillment = fulfillmentByOrder.get(o.id) ?? null;
           return {
             ...o,
+            status: getRetailerDispatchQueueStatus(o.status),
             items: itemsByOrder.get(o.id) || [],
             fulfillment:
               fulfillment?.deliveryStatus === "not_assigned"
@@ -7711,7 +7727,7 @@ const incomingOrderQueries = {
           message: "Order not found",
         });
       }
-      const [customer, orderInvoices] = await Promise.all([
+      const [customer, shopProfile, orderInvoices] = await Promise.all([
         db.query.user.findFirst({
           where: eq(user.id, detail.userId),
           columns: {
@@ -7721,12 +7737,22 @@ const incomingOrderQueries = {
             phoneNumber: true,
           },
         }),
+        db.query.user.findFirst({
+          where: eq(user.id, shopId),
+          columns: {
+            shopName: true,
+            name: true,
+            phoneNumber: true,
+            shopAddress: true,
+          },
+        }),
         db.query.invoice.findMany({
           where: eq(invoice.orderId, detail.id),
           with: { items: true, deliveryman: true },
           orderBy: [desc(invoice.createdAt)],
         }),
       ]);
+      const paymentReference = await buyerPaymentReference(detail.id);
       const invoiceIds = orderInvoices.map((entry) => entry.id);
       const links =
         invoiceIds.length > 0
@@ -7736,9 +7762,21 @@ const incomingOrderQueries = {
             })
           : [];
       return {
+        // Self pickup needs a shop address to collect from.
+        pickupAvailable: Boolean(shopProfile?.shopAddress?.trim()),
+        pickupLocation: shopProfile?.shopAddress
+          ? {
+              name: shopProfile.shopName || shopProfile.name,
+              address: shopProfile.shopAddress,
+              phone: shopProfile.phoneNumber,
+            }
+          : null,
         order: {
           ...detail,
+          status: getRetailerDispatchQueueStatus(detail.status),
           customer,
+          /** The transaction ID the consumer typed at checkout. */
+          paymentReference,
           invoices: orderInvoices,
           deliveryLinks: links,
         },
@@ -8238,79 +8276,6 @@ const incomingOrderQueries = {
         handoffPaymentReference: input.handoffPaymentReference,
       }),
     ),
-
-  /** Orders shown at the retailer dispatch desk. */
-  getRetailDispatchOrders: permission("shop_dispatch_orders", "view")
-    .route({
-      method: "GET",
-      path: "/shop-owner/dispatch-orders",
-      tags: ["Shop Owner", "Delivery Management"],
-      summary: "Get retailer dispatch orders",
-    })
-    .input(
-      z.object({
-        view: z
-          .enum(["ready_for_dispatch", "invoiced"])
-          .default("ready_for_dispatch"),
-        search: z.string().trim().optional(),
-      }),
-    )
-    .handler(async ({ context, input }) => {
-      const shopProfile = await db.query.user.findFirst({
-        where: eq(user.id, shopTenantId(context.session.user)),
-        columns: {
-          shopName: true,
-          name: true,
-          phoneNumber: true,
-          shopAddress: true,
-        },
-      });
-      const conditions: SQL[] = [
-        eq(order.shopId, shopTenantId(context.session.user)),
-        eq(order.orderType, "b2c"),
-        inArray(order.status, getRetailerDispatchQueryStatuses(input.view)),
-      ];
-      if (input.search) {
-        conditions.push(
-          or(
-            ilike(order.orderNumber, `%${input.search}%`),
-            ilike(order.shippingName, `%${input.search}%`),
-            ilike(order.shippingPhone, `%${input.search}%`),
-          ) as SQL,
-        );
-      }
-      const orders = await db.query.order.findMany({
-        where: and(...conditions),
-        with: { items: true },
-        orderBy: [desc(order.createdAt)],
-      });
-      const ids = orders.map((entry) => entry.id);
-      const invoices =
-        ids.length > 0
-          ? await db.query.invoice.findMany({
-              where: inArray(invoice.orderId, ids),
-              with: { items: true },
-            })
-          : [];
-      const invoiceByOrder = new Map(
-        invoices.map((entry) => [entry.orderId, entry]),
-      );
-      return {
-        pickupAvailable: Boolean(shopProfile?.shopAddress?.trim()),
-        pickupLocation: shopProfile?.shopAddress
-          ? {
-              name: shopProfile.shopName || shopProfile.name,
-              address: shopProfile.shopAddress,
-              phone: shopProfile.phoneNumber,
-            }
-          : null,
-        orders: orders.map((entry) => ({
-          ...entry,
-          status: getRetailerDispatchQueueStatus(entry.status),
-          invoice: invoiceByOrder.get(entry.id) ?? null,
-        })),
-      };
-    }),
 
   /** Full invoices used by retailer Delivery Management. */
   getRetailDeliveryInvoices: permission("shop_dispatch_orders", "view")
@@ -9101,7 +9066,6 @@ async function validateWholesaleOrderItems(
       });
     }
 
-    const availableQty = Number(inv.availableQty);
     const [cartonCountResult] = await db
       .select({ cnt: count() })
       .from(carton)
@@ -9146,19 +9110,13 @@ async function validateWholesaleOrderItems(
       });
     }
 
-    // Stock validation depends on the resolved fulfillment strategy:
-    // - container_count: quantity is the number of cartons/boxes/bundles/drums
-    // - direct_quantity: quantity is the number of direct units or loose units
+    // Stock never limits an order (client 2026-12-21, item 19): the wholesaler
+    // needs the stock when accepting it. Cartons are priced and packed one by
+    // one, so an order in cartons still needs them to be there.
     if (resolvedMode.stockStrategy === "container_count") {
       if (activeCartonCount < item.quantity) {
         throw new ORPCError("BAD_REQUEST", {
           message: `Not enough ${resolvedMode.mode}s for ${inv.variant?.product?.name || "product"}. Available containers: ${activeCartonCount}, requested: ${item.quantity}`,
-        });
-      }
-    } else {
-      if (availableQty < item.quantity) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: `Insufficient ${resolvedMode.mode} stock for ${inv.variant?.product?.name || "product"}. Available: ${availableQty}, requested: ${item.quantity}`,
         });
       }
     }
@@ -9260,6 +9218,12 @@ async function validateWholesaleOrderItems(
       console.log(
         `[ORDER-PRICE] variant=${item.variantId}: Direct ${resolvedMode.mode} order — using base variant price: ${unitPrice}`,
       );
+    }
+
+    if (!(Number(unitPrice) > 0)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `${inv.variant?.product?.name || "This product"} has no price yet`,
+      });
     }
 
     const newUnitPrice = unitPrice;
@@ -9433,13 +9397,13 @@ const warehouseOrderQueries = {
         shippingName: z.string().min(1),
         shippingPhone: z.string().min(1),
         shippingAddress: z.string().min(1),
-        shippingCity: z.string().min(1),
+        // No longer asked at checkout; the map pin fills it (client 2026-12-21).
+        shippingCity: z.string().default(""),
         shippingArea: z.string().optional(),
+        lat: z.string().optional(),
+        lng: z.string().optional(),
         customerNote: z.string().optional(),
-        paymentMethod: z
-          .enum(["cash_on_delivery", "bkash", "nagad", "bank_transfer", "card"])
-          .nullable()
-          .default("cash_on_delivery"),
+        paymentMethod: checkoutPaymentMethodSchema.default("cash_on_delivery"),
         checkout: wholesaleCheckoutSubmissionSchema.optional(),
       }),
     )
@@ -9584,7 +9548,7 @@ const warehouseOrderQueries = {
             promotionCode: quote.promotionCode,
             status: "pending",
             paymentStatus: "pending",
-            paymentMethod: input.paymentMethod,
+            paymentMethod: orderPaymentMethod(input.paymentMethod),
             paymentPlan: quote.paymentPlan,
             paymentDueAt,
             creditDays: configuration.wholesaleCreditDays,
@@ -9597,6 +9561,8 @@ const warehouseOrderQueries = {
             shippingAddress: input.shippingAddress,
             shippingCity: input.shippingCity,
             shippingArea: input.shippingArea || null,
+            locationLat: input.lat || null,
+            locationLng: input.lng || null,
             invoiceName:
               input.checkout?.invoiceContact?.name ?? input.shippingName,
             invoicePhone:
@@ -9675,10 +9641,8 @@ const warehouseOrderQueries = {
                 ? `${input.checkout.idempotencyKey}:initial`
                 : undefined,
               paymentMethod: input.paymentMethod,
-              paymentProvider:
-                input.paymentMethod === "bank_transfer"
-                  ? "manual_bank"
-                  : "sslcommerz",
+              paymentProvider: checkoutPaymentProvider(input.paymentMethod),
+              referenceNo: input.checkout?.paymentReference || null,
               status: "pending",
               amount: quote.initialPaymentAmount.toFixed(2),
               purchasePurpose: "supplier_advance",

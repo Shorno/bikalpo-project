@@ -30,13 +30,21 @@ import {
   inArray,
   isNull,
   lte,
-  ne,
   or,
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
+import {
+  groupFinanceAccounts,
+  isPosLedgerMirror,
+  normalizeAccountName,
+  pickPrimaryPayment,
+  resolveLedgerRowTargets,
+  uniquePaymentAccounts,
+} from "../services/finance-account-groups";
+import { findOwnerAccountCopy } from "../services/owner-finance-accounts";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 import { localDateStamp } from "../utils/date";
 
@@ -271,17 +279,18 @@ async function resolvePaymentAccountId(input: {
       ),
   });
 
-  const matchingAccount = accounts.find((account) => {
-    const accountName = normalizePaymentAccountLookup(account.name);
-
-    return (
-      accountName === lookup ||
-      (lookup === "cash on hand" && account.type === "cash") ||
-      (lookup === "cash" && account.type === "cash") ||
-      (lookup === "bank account" && account.type === "bank") ||
-      (lookup === "bank" && account.type === "bank")
+  const matchingAccount =
+    pickPrimaryPayment(
+      accounts.filter(
+        (account) => normalizePaymentAccountLookup(account.name) === lookup,
+      ),
+    ) ??
+    accounts.find(
+      (account) =>
+        (["cash on hand", "cash"].includes(lookup) &&
+          account.type === "cash") ||
+        (["bank account", "bank"].includes(lookup) && account.type === "bank"),
     );
-  });
 
   if (!matchingAccount) {
     throw new ORPCError("BAD_REQUEST", {
@@ -315,7 +324,7 @@ async function resolveCentralMovementAccount(input: {
     : await db.query.financeAccount.findFirst({
         where: (table, { and: andFn, eq: eqFn }) =>
           andFn(
-            eqFn(table.name, accountName),
+            sql`lower(${table.name}) = ${accountName.toLowerCase()}`,
             eqFn(table.isActive, true),
             scopeWhere(table, input.ownerId, input.ownerType),
           ),
@@ -342,15 +351,35 @@ async function resolveCentralMovementAccount(input: {
     };
   }
 
-  const ownerAccount = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-        eqFn(table.categoryId, selectedAccount.categoryId),
-        eqFn(table.name, selectedAccount.name),
-        eqFn(table.isActive, true),
-      ),
+  // Cash and bank stay on the shared account; the owner's balance is on their
+  // payment account. A copy would list the same name twice.
+  if (selectedAccount.isPaymentAccount) {
+    await ensureCashBankPaymentAccountForFinanceAccount({
+      accountCode: selectedAccount.code,
+      accountId: selectedAccount.id,
+      accountName: selectedAccount.name,
+      currentBalance: 0,
+      openingBalance: 0,
+      ownerId: input.ownerId,
+      ownerType: input.ownerType,
+    });
+
+    return {
+      accountType: selectedAccount.accountType,
+      balanceSheetLine: selectedAccount.balanceSheetLine,
+      currentBalance: 0,
+      id: selectedAccount.id,
+      isPaymentAccount: true,
+      name: selectedAccount.name,
+      normalBalance: selectedAccount.normalBalance,
+    };
+  }
+
+  const ownerAccount = await findOwnerAccountCopy(db, {
+    accountType: selectedAccount.accountType,
+    name: selectedAccount.name,
+    ownerId: input.ownerId,
+    ownerType: input.ownerType,
   });
 
   if (ownerAccount) {
@@ -407,18 +436,6 @@ async function resolveCentralMovementAccount(input: {
     });
   }
 
-  if (selectedAccount.isPaymentAccount) {
-    await ensureCashBankPaymentAccountForFinanceAccount({
-      accountCode: code,
-      accountId: created.id,
-      accountName: created.name,
-      currentBalance: 0,
-      openingBalance: 0,
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
-    });
-  }
-
   return {
     accountType: created.accountType,
     balanceSheetLine: created.balanceSheetLine,
@@ -428,6 +445,25 @@ async function resolveCentralMovementAccount(input: {
     name: created.name,
     normalBalance: created.normalBalance,
   };
+}
+
+/** Payment accounts by name; the main one when several share a name. */
+function paymentIdByNameLookup<
+  T extends {
+    currentBalance: string;
+    financeAccountId: number;
+    id: number;
+    isDefault: boolean;
+    name: string;
+  },
+>(paymentAccounts: T[]) {
+  return (name: string) =>
+    pickPrimaryPayment(
+      paymentAccounts.filter(
+        (account) =>
+          normalizeAccountName(account.name) === normalizeAccountName(name),
+      ),
+    )?.id;
 }
 
 async function resolveLedgerBalanceTargets(input: {
@@ -445,45 +481,49 @@ async function resolveLedgerBalanceTargets(input: {
           eqFn(table.ownerType, input.ownerType),
         ),
     }),
-    input.referenceType === "adjustment"
-      ? db.query.financeAccount.findFirst({
-          where: (table, { and: andFn, eq: eqFn }) =>
-            andFn(
-              eqFn(table.id, input.referenceId),
-              eqFn(table.ownerId, input.ownerId),
-              eqFn(table.ownerType, input.ownerType),
-            ),
-        })
-      : Promise.resolve(null),
+    db.query.financeAccount.findFirst({
+      where: (table, { and: andFn, eq: eqFn }) =>
+        andFn(
+          eqFn(table.id, input.referenceId),
+          scopeWhere(table, input.ownerId, input.ownerType),
+        ),
+    }),
   ]);
-  const paymentTargets = new Map<number, (typeof paymentAccounts)[number]>();
-  const referencedPayment = paymentAccounts.find(
-    (account) => account.id === input.referenceId,
+  const targets = resolveLedgerRowTargets(
+    {
+      description: input.description ?? null,
+      referenceId: input.referenceId,
+      referenceType: input.referenceType,
+    },
+    {
+      accountById: (id) =>
+        referencedAccount?.id === id ? referencedAccount : undefined,
+      paymentById: (id) => paymentAccounts.find((account) => account.id === id),
+      paymentIdByName: paymentIdByNameLookup(paymentAccounts),
+    },
   );
+  const paymentIds = new Set(targets.paymentAccountIds);
+  const financeTargets: NonNullable<typeof referencedAccount>[] = [];
 
-  if (referencedPayment) {
-    paymentTargets.set(referencedPayment.id, referencedPayment);
-  }
-
-  const namedPaymentAccount = extractLedgerAccountName(input.description);
-  if (namedPaymentAccount) {
-    const normalizedName = normalizePaymentAccountLookup(namedPaymentAccount);
-    const matchingPayment = paymentAccounts.find(
-      (account) =>
-        normalizePaymentAccountLookup(account.name) === normalizedName,
+  if (referencedAccount && targets.financeAccountIds.length > 0) {
+    const linkedPayment = pickPrimaryPayment(
+      paymentAccounts.filter(
+        (account) => account.financeAccountId === referencedAccount.id,
+      ),
     );
 
-    if (matchingPayment) {
-      paymentTargets.set(matchingPayment.id, matchingPayment);
+    if (linkedPayment) {
+      paymentIds.add(linkedPayment.id);
+    } else if (referencedAccount.ownerId !== null) {
+      financeTargets.push(referencedAccount);
     }
   }
 
   return {
-    financeTargets:
-      referencedAccount && !referencedAccount.isPaymentAccount
-        ? [referencedAccount]
-        : [],
-    paymentTargets: Array.from(paymentTargets.values()),
+    financeTargets,
+    paymentTargets: paymentAccounts.filter((account) =>
+      paymentIds.has(account.id),
+    ),
   };
 }
 
@@ -507,14 +547,6 @@ function signedLedgerAmount(input: {
       : "debit");
 
   return input.direction === normalBalance ? input.amount : -input.amount;
-}
-
-function extractLedgerAccountName(description: string | null | undefined) {
-  const match = description?.match(
-    /(?:Payment account|Deposit account):\s*([^|]+)/i,
-  );
-
-  return match?.[1]?.trim() ?? null;
 }
 
 function extractLedgerDescriptionValue(
@@ -1022,7 +1054,24 @@ async function ensureOwnerCashBankPaymentAccounts(input: {
       ),
     );
 
+  const paymentAccounts = await db.query.financePaymentAccount.findMany({
+    columns: { name: true },
+    where: (table, { and: andFn, eq: eqFn }) =>
+      andFn(
+        eqFn(table.ownerId, input.ownerId),
+        eqFn(table.ownerType, input.ownerType),
+      ),
+  });
+  const existingNames = new Set(
+    paymentAccounts.map((account) => normalizeAccountName(account.name)),
+  );
+
   for (const account of accounts) {
+    // An old copy of e.g. Cash on Hand must not become a second Cash on Hand.
+    if (existingNames.has(normalizeAccountName(account.name))) {
+      continue;
+    }
+
     await ensureCashBankPaymentAccountForFinanceAccount({
       accountCode: account.code,
       accountId: account.id,
@@ -1314,15 +1363,11 @@ async function ensureOwnerFixedAssetAccount(input: {
 }): Promise<ResolvedFixedAssetAccount> {
   const name = input.accountName.trim() || "Furniture";
 
-  const existing = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.accountType, "asset"),
-        eqFn(table.categoryId, input.categoryId),
-        eqFn(table.name, name),
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-      ),
+  const existing = await findOwnerAccountCopy(db, {
+    accountType: "asset",
+    name,
+    ownerId: input.ownerId,
+    ownerType: input.ownerType,
   });
 
   if (existing) {
@@ -1455,15 +1500,11 @@ async function ensureOwnerLoanAccount(input: {
 }): Promise<ResolvedLoanAccount> {
   const name = input.accountName.trim() || "Business Loan";
 
-  const existing = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.accountType, "liability"),
-        eqFn(table.categoryId, input.categoryId),
-        eqFn(table.name, name),
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-      ),
+  const existing = await findOwnerAccountCopy(db, {
+    accountType: "liability",
+    name,
+    ownerId: input.ownerId,
+    ownerType: input.ownerType,
   });
 
   if (existing) {
@@ -1562,14 +1603,6 @@ async function resolveLoanAccount(input: {
       orderBy: (table, { desc: descFn }) => [descFn(table.ownerId)],
     });
 
-    if (selected?.ownerId === input.ownerId) {
-      return {
-        currentBalance: parseMoney(selected.currentBalance),
-        id: selected.id,
-        name: selected.name,
-      };
-    }
-
     if (selected) {
       return ensureOwnerLoanAccount({
         accountName: selected.name,
@@ -1595,15 +1628,11 @@ async function ensureOwnerSupplierAdvanceAccount(input: {
 }): Promise<ResolvedSupplierAdvanceAccount> {
   const name = "Supplier Advance";
 
-  const existing = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.accountType, "asset"),
-        eqFn(table.categoryId, input.categoryId),
-        eqFn(table.name, name),
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-      ),
+  const existing = await findOwnerAccountCopy(db, {
+    accountType: "asset",
+    name,
+    ownerId: input.ownerId,
+    ownerType: input.ownerType,
   });
 
   if (existing) {
@@ -1689,15 +1718,11 @@ async function ensureOwnerCustomerAdvanceAccount(input: {
 }): Promise<ResolvedCustomerAdvanceAccount> {
   const name = "Customer Advance";
 
-  const existing = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.accountType, "liability"),
-        eqFn(table.categoryId, input.categoryId),
-        eqFn(table.name, name),
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-      ),
+  const existing = await findOwnerAccountCopy(db, {
+    accountType: "liability",
+    name,
+    ownerId: input.ownerId,
+    ownerType: input.ownerType,
   });
 
   if (existing) {
@@ -1783,15 +1808,11 @@ async function ensureOwnerInventoryAccount(input: {
 }): Promise<ResolvedInventoryAccount> {
   const name = "Inventory";
 
-  const existing = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.accountType, "asset"),
-        eqFn(table.categoryId, input.categoryId),
-        eqFn(table.name, name),
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-      ),
+  const existing = await findOwnerAccountCopy(db, {
+    accountType: "asset",
+    name,
+    ownerId: input.ownerId,
+    ownerType: input.ownerType,
   });
 
   if (existing) {
@@ -1960,15 +1981,11 @@ async function ensureOwnerAccountsReceivableAccount(input: {
 }): Promise<ResolvedReceivableAccount> {
   const name = "Accounts Receivable";
 
-  const existing = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.accountType, "asset"),
-        eqFn(table.categoryId, input.categoryId),
-        eqFn(table.name, name),
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-      ),
+  const existing = await findOwnerAccountCopy(db, {
+    accountType: "asset",
+    name,
+    ownerId: input.ownerId,
+    ownerType: input.ownerType,
   });
 
   if (existing) {
@@ -2054,15 +2071,11 @@ async function ensureOwnerAccountsPayableAccount(input: {
 }): Promise<ResolvedPayableAccount> {
   const name = "Accounts Payable";
 
-  const existing = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.accountType, "liability"),
-        eqFn(table.categoryId, input.categoryId),
-        eqFn(table.name, name),
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-      ),
+  const existing = await findOwnerAccountCopy(db, {
+    accountType: "liability",
+    name,
+    ownerId: input.ownerId,
+    ownerType: input.ownerType,
   });
 
   if (existing) {
@@ -2159,7 +2172,7 @@ export const financeRouter = {
 
       await ensureDefaultFinanceAccounts();
 
-      const [categories, accounts] = await Promise.all([
+      const [categories, accounts, paymentAccounts] = await Promise.all([
         db.query.financeCategory.findMany({
           where: (
             table,
@@ -2198,21 +2211,31 @@ export const financeRouter = {
             ascFn(table.name),
           ],
         }),
+        db.query.financePaymentAccount.findMany({
+          where: (table, { and: andFn, eq: eqFn }) =>
+            andFn(
+              eqFn(table.ownerId, ownerId),
+              eqFn(table.ownerType, ownerType),
+            ),
+        }),
       ]);
 
       return {
-        accounts: accounts.map((account) => ({
-          accountType: toUiAccountType(account.accountType),
-          amount: parseMoney(account.currentBalance),
-          categoryId: String(account.categoryId),
-          description: account.description ?? "",
-          id: String(account.id),
-          isSubaccount: Boolean(account.parentAccountId),
-          name: account.name,
-          parentAccountId: account.parentAccountId
-            ? String(account.parentAccountId)
-            : "",
-        })),
+        // One row per name; the amount is this owner's own (item 21).
+        accounts: groupFinanceAccounts(accounts, paymentAccounts).map(
+          ({ balance, name, primary }) => ({
+            accountType: toUiAccountType(primary.accountType),
+            amount: balance,
+            categoryId: String(primary.categoryId),
+            description: primary.description ?? "",
+            id: String(primary.id),
+            isSubaccount: Boolean(primary.parentAccountId),
+            name,
+            parentAccountId: primary.parentAccountId
+              ? String(primary.parentAccountId)
+              : "",
+          }),
+        ),
         categories: categories.map((category) => ({
           accountType: toUiAccountType(category.accountType),
           id: String(category.id),
@@ -2271,12 +2294,13 @@ export const financeRouter = {
       }
 
       return {
-        paymentAccounts: paymentAccounts
-          .filter(
+        paymentAccounts: uniquePaymentAccounts(
+          paymentAccounts.filter(
             (account) =>
               account.isActive &&
               (account.type === "cash" || account.type === "bank"),
-          )
+          ),
+        )
           .map((account) => ({
             balance: parseMoney(account.currentBalance),
             id: String(account.id),
@@ -2319,7 +2343,7 @@ export const financeRouter = {
       });
 
       return {
-        accounts: accounts.map((account) => ({
+        accounts: uniquePaymentAccounts(accounts).map((account) => ({
           accountName: account.name,
           accountNumber: account.accountNumber,
           id: String(account.id),
@@ -2390,8 +2414,7 @@ export const financeRouter = {
             eqFn(table.ownerId, ownerId),
             eqFn(table.ownerType, ownerType),
             eqFn(table.type, input.type),
-            eqFn(table.providerName, providerName),
-            eqFn(table.name, accountName),
+            sql`lower(trim(${table.name})) = ${accountName.toLowerCase()}`,
           ),
       });
 
@@ -2808,7 +2831,13 @@ export const financeRouter = {
               currentBalance: toMoney(balanceAfter),
               updatedAt: new Date(),
             })
-            .where(eq(financeAccount.id, accountId));
+            .where(
+              and(
+                eq(financeAccount.id, accountId),
+                // A shared account holds no one's balance.
+                eq(financeAccount.ownerId, ownerId),
+              ),
+            );
 
           if (accountDelta.linkedPaymentAccount) {
             await tx
@@ -3120,12 +3149,13 @@ export const financeRouter = {
           .select({
             accountType: financeAccount.accountType,
             categoryName: financeCategory.name,
+            code: financeAccount.code,
             currentBalance: financeAccount.currentBalance,
             id: financeAccount.id,
             isPaymentAccount: financeAccount.isPaymentAccount,
             name: financeAccount.name,
             normalBalance: financeAccount.normalBalance,
-            openingBalance: financeAccount.openingBalance,
+            ownerId: financeAccount.ownerId,
             sortOrder: financeAccount.sortOrder,
           })
           .from(financeAccount)
@@ -3135,22 +3165,17 @@ export const financeRouter = {
           )
           .where(
             and(
-              eq(financeAccount.ownerId, ownerId),
-              eq(financeAccount.ownerType, ownerType),
+              // Shared accounts too: cash and bank entries are posted there.
+              // Entries themselves are always read by this owner only.
+              scopeWhere(financeAccount, ownerId, ownerType),
               eq(financeAccount.isActive, true),
             ),
-          )
-          .orderBy(
-            asc(financeAccount.accountType),
-            asc(financeAccount.sortOrder),
-            asc(financeAccount.name),
           ),
         db.query.financePaymentAccount.findMany({
           where: (table, { and: andFn, eq: eqFn }) =>
             andFn(
               eqFn(table.ownerId, ownerId),
               eqFn(table.ownerType, ownerType),
-              eqFn(table.isActive, true),
             ),
         }),
         db.query.financialLedger.findMany({
@@ -3210,20 +3235,20 @@ export const financeRouter = {
       ]);
 
       const paymentById = new Map(paymentRows.map((row) => [row.id, row]));
-      const paymentByName = new Map(
-        paymentRows.map((row) => [
-          normalizePaymentAccountLookup(row.name),
-          row,
-        ]),
-      );
-      const paymentByFinanceAccountId = new Map(
-        paymentRows.map((row) => [row.financeAccountId, row]),
-      );
+      const paymentIdByName = paymentIdByNameLookup(paymentRows);
       const expenseNumberById = new Map(
         expenseNumberRows.map((row) => [row.id, row.expenseNumber]),
       );
       const accountsById = new Map(
         accountRows.map((account) => [account.id, account]),
+      );
+      // One entry per account name; entries on the shared account and on an
+      // old copy of it land in the same history (item 21).
+      const accountGroups = groupFinanceAccounts(accountRows, paymentRows);
+      const groupByAccountId = new Map(
+        accountGroups.flatMap((group) =>
+          group.memberIds.map((id) => [id, group] as const),
+        ),
       );
       const ledgerByAccount = new Map<
         number,
@@ -3244,33 +3269,34 @@ export const financeRouter = {
       >();
 
       for (const row of ledgerRows) {
-        const accountIds = new Set<number>();
-        const referencedPayment = paymentById.get(row.referenceId);
-
-        if (referencedPayment?.financeAccountId) {
-          accountIds.add(referencedPayment.financeAccountId);
+        // The same POS sale is in the journal rows below.
+        if (isPosLedgerMirror(row)) {
+          continue;
         }
 
-        if (accountsById.has(row.referenceId)) {
-          accountIds.add(row.referenceId);
-        }
+        const targets = resolveLedgerRowTargets(row, {
+          accountById: (id) => accountsById.get(id),
+          paymentById: (id) => paymentById.get(id),
+          paymentIdByName,
+        });
+        const rowGroups = new Set(
+          [
+            ...targets.financeAccountIds,
+            ...targets.paymentAccountIds.map(
+              (id) => paymentById.get(id)?.financeAccountId,
+            ),
+          ].map((id) =>
+            id === undefined ? undefined : groupByAccountId.get(id),
+          ),
+        );
 
-        const namedPaymentAccount = extractLedgerAccountName(row.description);
-        if (namedPaymentAccount) {
-          const paymentAccount = paymentByName.get(
-            normalizePaymentAccountLookup(namedPaymentAccount),
-          );
-          if (paymentAccount?.financeAccountId) {
-            accountIds.add(paymentAccount.financeAccountId);
-          }
-        }
-
-        for (const accountId of accountIds) {
-          const account = accountsById.get(accountId);
-          if (!account) {
+        for (const group of rowGroups) {
+          if (!group) {
             continue;
           }
 
+          const account = group.primary;
+          const accountId = account.id;
           const amount = parseMoney(row.amount);
           const signedAmount = signedLedgerAmount({
             accountType: account.accountType,
@@ -3311,7 +3337,7 @@ export const financeRouter = {
       }
 
       for (const row of journalRows) {
-        const account = accountsById.get(row.accountId);
+        const account = groupByAccountId.get(row.accountId)?.primary;
         if (!account) continue;
 
         const debit = parseMoney(row.debit);
@@ -3324,10 +3350,10 @@ export const financeRouter = {
           accountType: account.accountType,
           amount,
           direction,
-          isPaymentAccount: account.isPaymentAccount,
+          // Journals are double entry: a debit adds to cash and bank.
           normalBalance: account.normalBalance,
         });
-        const currentRows = ledgerByAccount.get(row.accountId) ?? [];
+        const currentRows = ledgerByAccount.get(account.id) ?? [];
         const referenceId = Number(row.sourceId);
 
         currentRows.push({
@@ -3345,22 +3371,18 @@ export const financeRouter = {
           signedAmount: toMoney(signedAmount),
           transactionType: journalTransactionTypeLabel(row.transactionType),
         });
-        ledgerByAccount.set(row.accountId, currentRows);
+        ledgerByAccount.set(account.id, currentRows);
       }
 
-      const accounts = accountRows
-        .map((account) => {
+      const accounts = accountGroups
+        .map((group) => {
+          const account = group.primary;
           const rows = [...(ledgerByAccount.get(account.id) ?? [])].sort(
             (left, right) =>
               left.createdAt.getTime() - right.createdAt.getTime() ||
               left.id - right.id,
           );
-          const paymentAccount = account.isPaymentAccount
-            ? paymentByFinanceAccountId.get(account.id)
-            : null;
-          const currentBalance = parseMoney(
-            paymentAccount?.currentBalance ?? account.currentBalance,
-          );
+          const currentBalance = group.balance;
           const periodMovement = rows.reduce(
             (sum, row) => sum + parseMoney(row.signedAmount),
             0,
@@ -3381,22 +3403,26 @@ export const financeRouter = {
             balance: toMoney(currentBalance),
             category: account.categoryName,
             id: String(account.id),
-            name: account.name,
+            memberIds: group.memberIds,
+            name: group.name,
             openingBalance: toMoney(openingBalance),
             transactions,
           };
         })
         .filter((account) => {
           if (selectedAccountId) {
-            return Number(account.id) === selectedAccountId;
+            return account.memberIds.includes(selectedAccountId);
           }
 
           if (input.includeZeroBalance) {
             return true;
           }
 
-          return parseMoney(account.balance) !== 0;
-        });
+          return (
+            parseMoney(account.balance) !== 0 || account.transactions.length > 0
+          );
+        })
+        .map(({ memberIds: _memberIds, ...account }) => account);
 
       return {
         accounts,
@@ -3671,12 +3697,14 @@ export const financeRouter = {
       });
 
       return {
-        accounts: accounts.map((account) => ({
-          balance: parseMoney(account.currentBalance),
-          id: String(account.id),
-          isDefault: account.isSystem,
-          name: account.name,
-        })),
+        accounts: groupFinanceAccounts(accounts, []).map(
+          ({ balance, name, primary }) => ({
+            balance,
+            id: String(primary.id),
+            isDefault: primary.isSystem,
+            name,
+          }),
+        ),
       };
     }),
 
@@ -3723,12 +3751,14 @@ export const financeRouter = {
       });
 
       return {
-        accounts: accounts.map((account) => ({
-          balance: parseMoney(account.currentBalance),
-          id: String(account.id),
-          isDefault: account.isSystem,
-          name: account.name,
-        })),
+        accounts: groupFinanceAccounts(accounts, []).map(
+          ({ balance, name, primary }) => ({
+            balance,
+            id: String(primary.id),
+            isDefault: primary.isSystem,
+            name,
+          }),
+        ),
       };
     }),
 
@@ -4199,10 +4229,17 @@ export const financeRouter = {
     .handler(async ({ context, input }) => {
       const { ownerId, ownerType } = resolveOwnerScope(context.session.user);
       const isDuePurchase = input.paymentType === "due";
-      const paymentAccountId = Number(input.paymentAccountId);
+      const isBillPosting = input.postingSource === "bill";
 
       await ensureDefaultFinancePaymentAccounts({ ownerId, ownerType });
 
+      const paymentAccountId = isDuePurchase
+        ? 0
+        : await resolvePaymentAccountId({
+            ownerId,
+            ownerType,
+            paymentAccountId: input.paymentAccountId ?? "",
+          });
       const paymentAccount = isDuePurchase
         ? null
         : await db.query.financePaymentAccount.findFirst({
@@ -4215,12 +4252,6 @@ export const financeRouter = {
           });
 
       if (!isDuePurchase) {
-        if (!Number.isFinite(paymentAccountId)) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Select a valid payment account",
-          });
-        }
-
         if (!isUsableCashBankPaymentAccount(paymentAccount)) {
           throw new ORPCError("NOT_FOUND", {
             message: "Cash or bank payment account not found",
@@ -4265,65 +4296,77 @@ export const financeRouter = {
       const accountsPayable = isDuePurchase
         ? await resolveAccountsPayableAccount({ ownerId, ownerType })
         : null;
-      const isBillPosting = input.postingSource === "bill";
-      const billLineAccounts = isBillPosting
-        ? await Promise.all(
-            validItems.map(async (item) => {
-              const account = await resolveCentralMovementAccount({
-                accountId: item.accountId,
-                accountName: item.accountName,
-                ownerId,
-                ownerType,
-              });
+      const billCreatedAt = new Date(`${input.paymentDate}T12:00:00.000`);
+      const billLineAccounts: Array<
+        (typeof validItems)[number] & {
+          account: ResolvedCentralMovementAccount;
+        }
+      > = [];
 
-              if (account.isPaymentAccount) {
-                throw new ORPCError("BAD_REQUEST", {
-                  message: "Bill line account cannot be a cash or bank account",
-                });
-              }
+      // One by one, so two rows with the same account don't open it twice.
+      for (const item of isBillPosting ? validItems : []) {
+        const account = await resolveCentralMovementAccount({
+          accountId: item.accountId,
+          accountName: item.accountName,
+          ownerId,
+          ownerType,
+        });
 
-              return {
-                ...item,
-                account,
-              };
-            }),
-          )
-        : [];
+        if (account.isPaymentAccount) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Bill line account cannot be a cash or bank account",
+          });
+        }
+
+        billLineAccounts.push({ ...item, account });
+      }
 
       await db.transaction(async (tx) => {
         if (paymentAccount) {
-          await tx
+          const [paid] = await tx
             .update(financePaymentAccount)
             .set({
-              currentBalance: toMoney(balanceAfter),
+              currentBalance: sql`${financePaymentAccount.currentBalance}::numeric - ${total}`,
               updatedAt: new Date(),
             })
-            .where(eq(financePaymentAccount.id, paymentAccount.id));
+            .where(
+              and(
+                eq(financePaymentAccount.id, paymentAccount.id),
+                sql`${financePaymentAccount.currentBalance}::numeric >= ${total}`,
+              ),
+            )
+            .returning({ id: financePaymentAccount.id });
+
+          if (!paid) {
+            throw new ORPCError("BAD_REQUEST", {
+              message: `Insufficient ${paymentAccount.name} balance`,
+            });
+          }
         }
 
         if (isBillPosting) {
           for (const item of billLineAccounts) {
-            const balanceBefore = item.account.currentBalance;
             const lineDelta = balanceDeltaForDirection({
               accountType: item.account.accountType,
               amount: item.amount,
               direction: "debit",
               normalBalance: item.account.normalBalance,
             });
-            const balanceAfter = balanceBefore + lineDelta;
-
-            await tx
+            const [updatedAccount] = await tx
               .update(financeAccount)
               .set({
-                currentBalance: toMoney(balanceAfter),
+                currentBalance: sql`${financeAccount.currentBalance}::numeric + ${lineDelta}`,
                 updatedAt: new Date(),
               })
-              .where(eq(financeAccount.id, item.account.id));
+              .where(eq(financeAccount.id, item.account.id))
+              .returning({ currentBalance: financeAccount.currentBalance });
+            const lineBalanceAfter = parseMoney(updatedAccount?.currentBalance);
 
             await tx.insert(financialLedger).values({
               amount: toMoney(item.amount),
-              balanceAfter: toMoney(balanceAfter),
-              balanceBefore: toMoney(balanceBefore),
+              balanceAfter: toMoney(lineBalanceAfter),
+              balanceBefore: toMoney(lineBalanceAfter - lineDelta),
+              createdAt: billCreatedAt,
               description: [
                 isDuePurchase ? "Bill due" : "Bill paid",
                 input.supplier?.trim()
@@ -4336,6 +4379,10 @@ export const financeRouter = {
                 `Account: ${item.account.name}`,
                 `Product: ${item.productName}`,
                 `Description: ${item.description}`,
+                // Puts the same entry in the payment account's history.
+                paymentAccount
+                  ? `Payment account: ${paymentAccount.name}`
+                  : null,
               ]
                 .filter(Boolean)
                 .join(" | "),
@@ -4366,6 +4413,7 @@ export const financeRouter = {
               amount: toMoney(total),
               balanceAfter: toMoney(payableBalanceAfter),
               balanceBefore: toMoney(accountsPayable.currentBalance),
+              createdAt: billCreatedAt,
               description: [
                 "Bill due",
                 input.supplier?.trim()
@@ -4432,7 +4480,11 @@ export const financeRouter = {
           description: item.description,
           productName: item.productName,
         })),
-        message: isDuePurchase
+        message: isBillPosting
+          ? isDuePurchase
+            ? "Bill saved as due"
+            : "Bill saved and paid"
+          : isDuePurchase
           ? "Product purchase due saved and Accounts Payable updated"
           : "Product purchase saved and Profit & Loss updated",
         total: toMoney(total),
@@ -5230,30 +5282,26 @@ export const financeRouter = {
       const name = input.name.trim();
       const baseCode = `${accountType}-${slugify(name)}`;
 
-      const existing = await db.query.financeAccount.findFirst({
-        where: (table, { and: andFn, eq: eqFn, isNull: isNullFn, or: orFn }) =>
+      const sameName = await db.query.financeAccount.findMany({
+        where: (table, { and: andFn, eq: eqFn }) =>
           andFn(
             eqFn(table.accountType, accountType),
-            eqFn(table.name, name),
-            eqFn(table.categoryId, parsedCategoryId),
-            orFn(
-              andFn(isNullFn(table.ownerId), isNullFn(table.ownerType)),
-              andFn(
-                eqFn(table.ownerId, ownerId),
-                eqFn(table.ownerType, ownerType),
-              ),
-            ),
+            sql`lower(trim(${table.name})) = ${name.toLowerCase()}`,
+            scopeWhere(table, ownerId, ownerType),
           ),
       });
+      // The same name is the same account, whatever its category (item 21).
+      const existing = groupFinanceAccounts(sameName, [])[0]?.primary;
+      const ownBalance = existing?.ownerId ? existing.currentBalance : "0";
 
       if (existing) {
-        if (isCashAndBankCategory(category)) {
+        if (existing.isPaymentAccount) {
           await ensureCashBankPaymentAccountForFinanceAccount({
             accountCode: existing.code,
             accountId: existing.id,
             accountName: existing.name,
-            currentBalance: existing.currentBalance,
-            openingBalance: existing.openingBalance,
+            currentBalance: ownBalance,
+            openingBalance: existing.ownerId ? existing.openingBalance : "0",
             ownerId,
             ownerType,
           });
@@ -5262,7 +5310,7 @@ export const financeRouter = {
         return {
           account: {
             accountType: input.accountType,
-            amount: parseMoney(existing.currentBalance),
+            amount: parseMoney(ownBalance),
             categoryId: String(existing.categoryId),
             description: existing.description ?? "",
             id: String(existing.id),
@@ -5445,24 +5493,34 @@ export const financeRouter = {
       }
 
       const name = input.name.trim();
-      const duplicate = await db.query.financeAccount.findFirst({
-        where: (table, { and: andFn, eq: eqFn, isNull: isNullFn, or: orFn }) =>
-          andFn(
-            ne(table.id, parsedAccountId),
-            eqFn(table.accountType, accountType),
-            eqFn(table.name, name),
-            eqFn(table.categoryId, parsedCategoryId),
-            orFn(
-              andFn(isNullFn(table.ownerId), isNullFn(table.ownerType)),
-              andFn(
-                eqFn(table.ownerId, ownerId),
-                eqFn(table.ownerType, ownerType),
-              ),
+      const [accounts, paymentAccounts] = await Promise.all([
+        db.query.financeAccount.findMany({
+          where: (table) => scopeWhere(table, ownerId, ownerType),
+        }),
+        db.query.financePaymentAccount.findMany({
+          where: (table, { and: andFn, eq: eqFn }) =>
+            andFn(
+              eqFn(table.ownerId, ownerId),
+              eqFn(table.ownerType, ownerType),
             ),
-          ),
-      });
+        }),
+      ]);
+      const groups = groupFinanceAccounts(accounts, paymentAccounts);
+      const group = groups.find((row) => row.memberIds.includes(account.id));
+      const isRenamed =
+        account.accountType !== accountType ||
+        normalizeAccountName(group?.name ?? account.name) !==
+          normalizeAccountName(name);
 
-      if (duplicate) {
+      if (
+        isRenamed &&
+        groups.some(
+          (row) =>
+            row !== group &&
+            row.primary.accountType === accountType &&
+            normalizeAccountName(row.name) === normalizeAccountName(name),
+        )
+      ) {
         throw new ORPCError("CONFLICT", {
           message: "Account already exists",
         });
@@ -5482,13 +5540,89 @@ export const financeRouter = {
         });
       }
 
+      // The list shows one amount per name; keep it when old copies hold part
+      // of it.
+      const primaryPayment = pickPrimaryPayment(group?.payments ?? []);
+      const ownAmount =
+        amount -
+        ((group?.balance ?? 0) -
+          parseMoney(
+            primaryPayment?.currentBalance ??
+              (account.ownerId ? account.currentBalance : 0),
+          ));
+
+      if (account.ownerId === null) {
+        // Every business shares this account, so one owner can't change it.
+        if (isRenamed || account.categoryId !== parsedCategoryId) {
+          throw new ORPCError("BAD_REQUEST", {
+            message:
+              "This is a default account. Its name, type and category can't be changed.",
+          });
+        }
+
+        if (primaryPayment) {
+          await db
+            .update(financePaymentAccount)
+            .set({
+              currentBalance: toMoney(ownAmount),
+              openingBalance: toMoney(ownAmount),
+              updatedAt: new Date(),
+            })
+            .where(eq(financePaymentAccount.id, primaryPayment.id));
+        } else if (amount !== 0) {
+          const copy = await resolveCentralMovementAccount({
+            accountId: account.id,
+            accountName: account.name,
+            ownerId,
+            ownerType,
+          });
+          await db
+            .update(
+              copy.isPaymentAccount ? financePaymentAccount : financeAccount,
+            )
+            .set({
+              currentBalance: toMoney(amount),
+              openingBalance: toMoney(amount),
+              updatedAt: new Date(),
+            })
+            .where(
+              copy.isPaymentAccount
+                ? and(
+                    eq(financePaymentAccount.financeAccountId, copy.id),
+                    eq(financePaymentAccount.ownerId, ownerId),
+                    eq(financePaymentAccount.ownerType, ownerType),
+                  )
+                : and(
+                    eq(financeAccount.id, copy.id),
+                    eq(financeAccount.ownerId, ownerId),
+                  ),
+            );
+        }
+
+        return {
+          account: {
+            accountType: input.accountType,
+            amount,
+            categoryId: String(parsedCategoryId),
+            description: account.description ?? "",
+            id: String(parsedAccountId),
+            isSubaccount: Boolean(account.parentAccountId),
+            name,
+            parentAccountId: account.parentAccountId
+              ? String(account.parentAccountId)
+              : "",
+          },
+          message: "Account updated",
+        };
+      }
+
       await db
         .update(financeAccount)
         .set({
           accountType,
           balanceSheetLine: reportLines.balanceSheetLine,
           categoryId: parsedCategoryId,
-          currentBalance: String(amount),
+          currentBalance: String(ownAmount),
           description: input.description?.trim() || null,
           isPaymentAccount: shouldCreatePaymentAccount,
           name,
@@ -5496,7 +5630,7 @@ export const financeRouter = {
             accountName: name,
             accountType,
           }),
-          openingBalance: String(amount),
+          openingBalance: String(ownAmount),
           parentAccountId: null,
           profitAndLossLine: reportLines.profitAndLossLine,
           updatedAt: new Date(),
@@ -5508,8 +5642,8 @@ export const financeRouter = {
           accountCode: account.code,
           accountId: parsedAccountId,
           accountName: name,
-          currentBalance: amount,
-          openingBalance: amount,
+          currentBalance: ownAmount,
+          openingBalance: ownAmount,
           ownerId,
           ownerType,
         });
@@ -5517,10 +5651,10 @@ export const financeRouter = {
         await db
           .update(financePaymentAccount)
           .set({
-            currentBalance: toMoney(amount),
+            currentBalance: toMoney(ownAmount),
             isActive: true,
             name,
-            openingBalance: toMoney(amount),
+            openingBalance: toMoney(ownAmount),
             type: resolveCashBankPaymentAccountType(name),
             updatedAt: new Date(),
           })

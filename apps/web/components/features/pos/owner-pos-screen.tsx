@@ -193,7 +193,8 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
   // Client POS layout (2026-12-20): a Delivery switch with a charge,
   // filters folded away on phones.
   const [deliveryOn, setDeliveryOn] = useState(false);
-  const [deliveryInput, setDeliveryInput] = useState("");
+  // null = the cost from the products (client 2026-12-21); typing replaces it.
+  const [deliveryInput, setDeliveryInput] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const { data: session } = authClient.useSession();
@@ -270,20 +271,27 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
       saleMode,
     }),
   );
-  const deliveryCharge = deliveryOn
-    ? Math.max(0, Number(deliveryInput) || 0)
-    : 0;
   const previewQuery = useQuery({
     ...api.previewSale.queryOptions({
       input: {
         customerId: selectedCustomer?.id,
-        deliveryCharge,
         items: previewItems,
       },
     }),
     enabled: cart.length > 0,
     placeholderData: keepPreviousData,
   });
+  const productDelivery =
+    cart.length > 0 ? (previewQuery.data?.productDelivery ?? 0) : 0;
+  const deliveryCharge = !deliveryOn
+    ? 0
+    : deliveryInput === null
+      ? productDelivery
+      : Math.max(0, Number(deliveryInput) || 0);
+  const deliveryPending =
+    deliveryOn &&
+    deliveryInput === null &&
+    (!previewQuery.isSuccess || previewQuery.isPlaceholderData);
   const offer = cart.length > 0 ? previewQuery.data?.offer : null;
   const discountAmount =
     cart.length > 0
@@ -343,7 +351,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
     setNote("");
     setActiveHeldCartId(null);
     setDeliveryOn(false);
-    setDeliveryInput("");
+    setDeliveryInput(null);
   };
 
   const createCustomerMutation = useMutation({
@@ -529,7 +537,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
     setNote(held.cartData.note ?? "");
     const heldDelivery = Number(held.cartData.deliveryCharge ?? 0);
     setDeliveryOn(heldDelivery > 0);
-    setDeliveryInput(heldDelivery > 0 ? String(heldDelivery) : "");
+    setDeliveryInput(heldDelivery > 0 ? String(heldDelivery) : null);
     setSelectedCustomer(
       held.customer ?? bootstrapQuery.data?.defaultCustomer ?? null,
     );
@@ -1004,7 +1012,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                   checked={deliveryOn}
                   onCheckedChange={(checked) => {
                     setDeliveryOn(checked);
-                    if (!checked) setDeliveryInput("");
+                    if (!checked) setDeliveryInput(null);
                   }}
                   aria-label="Delivery"
                 />
@@ -1015,7 +1023,10 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                   min="0"
                   step="1"
                   inputMode="decimal"
-                  value={deliveryInput}
+                  value={
+                    deliveryInput ??
+                    (productDelivery > 0 ? String(productDelivery) : "")
+                  }
                   onChange={(event) => setDeliveryInput(event.target.value)}
                   placeholder="0.00"
                   aria-label="Delivery charge"
@@ -1148,7 +1159,10 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                 variant="outline"
                 className="flex-1"
                 disabled={
-                  !canCreateSale || cart.length === 0 || holdMutation.isPending
+                  !canCreateSale ||
+                  cart.length === 0 ||
+                  deliveryPending ||
+                  holdMutation.isPending
                 }
                 onClick={() => holdMutation.mutate()}
               >

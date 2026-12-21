@@ -18,3 +18,13 @@ export function localDateString(date: Date = new Date()): string {
 export function localDateStamp(date: Date = new Date()): string {
     return localDateString(date).replace(/-/g, "");
 }
+
+/** Today's date in Bangladesh as "YYYY-MM-DD", the day the books record. */
+export function dhakaDateString(date: Date = new Date()): string {
+    return new Intl.DateTimeFormat("en-CA", {
+        day: "2-digit",
+        month: "2-digit",
+        timeZone: "Asia/Dhaka",
+        year: "numeric",
+    }).format(date);
+}

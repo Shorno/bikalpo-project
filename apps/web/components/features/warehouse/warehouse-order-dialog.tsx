@@ -106,7 +106,6 @@ export function WarehouseOrderDialog({
   if (!product) return null;
 
   const moq = product.moq || 1;
-  const maxQty = product.availableQty;
   const unitPrice = Number(product.pricePerUnit) || 0;
   const totalPrice = (unitPrice * quantity).toFixed(2);
 
@@ -118,7 +117,7 @@ export function WarehouseOrderDialog({
   );
 
   const handleQuantityChange = (delta: number) => {
-    setQuantity((prev) => Math.max(moq, Math.min(maxQty, prev + delta)));
+    setQuantity((prev) => Math.max(moq, prev + delta));
   };
 
   const handlePlaceOrder = () => {
@@ -304,9 +303,6 @@ export function WarehouseOrderDialog({
                   </span>
                   <span className="text-sm text-gray-500 ml-1">/ {product.unit}</span>
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  {product.availableQty} {product.unit} available
-                </span>
               </div>
 
               {/* Quantity selector */}
@@ -336,24 +332,22 @@ export function WarehouseOrderDialog({
                     value={quantity}
                     onChange={(e) => {
                       const v = parseInt(e.target.value, 10);
-                      if (!isNaN(v) && v >= moq && v <= maxQty) setQuantity(v);
+                      if (!isNaN(v) && v >= moq) setQuantity(v);
                     }}
                     className="text-center text-lg font-bold h-10"
                     min={moq}
-                    max={maxQty}
                   />
                   <Button
                     variant="outline"
                     size="icon"
                     className="h-10 w-10 shrink-0"
                     onClick={() => handleQuantityChange(1)}
-                    disabled={quantity >= maxQty}
                   >
                     <Plus className="w-4 h-4" />
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Min: {moq} {product.unit} · Max: {maxQty} {product.unit}
+                  Min: {moq} {product.unit}
                 </p>
               </div>
 

@@ -12,6 +12,7 @@ import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
+import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
 const ACTIVE_ORDER_STATUSES = ["confirmed", "processing", "delivered"] as const;
@@ -141,6 +142,8 @@ export const profitLossRouter = {
             eq(financialLedger.ownerId, ownerId),
             eq(financialLedger.ownerType, ownerType),
             eq(financialLedger.entryType, "sale"),
+            // Wholesaler POS sales are counted from the sale itself below.
+            sql`COALESCE(${financialLedger.description}, '') NOT LIKE 'Warehouse POS sale %'`,
             eq(financialLedger.referenceType, "adjustment"),
             gte(financialLedger.createdAt, startDateTime),
             lte(financialLedger.createdAt, endDateTime),
@@ -313,6 +316,11 @@ export const profitLossRouter = {
 
           return sum + toNumber(row.total);
         }, 0);
+        productSales += await getRetailerPosJournalRevenue({
+          endDate,
+          ownerId,
+          startDate,
+        });
       }
 
       const serviceIncome = centralTotals.serviceIncome;

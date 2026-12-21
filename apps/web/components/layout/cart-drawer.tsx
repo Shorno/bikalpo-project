@@ -1,7 +1,15 @@
 "use client";
 
-import { Loader2, ShoppingBag } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
+import { useDeliveryChoice } from "@/components/checkout/checkout-form-state";
+import {
+  formatTaka,
+  SaleHeader,
+  SaleLines,
+  SaleTotals,
+} from "@/components/checkout/sale-cart";
+import { useConsumerSale } from "@/components/checkout/use-consumer-sale";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -11,9 +19,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useCart } from "@/hooks/use-orpc-cart";
+import { useCheckoutQuote } from "@/hooks/use-customer-api";
 import { cn } from "@/lib/utils";
-import { CartItem } from "./cart-item";
 
 interface CartDrawerProps {
   open: boolean;
@@ -26,139 +33,137 @@ export function CartDrawer({
   onOpenChange,
   variant = "default",
 }: CartDrawerProps) {
-  const {
-    items,
-    removeItem,
-    updateQuantity,
-    totalItems,
-    totalPrice,
-    clearCart,
-    isLoading,
-    isHydrated,
-  } = useCart();
-
-  const isEmerald = variant === "emerald";
-
-  const formatPrice = (price: number) => {
-    return `৳${price.toLocaleString("en-BD")}`;
-  };
-
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="flex flex-col gap-0 bg-white p-0 data-[side=right]:w-full sm:max-w-md"
+        className="flex flex-col gap-0 p-0 data-[side=right]:w-full sm:max-w-md"
       >
-        <SheetHeader className="border-b border-slate-200 px-5 py-4 pr-12">
-          <SheetTitle className="flex items-center gap-2 text-lg font-semibold text-slate-950">
-            <ShoppingBag
-              className={cn(
-                "size-4.5 text-slate-700",
-                isEmerald && "text-emerald-600",
-              )}
-              aria-hidden="true"
-            />
-            <span>Cart</span>
-            {totalItems > 0 && (
-              <span className="text-xs font-normal text-slate-500">
-                ({totalItems} {totalItems === 1 ? "item" : "items"})
-              </span>
-            )}
-          </SheetTitle>
-          <SheetDescription className="sr-only">
-            Review the products in your cart and continue to checkout.
-          </SheetDescription>
-        </SheetHeader>
+        <CartDrawerBody
+          onClose={() => onOpenChange(false)}
+          isEmerald={variant === "emerald"}
+        />
+      </SheetContent>
+    </Sheet>
+  );
+}
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {!isHydrated ? (
-            <div className="flex h-full min-h-48 items-center justify-center">
-              <Loader2
-                className={cn(
-                  "size-5 animate-spin text-slate-400",
-                  isEmerald && "text-emerald-500",
-                )}
-                aria-hidden="true"
-              />
-              <span className="sr-only">Loading cart</span>
-            </div>
-          ) : items.length === 0 ? (
-            <div className="flex h-full min-h-72 flex-col items-center justify-center px-6 py-12 text-center">
-              <div className="flex size-11 items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
-                <ShoppingBag
-                  className={cn(
-                    "size-5 text-slate-500",
-                    isEmerald && "text-emerald-600",
-                  )}
-                  aria-hidden="true"
-                />
-              </div>
-              <h3 className="mt-4 text-base font-semibold text-slate-950">
-                Your cart is empty
-              </h3>
-              <p className="mt-1 max-w-64 text-sm leading-5 text-slate-500">
-                Add products to your cart to review quantities and continue to
-                checkout.
-              </p>
-              <SheetClose asChild>
-                <Button variant="outline" className="mt-5 h-10" asChild>
-                  <Link href="/products">Continue shopping</Link>
-                </Button>
-              </SheetClose>
-            </div>
-          ) : (
-            <ul aria-label="Cart items">
-              {items.map((item) => (
-                <CartItem
-                  key={item.id}
-                  item={item}
-                  onQuantityChange={updateQuantity}
-                  onRemove={removeItem}
-                  onLinkClick={() => onOpenChange(false)}
-                  isLoading={isLoading}
-                />
-              ))}
-            </ul>
-          )}
+/** Mounted only while the drawer is open, so it prices only an open cart. */
+function CartDrawerBody({
+  onClose,
+  isEmerald,
+}: {
+  onClose: () => void;
+  isEmerald: boolean;
+}) {
+  const { cart, lines, actions } = useConsumerSale();
+  const [delivery, setDelivery] = useDeliveryChoice();
+  const isDirect = cart.mode === "direct";
+  const quoteQuery = useCheckoutQuote(
+    {
+      deliveryMode: delivery ? "courier" : "self_pickup",
+      paymentPlan: "pay_later",
+    },
+    isDirect && lines.length > 0,
+  );
+  const quote = quoteQuery.data?.quote;
+  const modes = quoteQuery.data?.availableDeliveryModes;
+  const offer = quoteQuery.data?.appliedOffer;
+
+  return (
+    <>
+      <SheetHeader className="border-b px-4 py-3 pr-12">
+        <SheetTitle>Cart</SheetTitle>
+        <SheetDescription className="sr-only">
+          Review the products in your cart and continue to checkout.
+        </SheetDescription>
+      </SheetHeader>
+
+      {!cart.isHydrated ? (
+        <div className="flex min-h-48 flex-1 items-center justify-center">
+          <Loader2
+            className="size-5 animate-spin text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span className="sr-only">Loading cart</span>
         </div>
-
-        {isHydrated && items.length > 0 && (
-          <footer className="border-t border-slate-200 bg-white px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs font-medium text-slate-500">Subtotal</p>
-                <p className="mt-0.5 font-mono text-xl font-semibold tabular-nums text-slate-950">
-                  {formatPrice(totalPrice)}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-slate-500 hover:bg-red-50 hover:text-destructive"
-                onClick={clearCart}
-                disabled={isLoading}
-              >
-                Clear cart
-              </Button>
+      ) : lines.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+          <h3 className="text-base font-semibold">Your cart is empty</h3>
+          <p className="mt-1 max-w-64 text-sm text-muted-foreground">
+            Add products to your cart to review quantities and continue to
+            checkout.
+          </p>
+          <SheetClose asChild>
+            <Button variant="outline" className="mt-5 h-10" asChild>
+              <Link href="/products">Continue shopping</Link>
+            </Button>
+          </SheetClose>
+        </div>
+      ) : (
+        <>
+          <div className="min-h-0 flex-1 divide-y overflow-y-auto">
+            <div className="px-4 py-3">
+              <SaleHeader
+                lines={lines}
+                onClear={actions.onClear}
+                busy={actions.busy}
+              />
             </div>
-
-            <SheetClose asChild>
+            <SaleLines lines={lines} actions={actions} />
+          </div>
+          <footer className="border-t pb-[env(safe-area-inset-bottom)]">
+            {isDirect ? (
+              <SaleTotals
+                totals={{
+                  subtotal: quote?.totals.itemsTotal ?? cart.totalPrice,
+                  discount:
+                    (quote?.totals.totalDiscount ?? 0) +
+                    (offer?.discountAmount ?? 0),
+                  offerName: offer?.name,
+                  vat: quote?.totals.taxAmount ?? 0,
+                  delivery:
+                    (quote?.totals.deliveryFee ?? 0) +
+                    (quote?.totals.shippingFee ?? 0),
+                  total: quoteQuery.data?.totalAfterOffer ?? cart.totalPrice,
+                }}
+                delivery={{
+                  on: delivery,
+                  onChange: setDelivery,
+                  canSwitch: !modes || (modes.selfPickup && modes.courier),
+                }}
+                updating={quoteQuery.isFetching}
+              />
+            ) : (
+              <div className="flex items-center justify-between bg-muted/40 px-4 py-3 text-sm font-semibold">
+                <span>Subtotal</span>
+                <span className="tabular-nums">
+                  {formatTaka(cart.totalPrice)}
+                </span>
+              </div>
+            )}
+            {quoteQuery.error ? (
+              <p className="px-4 pt-3 text-sm text-destructive" role="alert">
+                {quoteQuery.error.message}
+              </p>
+            ) : null}
+            <div className="p-4">
               <Button
                 className={cn(
-                  "mt-4 h-11 w-full text-sm font-semibold",
+                  "h-11 w-full",
                   isEmerald && "bg-emerald-600 hover:bg-emerald-700",
                 )}
                 asChild
               >
-                <Link href="/checkout" onClick={() => onOpenChange(false)}>
-                  Checkout
+                <Link href="/checkout" onClick={onClose}>
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                  Check Out
                 </Link>
               </Button>
-            </SheetClose>
+            </div>
           </footer>
-        )}
-      </SheetContent>
-    </Sheet>
+        </>
+      )}
+    </>
   );
 }

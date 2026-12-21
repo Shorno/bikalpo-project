@@ -13,8 +13,6 @@ import { CategoriesToolbar } from "@/components/dashboard/finance/categories-too
 import {
   type AccountType,
   type ChartAccount,
-  DEFAULT_CHART_ACCOUNTS,
-  DEFAULT_FINANCE_CATEGORIES,
   type FinanceCategory,
 } from "@/components/dashboard/finance/chart-of-accounts-data";
 import { NewCategoryDialog } from "@/components/dashboard/finance/new-category-dialog";
@@ -44,12 +42,8 @@ function upsertById<TItem extends { id: string }>(
 
 export function CategoriesManager() {
   const queryClient = useQueryClient();
-  const [categories, setCategories] = useState<FinanceCategory[]>(
-    DEFAULT_FINANCE_CATEGORIES,
-  );
-  const [accounts, setAccounts] = useState<ChartAccount[]>(
-    DEFAULT_CHART_ACCOUNTS,
-  );
+  const [categories, setCategories] = useState<FinanceCategory[]>([]);
+  const [accounts, setAccounts] = useState<ChartAccount[]>([]);
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<ChartAccount | null>(
@@ -59,7 +53,7 @@ export function CategoriesManager() {
   const [accountTypeFilter, setAccountTypeFilter] =
     useState<AccountTypeFilter>("ALL");
 
-  const { data } = useQuery(
+  const { data, isPending } = useQuery(
     orpc.finance.getChartOfAccounts.queryOptions({ input: {} }),
   );
 
@@ -244,14 +238,22 @@ export function CategoriesManager() {
             onSearchTermChange={setSearchTerm}
           />
 
-          <CategoriesTable
-            accounts={filteredAccounts}
-            categories={categories}
-            onEditAccount={(account) => {
-              setEditingAccount(account);
-              setAddAccountOpen(true);
-            }}
-          />
+          {isPending ? (
+            <div
+              className="h-96 animate-pulse rounded-lg border bg-muted/40"
+              role="status"
+              aria-label="Loading accounts"
+            />
+          ) : (
+            <CategoriesTable
+              accounts={filteredAccounts}
+              categories={categories}
+              onEditAccount={(account) => {
+                setEditingAccount(account);
+                setAddAccountOpen(true);
+              }}
+            />
+          )}
         </section>
 
         <NewCategoryDialog

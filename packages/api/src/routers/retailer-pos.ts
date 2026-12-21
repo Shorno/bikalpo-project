@@ -45,13 +45,20 @@ import {
   posCartOwnerCondition,
   resolveOwnerPosSaleLines,
 } from "../services/owner-pos-store";
+import { ensurePosPaymentAccount } from "../services/owner-finance-accounts";
+import { getProductDeliveryCost } from "../services/product-delivery-cost";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
 import {
   saleCustomerCode,
   saleLocation,
   salePaymentLabel,
 } from "../services/sale-info";
+import {
+  postRetailerPosSaleAccounting,
+  voidRetailerPosSaleAccounting,
+} from "../services/warehouse-pos-accounting";
 import { shopTenantId } from "../shop-portal-scope";
+import { dhakaDateString } from "../utils/date";
 
 const adjustmentSchema = z.object({
   mode: z.enum(["fixed", "percentage"]),
@@ -587,6 +594,9 @@ export const retailerPosRouter = {
         deliveryCharge: totals.deliveryCharge,
         total: totals.total,
         offer: offer ? { name: offer.name, code: offer.code } : null,
+        // What the products say delivery costs; the seller can type over it
+        // (client 2026-12-21, item 15).
+        productDelivery: await getProductDeliveryCost(lines),
       };
     }),
 
@@ -882,15 +892,32 @@ export const retailerPosRouter = {
           });
         }
         if (totals.paid > 0) {
+          // Cash, Bank and Online go to Cash on Hand, Bank Account and Online
+          // Banking in Finance (client 2026-12-21, item 23).
+          const account = await ensurePosPaymentAccount(tx, {
+            method: input.paymentMethod,
+            ownerId: owner.id,
+            ownerType: "shop",
+          });
           await tx.insert(posPayment).values({
             saleId: created.id,
             entryType: "payment",
             idempotencyKey: `checkout:${input.checkoutRequestId}`,
+            paymentAccountId: account.id,
             paymentMethod: input.paymentMethod,
             amount: money(totals.paid),
             tenderedAmount: money(effectiveTenderedAmount),
             transactionRef: input.transactionRef || null,
             createdById: owner.id,
+          });
+          await postRetailerPosSaleAccounting(tx, {
+            actorId: owner.id,
+            invoiceNo: created.invoiceNo,
+            ownerId: owner.id,
+            paymentAccountId: account.id,
+            saleDate: dhakaDateString(),
+            saleId: created.id,
+            total: totals.paid,
           });
         }
         if (input.heldCartId) {
@@ -1357,6 +1384,7 @@ export const retailerPosRouter = {
             saleId: sale.id,
             entryType: "reversal",
             reversesPaymentId: payment.id,
+            paymentAccountId: payment.paymentAccountId,
             paymentMethod: payment.paymentMethod,
             amount: payment.amount,
             transactionRef: payment.transactionRef,
@@ -1364,6 +1392,11 @@ export const retailerPosRouter = {
             createdById: shopId,
           });
         }
+        await voidRetailerPosSaleAccounting(tx, {
+          ownerId: shopId,
+          reason: input.reason,
+          saleId: sale.id,
+        });
         await tx
           .update(posSale)
           .set({

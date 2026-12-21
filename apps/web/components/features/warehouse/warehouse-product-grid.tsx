@@ -201,7 +201,7 @@ export function WarehouseProductGrid({
             No products available
           </p>
           <p className="text-sm text-gray-400">
-            This warehouse has no products in stock yet.
+            This store has no products yet.
           </p>
         </div>
       </section>

@@ -45,6 +45,8 @@ type LedgerTransaction = {
   date: string;
   description: string;
   direction: "credit" | "debit";
+  /** False for entries booked by a sale or purchase; those change there. */
+  editable: boolean;
   id: number;
   referenceId: number;
   referenceType: string;
@@ -174,6 +176,16 @@ function businessTransactionKind(
     return "expense";
   }
 
+  // A paid bill for an asset, e.g. furniture, is money out too. The same entry
+  // is also in the payment account, so only the bill's own account counts.
+  if (
+    transaction.transactionType === "Bill Paid" &&
+    descriptionValue(transaction.description, "Account").toLowerCase() ===
+      account.name.trim().toLowerCase()
+  ) {
+    return "expense";
+  }
+
   if (
     !isCostOfSales &&
     (transaction.transactionType === "Sale Invoice" ||
@@ -292,9 +304,13 @@ function transactionRecord(
     partyName:
       descriptionValue(transaction.description, "Customer") ||
       descriptionValue(transaction.description, "Payee") ||
+      descriptionValue(transaction.description, "Supplier") ||
       descriptionValue(transaction.description, "Name"),
     paymentAccount:
-      descriptionValue(transaction.description, "Cash/Bank") || account.name,
+      descriptionValue(transaction.description, "Cash/Bank") ||
+      descriptionValue(transaction.description, "Payment account") ||
+      descriptionValue(transaction.description, "Deposit account") ||
+      account.name,
     referenceNo:
       descriptionValue(transaction.description, "Reference") || movementNo,
   };
@@ -540,7 +556,6 @@ function TransactionList({
                   {transaction.movementNo}
                 </div>
               </div>
-              <KindPill kind={transaction.kind} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <MobileValue label="Date" value={formatDate(transaction.date)} />
@@ -581,19 +596,25 @@ function TransactionList({
               <th className="px-4 py-3 font-semibold">Description</th>
               <th className="px-4 py-3 font-semibold">Account</th>
               <th className="px-4 py-3 text-right font-semibold">Amount</th>
-              <th className="px-4 py-3 text-right font-semibold">View</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {transactions.map((transaction) => (
-              <tr className="hover:bg-slate-50" key={transaction.id}>
+              <tr
+                className="cursor-pointer hover:bg-slate-50"
+                key={transaction.id}
+                onClick={() => onView(transaction)}
+              >
                 <td className="px-4 py-3 text-slate-700">
                   {formatDate(transaction.date)}
                 </td>
                 <td className="px-4 py-3">
-                  <div className="font-medium text-slate-950">
+                  <button
+                    className="text-left font-medium text-slate-950"
+                    type="button"
+                  >
                     {transaction.displayType}
-                  </div>
+                  </button>
                   <div className="mt-1 text-xs text-slate-500">
                     {transaction.movementNo}
                   </div>
@@ -606,27 +627,8 @@ function TransactionList({
                 <td className="px-4 py-3 text-slate-700">
                   {transaction.accountName}
                 </td>
-                <td
-                  className={cn(
-                    "px-4 py-3 text-right font-semibold tabular-nums",
-                    transaction.kind === "income"
-                      ? "text-emerald-700"
-                      : "text-rose-700",
-                  )}
-                >
+                <td className="px-4 py-3 text-right font-semibold text-slate-950 tabular-nums">
                   {formattedTransactionAmount(transaction)}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <Button
-                    aria-label={`View ${transaction.movementNo}`}
-                    onClick={() => onView(transaction)}
-                    size="icon-sm"
-                    title="View transaction details"
-                    type="button"
-                    variant="outline"
-                  >
-                    <EyeIcon />
-                  </Button>
                 </td>
               </tr>
             ))}
@@ -653,21 +655,6 @@ function MobileValue({
       </div>
       <div className="mt-1 break-words text-slate-800">{value}</div>
     </div>
-  );
-}
-
-function KindPill({ kind }: { kind: TransactionKind }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold capitalize",
-        kind === "income"
-          ? "bg-emerald-50 text-emerald-700"
-          : "bg-rose-50 text-rose-700",
-      )}
-    >
-      {kind}
-    </span>
   );
 }
 
@@ -814,7 +801,6 @@ function TransactionReadOnlyDetails({
             {transaction.movementNo}
           </div>
         </div>
-        <KindPill kind={transaction.kind} />
       </div>
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -840,12 +826,14 @@ function TransactionReadOnlyDetails({
         />
       </div>
 
-      <div className="mt-6 flex justify-end border-t pt-4">
-        <Button onClick={onEdit} type="button">
-          <EditIcon />
-          Edit
-        </Button>
-      </div>
+      {transaction.editable ? (
+        <div className="mt-6 flex justify-end border-t pt-4">
+          <Button onClick={onEdit} type="button">
+            <EditIcon />
+            Edit
+          </Button>
+        </div>
+      ) : null}
     </main>
   );
 }
@@ -1085,14 +1073,26 @@ function buildTransactionDescription(
   transaction: TransactionRecord,
   draft: TransactionDraft,
 ) {
-  const movementLabel =
-    transaction.kind === "income" ? "Money In No" : "Money Out No";
+  const isBill = ["Bill Due", "Bill Paid"].includes(transaction.transactionType);
+  const movementLabel = isBill
+    ? "Bill"
+    : transaction.kind === "income"
+      ? "Money In No"
+      : "Money Out No";
+  // The label says how the entry reaches the payment account's history, so it
+  // has to survive an edit.
+  const paymentLabel =
+    ["Payment account", "Deposit account"].find((label) =>
+      descriptionValue(transaction.description, label),
+    ) ?? "Cash/Bank";
   let sourceLabel = transaction.kind === "income" ? "Money In" : "Money Out";
 
   if (transaction.transactionType === "Sale Invoice") {
     sourceLabel = "Product sale";
   } else if (transaction.transactionType === "Bill Due") {
     sourceLabel = "Bill due";
+  } else if (transaction.transactionType === "Bill Paid") {
+    sourceLabel = "Bill paid";
   } else if (transaction.transactionType === "Expense Payment") {
     sourceLabel = `Expense: ${draft.description.trim() || transaction.displayDescription} (${transaction.categoryName})`;
   }
@@ -1108,7 +1108,7 @@ function buildTransactionDescription(
     draft.description.trim()
       ? `Description: ${draft.description.trim()}`
       : null,
-    `Cash/Bank: ${transaction.paymentAccount}`,
+    `${paymentLabel}: ${transaction.paymentAccount}`,
     draft.notes.trim() ? `Notes: ${draft.notes.trim()}` : null,
   ]
     .filter(Boolean)

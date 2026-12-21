@@ -7,6 +7,8 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { checkoutPaymentReferenceSchema } from "./checkout-payment";
+import { getProductDeliveryCost } from "./product-delivery-cost";
 import {
   type AppliedRetailerOffer,
   evaluateRetailerOffer,
@@ -30,6 +32,7 @@ export const wholesaleCheckoutSubmissionSchema =
     quoteVersion: z.string().min(10).max(80).optional(),
     quoteExpiresAt: z.coerce.date().optional(),
     idempotencyKey: z.string().trim().min(8).max(100).optional(),
+    paymentReference: checkoutPaymentReferenceSchema,
     invoiceContact: z
       .object({
         name: z.string().trim().min(1).max(150),
@@ -137,14 +140,22 @@ export async function buildWholesaleCheckoutQuote(input: {
   /** The signed-in buyer, for offers aimed at chosen customers. */
   buyerUserId?: string | null;
 }) {
-  const [configuration, promotion, appliedOffer] = await Promise.all([
-    getSellerCheckoutConfiguration(input.sellerId),
-    getSellerCheckoutPromotion({
-      sellerId: input.sellerId,
-      code: input.selection.promotionCode,
-    }),
-    wholesaleCartOffer(input),
-  ]);
+  const [configuration, promotion, appliedOffer, productDelivery] =
+    await Promise.all([
+      getSellerCheckoutConfiguration(input.sellerId),
+      getSellerCheckoutPromotion({
+        sellerId: input.sellerId,
+        code: input.selection.promotionCode,
+      }),
+      wholesaleCartOffer(input),
+      // Delivery costs what the products say (client 2026-12-21, item 15).
+      getProductDeliveryCost(
+        input.lines.map((line) => ({
+          variantId: Number(line.key.split(":")[0]),
+          quantity: line.quantity,
+        })),
+      ),
+    ]);
   // The offer's discount rides on the cart's largest line as a product
   // discount, so the quote's totals, its version and the order's
   // productDiscount all carry it.
@@ -174,7 +185,9 @@ export async function buildWholesaleCheckoutQuote(input: {
     deliveryMode: input.selection.deliveryMode,
     paymentPlan: input.selection.paymentPlan,
     partialAmount: input.selection.partialAmount,
-    shippingFee: configuration.defaultShippingFee,
+    deliveryFee: productDelivery,
+    // The seller's flat fee only when no product carries its own cost.
+    shippingFee: productDelivery > 0 ? 0 : configuration.defaultShippingFee,
     taxPercentage: configuration.taxPercentage,
     promotion,
   });

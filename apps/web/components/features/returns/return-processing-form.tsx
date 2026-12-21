@@ -326,7 +326,9 @@ export function ReturnProcessingForm({ orderId }: ReturnProcessingFormProps) {
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Address</span>
                     <span className="font-medium text-right max-w-[60%] truncate">
-                      {orderData.shippingAddress}, {orderData.shippingCity}
+                      {[orderData.shippingAddress, orderData.shippingCity]
+                        .filter(Boolean)
+                        .join(", ")}
                     </span>
                   </div>
                 </div>

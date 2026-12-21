@@ -45,7 +45,6 @@ export interface WarehouseStorefrontCartItem {
   sku: string;
   unitLabel: string;
   price: string;
-  availableQty: number;
   quantity: number;
   fulfillmentMode?: FulfillmentMode;
   supplyMode?: FulfillmentMode;
@@ -96,15 +95,13 @@ export function writeWarehouseStorefrontCart(
   window.localStorage.setItem(storageKey, JSON.stringify(cart));
 }
 
+/** Stock never limits a cart (client 2026-12-21, item 19). */
 export function mergeWarehouseStorefrontCart(
   cart: WarehouseStorefrontCartItem[],
   item: Omit<WarehouseStorefrontCartItem, "quantity">,
   quantity: number,
   existingIncrement = 1,
 ) {
-  const availableQty = Math.max(0, Number(item.availableQty) || 0);
-  if (availableQty <= 0) return cart;
-
   const requestedQuantity = Math.max(1, Number(quantity) || 1);
   const lineKey = warehouseCartLineKey(item.variantId, item.cylinderSaleMode);
   const existing = cart.find(
@@ -113,10 +110,7 @@ export function mergeWarehouseStorefrontCart(
   );
 
   if (existing) {
-    const nextQuantity = Math.min(
-      availableQty,
-      existing.quantity + Math.max(1, existingIncrement),
-    );
+    const nextQuantity = existing.quantity + Math.max(1, existingIncrement);
     return cart.map((entry) =>
       warehouseCartLineKey(entry.variantId, entry.cylinderSaleMode) === lineKey
         ? { ...entry, ...item, quantity: nextQuantity }
@@ -124,14 +118,7 @@ export function mergeWarehouseStorefrontCart(
     );
   }
 
-  return [
-    ...cart,
-    {
-      ...item,
-      availableQty,
-      quantity: Math.min(availableQty, requestedQuantity),
-    },
-  ];
+  return [...cart, { ...item, quantity: requestedQuantity }];
 }
 
 export function updateWarehouseStorefrontCartQuantity(
@@ -151,14 +138,38 @@ export function updateWarehouseStorefrontCartQuantity(
         return entry;
       }
 
-      const availableQty = Math.max(0, Number(entry.availableQty) || 0);
-      const quantity = Math.max(
-        0,
-        Math.min(availableQty, entry.quantity + delta),
-      );
-      return { ...entry, quantity };
+      return { ...entry, quantity: Math.max(0, entry.quantity + delta) };
     })
     .filter((entry) => entry.quantity > 0);
+}
+
+/**
+ * Changes a line's size or New/Exchange in place. When the cart already has
+ * that size and type, the two lines become one.
+ */
+export function replaceWarehouseStorefrontCartLine(
+  cart: WarehouseStorefrontCartItem[],
+  lineKey: string,
+  change: Partial<WarehouseStorefrontCartItem>,
+) {
+  const keyOf = (entry: WarehouseStorefrontCartItem) =>
+    warehouseCartLineKey(entry.variantId, entry.cylinderSaleMode);
+  const current = cart.find((entry) => keyOf(entry) === lineKey);
+  if (!current) return cart;
+  const next = { ...current, ...change };
+  const nextKey = keyOf(next);
+  if (nextKey === lineKey) {
+    return cart.map((entry) => (entry === current ? next : entry));
+  }
+  const twin = cart.find((entry) => keyOf(entry) === nextKey);
+  if (!twin) return cart.map((entry) => (entry === current ? next : entry));
+  return cart
+    .filter((entry) => entry !== current)
+    .map((entry) =>
+      entry === twin
+        ? { ...entry, quantity: entry.quantity + next.quantity }
+        : entry,
+    );
 }
 
 export function removeWarehouseStorefrontCartItem(

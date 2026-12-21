@@ -94,6 +94,7 @@ export function WholesalerPurchaseOrderDetail({
         supplierPhone: order.supplierWarehousePhone,
         createdAt: order.createdAt,
         paymentMethod: order.paymentMethod,
+        paymentPlan: order.paymentPlan ?? null,
         status: order.status,
         items,
         subtotal: order.subtotal,

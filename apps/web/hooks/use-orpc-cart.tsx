@@ -48,6 +48,14 @@ export interface CartItem {
   currentPrice: number;
   image: string;
   size: string;
+  /** The name without its size, for the cart's Product column. */
+  productName: string;
+  /** The 8-digit product ID. */
+  productCode: string | null;
+  sizeLabel: string;
+  sizeOptions: Array<{ variantId: number; label: string }>;
+  /** The store's User ID. */
+  shopCode: string | null;
   quantity: number;
   inStock: boolean;
   shopId?: string | null;
@@ -83,6 +91,8 @@ export interface CartContextType {
     cartItemId: number,
     mode: "new" | "exchange",
   ) => Promise<void>;
+  /** Changes a line to another size of the same product. */
+  updateSize: (cartItemId: number, variantId: number) => Promise<void>;
   clearCart: () => Promise<void>;
   refreshCart: () => Promise<void>;
   totalItems: number;
@@ -236,6 +246,16 @@ export function OrpcCartProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const updateSize = async (cartItemId: number, variantId: number) => {
+    const item = items.find((row) => row.id === cartItemId);
+    if (!item) return;
+    await updateMutation.mutateAsync({
+      cartItemId,
+      quantity: item.quantity,
+      variantId,
+    });
+  };
+
   const clearCartFn = async () => {
     await clearMutation.mutateAsync({});
   };
@@ -260,6 +280,7 @@ export function OrpcCartProvider({ children }: { children: ReactNode }) {
         removeItem,
         updateQuantity,
         updateCylinderSaleMode,
+        updateSize,
         clearCart: clearCartFn,
         refreshCart,
         totalItems,

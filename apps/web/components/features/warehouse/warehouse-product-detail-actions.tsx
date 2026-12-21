@@ -75,18 +75,16 @@ export function WarehouseProductDetailActions({
     1,
     toNumber(selectedVariant?.orderIncrement, 1),
   );
-  const availableQty = Math.max(0, toNumber(selectedVariant?.availableQty));
+  // Stock never limits an order (client 2026-12-21, item 19); only the
+  // wholesaler's own maximum does.
   const configuredMaximumOrder = toNumber(selectedVariant?.orderMax);
   const maximumSelectableQuantity =
-    availableQty > 0
-      ? Math.min(
-          availableQty,
-          configuredMaximumOrder > 0 ? configuredMaximumOrder : availableQty,
-        )
-      : 0;
+    configuredMaximumOrder > 0
+      ? configuredMaximumOrder
+      : Number.MAX_SAFE_INTEGER;
   const minimumSelectableQuantity = Math.min(
     minimumOrder,
-    maximumSelectableQuantity > 0 ? maximumSelectableQuantity : minimumOrder,
+    maximumSelectableQuantity,
   );
   const canExchange = Boolean(selectedVariant?.canExchange);
   const effectiveSaleMode: WarehouseStorefrontSaleMode =
@@ -136,7 +134,6 @@ export function WarehouseProductDetailActions({
         selectedVariant.quantitySelectorLabel ||
         "Unit",
       price: String(selectedVariant.retailPrice),
-      availableQty,
       fulfillmentMode: selectedVariant.fulfillmentMode,
       supplyMode: selectedVariant.fulfillmentMode,
       targetVariantId: selectedVariant.targetVariantId ?? null,
@@ -222,7 +219,6 @@ export function WarehouseProductDetailActions({
         <Button
           className="h-12 flex-1 text-base"
           disabled={
-            availableQty <= 0 ||
             quantity < minimumSelectableQuantity ||
             quantity > maximumSelectableQuantity
           }
