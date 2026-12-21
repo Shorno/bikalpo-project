@@ -45,6 +45,7 @@ export async function WarehouseProductDetailPage({
     sku: variant.sku,
     unitLabel: variant.unitLabel || variant.quantitySelectorLabel || "Unit",
     price: String(variant.retailPrice),
+    offer: variant.offer ?? null,
     weightKg: variant.weightKg == null ? null : String(variant.weightKg),
     packagingType: variant.packagingType,
     origin: variant.origin,

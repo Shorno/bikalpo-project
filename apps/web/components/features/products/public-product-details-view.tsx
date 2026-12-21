@@ -8,7 +8,9 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { ProductActions } from "@/components/features/products/product-actions";
 import { StarRating } from "@/components/features/reviews/star-rating";
 import { WarehouseProductDetailActions } from "@/components/features/warehouse/warehouse-product-detail-actions";
+import { BackLink } from "@/components/navigation/back-link";
 import { CustomerPreviewBanner } from "@/components/storefront/customer-preview-banner";
+import { OfferPrice, OfferTag } from "@/components/storefront/store-offer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProductReviews } from "@/hooks/use-customer-api";
 import {
@@ -21,7 +23,6 @@ import { cn } from "@/lib/utils";
 import type { WarehouseStorefrontProductDetail } from "@/types/warehouse-storefront";
 import { shortVariantLabel } from "./cylinder-type-radios";
 import type { DetailVariant } from "./trade-product-detail-client";
-import { BackLink } from "@/components/navigation/back-link";
 
 type StorefrontProductDetailsViewProps = {
   product: {
@@ -314,6 +315,10 @@ export function StorefrontProductDetailsView({
                   sizes="(min-width: 1024px) 44vw, 92vw"
                   src={product.image}
                 />
+                <OfferTag
+                  offer={selectedVariant.offer}
+                  className="top-3 right-3 px-2 py-1 text-xs"
+                />
               </div>
 
               <div className="mt-5 space-y-2 text-sm text-zinc-700">
@@ -346,11 +351,24 @@ export function StorefrontProductDetailsView({
 
               <div className="mt-6">
                 <p className="text-sm font-medium text-zinc-600">Price</p>
+                {/* Offer price, old price struck through and the offer's tag,
+                    as ghorerbazar.com's product page (client 2026-12-20,
+                    item 16). */}
                 <p
-                  className="mt-1 font-mono text-3xl font-extrabold tabular-nums text-zinc-950"
+                  className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1"
                   data-testid="selected-product-price"
                 >
-                  {formatMoney(selectedPrice)}
+                  <OfferPrice
+                    price={selectedPrice}
+                    offer={selectedVariant.offer}
+                    priceClassName="font-mono text-3xl font-extrabold tabular-nums text-zinc-950"
+                    oldPriceClassName="font-mono text-lg tabular-nums"
+                  />
+                  {selectedVariant.offer ? (
+                    <span className="self-center rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-semibold text-white">
+                      {selectedVariant.offer.label}
+                    </span>
+                  ) : null}
                 </p>
                 <div className="mt-2 flex items-center gap-2 text-sm text-zinc-600">
                   <StarRating

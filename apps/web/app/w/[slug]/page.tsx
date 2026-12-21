@@ -619,6 +619,8 @@ export default function WarehouseStorefrontPage() {
     checkoutQuote?.totals.shippingFee ??
     (deliveryMode === "courier" ? checkoutConfiguration.defaultShippingFee : 0);
   const checkoutProductDiscount = checkoutQuote?.totals.productDiscount ?? 0;
+  // The wholesaler's offer in this cart (client 2026-12-20, item 16).
+  const checkoutOfferName = checkoutQuoteQuery.data?.appliedOffer?.name ?? null;
   const checkoutCouponDiscount = checkoutQuote?.totals.couponDiscount ?? 0;
   const checkoutRewardDiscount = checkoutQuote?.totals.rewardDiscount ?? 0;
   const checkoutDiscount = checkoutQuote?.totals.totalDiscount ?? 0;
@@ -807,7 +809,11 @@ export default function WarehouseStorefrontPage() {
       </div>
       {checkoutProductDiscount > 0 && (
         <div className="flex items-center justify-between gap-4">
-          <span className="text-zinc-600">Product Discount</span>
+          <span className="min-w-0 truncate text-zinc-600">
+            {checkoutOfferName
+              ? `Offer: ${checkoutOfferName}`
+              : "Product Discount"}
+          </span>
           <span className="font-medium tabular-nums text-emerald-700">
             -৳ {checkoutProductDiscount.toLocaleString()}
           </span>
@@ -1250,7 +1256,11 @@ export default function WarehouseStorefrontPage() {
       </div>
       {checkoutDiscount > 0 && (
         <div className="flex items-center justify-between gap-4">
-          <span className="text-zinc-500">Discount</span>
+          <span className="min-w-0 truncate text-zinc-500">
+            {checkoutOfferName && checkoutDiscount === checkoutProductDiscount
+              ? `Offer: ${checkoutOfferName}`
+              : "Discount"}
+          </span>
           <span className="font-semibold tabular-nums text-emerald-700">
             -৳ {checkoutDiscount.toLocaleString()}
           </span>

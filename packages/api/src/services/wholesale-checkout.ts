@@ -8,6 +8,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
+  type AppliedRetailerOffer,
+  evaluateRetailerOffer,
+} from "./retailer-offer-engine";
+import {
   buildCheckoutQuote,
   type CheckoutPromotionRecord,
   type CheckoutQuoteLine,
@@ -85,18 +89,75 @@ export async function getSellerCheckoutPromotion(input: {
   };
 }
 
+/**
+ * The wholesaler's best running offer for a store cart (client 2026-12-20,
+ * item 16). Lines are keyed by storefrontQuoteLineKey, so the variant is
+ * read from the key; older keys without a variant get no offer. The buyer
+ * is matched as the wholesaler's Customers page keys online buyers.
+ */
+async function wholesaleCartOffer(input: {
+  sellerId: string;
+  lines: CheckoutQuoteLine[];
+  buyerUserId?: string | null;
+}): Promise<AppliedRetailerOffer | null> {
+  const keyed = input.lines
+    .map((line) => ({ line, variantId: Number(line.key.split(":")[0]) }))
+    .filter(({ variantId }) => Number.isInteger(variantId) && variantId > 0);
+  if (keyed.length === 0) return null;
+  const variants = await db
+    .select({ id: productVariant.id, productId: productVariant.productId })
+    .from(productVariant)
+    .where(
+      inArray(
+        productVariant.id,
+        keyed.map(({ variantId }) => variantId),
+      ),
+    );
+  const productOf = new Map(variants.map((row) => [row.id, row.productId]));
+  return evaluateRetailerOffer({
+    shopId: input.sellerId,
+    ownerKind: "warehouse",
+    customerKey: input.buyerUserId ? `user:${input.buyerUserId}` : null,
+    lines: keyed
+      .filter(({ variantId }) => productOf.has(variantId))
+      .map(({ line, variantId }) => ({
+        variantId,
+        productId: productOf.get(variantId)!,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        lineTotal: line.quantity * line.unitPrice,
+      })),
+  });
+}
+
 export async function buildWholesaleCheckoutQuote(input: {
   sellerId: string;
   lines: CheckoutQuoteLine[];
   selection: z.infer<typeof wholesaleCheckoutSelectionSchema>;
+  /** The signed-in buyer, for offers aimed at chosen customers. */
+  buyerUserId?: string | null;
 }) {
-  const [configuration, promotion] = await Promise.all([
+  const [configuration, promotion, appliedOffer] = await Promise.all([
     getSellerCheckoutConfiguration(input.sellerId),
     getSellerCheckoutPromotion({
       sellerId: input.sellerId,
       code: input.selection.promotionCode,
     }),
+    wholesaleCartOffer(input),
   ]);
+  // The offer's discount rides on the cart's largest line as a product
+  // discount, so the quote's totals, its version and the order's
+  // productDiscount all carry it.
+  const lines = input.lines.map((line) => ({ ...line }));
+  if (appliedOffer && lines.length > 0) {
+    const largest = lines.reduce((best, line) =>
+      line.quantity * line.unitPrice > best.quantity * best.unitPrice
+        ? line
+        : best,
+    );
+    largest.productDiscount =
+      (largest.productDiscount ?? 0) + appliedOffer.discountAmount;
+  }
 
   if (
     (input.selection.deliveryMode === "self_pickup" &&
@@ -109,7 +170,7 @@ export async function buildWholesaleCheckoutQuote(input: {
   const quote = buildCheckoutQuote({
     audience: "wholesale",
     sellerId: input.sellerId,
-    lines: input.lines,
+    lines,
     deliveryMode: input.selection.deliveryMode,
     paymentPlan: input.selection.paymentPlan,
     partialAmount: input.selection.partialAmount,
@@ -118,7 +179,7 @@ export async function buildWholesaleCheckoutQuote(input: {
     promotion,
   });
 
-  return { quote, configuration, promotion };
+  return { quote, configuration, promotion, appliedOffer };
 }
 
 /**

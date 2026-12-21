@@ -4,6 +4,7 @@ import { Loader2, Minus, Package, Plus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { OfferPrice, OfferTag } from "@/components/storefront/store-offer";
 import type { StorefrontProduct } from "@/components/storefront/storefront-product-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -126,6 +127,7 @@ export function CatalogProductCard({
             </span>
           )}
         </Link>
+        <OfferTag offer={selectedVariant?.offer} />
         {cartItem ? (
           <div
             className={styles.quantity}
@@ -185,9 +187,11 @@ export function CatalogProductCard({
           </h2>
         </Link>
         <div className={styles.priceLine}>
-          <span className={styles.price}>
-            ৳{selectedPrice.toLocaleString("en-BD")}
-          </span>
+          <OfferPrice
+            price={selectedPrice}
+            offer={selectedVariant?.offer}
+            priceClassName={styles.price}
+          />
           {unit ? <span className={styles.unit}>/ {unit}</span> : null}
         </div>
         <div className={styles.selects}>

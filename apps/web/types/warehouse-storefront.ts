@@ -3,9 +3,12 @@ import type {
   ProductFeatureGroup,
   QuantitySelectorOption,
 } from "@bikalpo-project/db/schema";
+import type { StoreOffer } from "@/components/storefront/store-offer";
 import type { WarehouseStorefrontSaleMode } from "@/lib/warehouse-storefront-cart";
 
 export interface WarehouseStorefrontDetailVariant {
+  /** The variant's best store offer (client 2026-12-20, item 16). */
+  offer?: StoreOffer | null;
   id: number;
   inventoryId: number;
   sku: string | null;

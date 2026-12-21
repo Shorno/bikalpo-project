@@ -11,6 +11,11 @@ import {
   CylinderTypeRadios,
   shortVariantLabel,
 } from "@/components/features/products/cylinder-type-radios";
+import {
+  OfferPrice,
+  OfferTag,
+  type StoreOffer,
+} from "@/components/storefront/store-offer";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -44,6 +49,8 @@ export interface WarehouseProductVariantOption {
   canExchange?: boolean;
   /** Taken off the price when a retailer buys it as Exchange. */
   exchangeCreditAmount?: number;
+  /** The variant's best offer (client 2026-12-20, item 16). */
+  offer?: StoreOffer | null;
 }
 
 export interface WarehouseProduct {
@@ -253,6 +260,7 @@ export function WarehouseProductCard({
           />
           {displayProduct.availableQty} in stock
         </span>
+        <OfferTag offer={selectedVariant?.offer} />
 
         {ordering && inCart ? (
           <div
@@ -329,9 +337,11 @@ export function WarehouseProductCard({
         )}
         <div className={`${styles.priceLine} flex-nowrap justify-between`}>
           <span className="flex min-w-0 items-baseline gap-1.5">
-            <span className={styles.price}>
-              ৳{shownPrice.toLocaleString("en-BD")}
-            </span>
+            <OfferPrice
+              price={shownPrice}
+              offer={selectedVariant?.offer}
+              priceClassName={styles.price}
+            />
             <span className={`${styles.unit} truncate`}>
               / {shortVariantLabel(displayProduct.unit, product.name)}
             </span>

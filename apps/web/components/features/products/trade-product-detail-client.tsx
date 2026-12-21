@@ -14,6 +14,7 @@ import {
 import { ProductActions } from "@/components/features/products/product-actions";
 import { ProductSellers } from "@/components/features/products/product-sellers";
 import { ProductSpecs } from "@/components/features/products/product-specs";
+import type { StoreOffer } from "@/components/storefront/store-offer";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,8 @@ export interface DetailVariant {
     newUnitPrice?: number;
     effectiveExchangeUnitPrice?: number;
   } | null;
+  /** The variant's best store offer (client 2026-12-20, item 16). */
+  offer?: StoreOffer | null;
 }
 
 interface ProductDetailClientProps {

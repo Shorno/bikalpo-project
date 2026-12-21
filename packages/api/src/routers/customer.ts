@@ -118,7 +118,10 @@ import {
 import { estimateReference } from "../services/estimate-reference";
 import { nextOrderNumber } from "../services/order-id";
 import { resolveRetailerCylinderSale } from "../services/retailer-cylinder-sale";
-import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
+import {
+  evaluateRetailerOffer,
+  getStoreOfferPrices,
+} from "../services/retailer-offer-engine";
 import { buildStoreProductDetail } from "../services/retailer-store-product-detail";
 import { globalCatalogOnly } from "./helpers/catalog-owner";
 import { buildConsumerOrderJourney } from "./helpers/consumer-order-journey";
@@ -701,12 +704,26 @@ async function getRetailCheckoutQuoteContext(userId: string) {
       key: `${item.id}:${item.variantId}:${cylinderSale.mode}`,
       quantity: item.quantity,
       unitPrice: Number(cylinderSale.effectiveUnitPrice),
+      variantId: item.variantId,
+      productId: item.productId,
     };
   });
 
   return {
     sellerId: userCart.directShopId,
-    lines,
+    lines: lines.map(({ key, quantity, unitPrice }) => ({
+      key,
+      quantity,
+      unitPrice,
+    })),
+    // The cart as the retailer's offer engine reads it (item 16).
+    offerLines: lines.map((line) => ({
+      variantId: line.variantId,
+      productId: line.productId,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      lineTotal: line.quantity * line.unitPrice,
+    })),
     totalWeightKg,
   };
 }
@@ -3269,16 +3286,25 @@ const queries = {
       const quoteContext = await getRetailCheckoutQuoteContext(
         context.session.user.id,
       );
-      const [configuration, promotion, deliveryFee] = await Promise.all([
-        getSellerCheckoutConfiguration(quoteContext.sellerId),
-        getCheckoutPromotionRecord({
-          sellerId: quoteContext.sellerId,
-          code: input.promotionCode,
-        }),
-        input.deliveryMode === "courier"
-          ? calculateDeliveryCost(quoteContext.totalWeightKg, input.area)
-          : Promise.resolve(0),
-      ]);
+      const [configuration, promotion, deliveryFee, appliedOffer] =
+        await Promise.all([
+          getSellerCheckoutConfiguration(quoteContext.sellerId),
+          getCheckoutPromotionRecord({
+            sellerId: quoteContext.sellerId,
+            code: input.promotionCode,
+          }),
+          input.deliveryMode === "courier"
+            ? calculateDeliveryCost(quoteContext.totalWeightKg, input.area)
+            : Promise.resolve(0),
+          // The offer placing the order takes off, shown before it is
+          // placed (client 2026-12-20, item 16). An offer for one area is
+          // only known once the order's location is.
+          evaluateRetailerOffer({
+            shopId: quoteContext.sellerId,
+            lines: quoteContext.offerLines,
+            customerKey: `consumer:${context.session.user.id}`,
+          }),
+        ]);
       if (
         (input.deliveryMode === "self_pickup" &&
           !configuration.allowSelfPickup) ||
@@ -3303,8 +3329,16 @@ const queries = {
           taxPercentage: configuration.taxPercentage,
           promotion,
         });
+        const offerDiscount = Math.min(
+          appliedOffer?.discountAmount ?? 0,
+          quote.totals.grandTotal,
+        );
         return {
           quote,
+          appliedOffer: appliedOffer
+            ? { name: appliedOffer.name, discountAmount: offerDiscount }
+            : null,
+          totalAfterOffer: Math.max(0, quote.totals.grandTotal - offerDiscount),
           availableDeliveryModes: {
             selfPickup: configuration.allowSelfPickup,
             courier: configuration.allowCourier,
@@ -4488,12 +4522,48 @@ const queries = {
           };
         });
 
+      // Each variant's best offer for the store cards (client 2026-12-20,
+      // item 16); the card shows its cheapest variant's.
+      const offerPrices = await getStoreOfferPrices({
+        ownerId: shopData.id,
+        ownerKind: "shop",
+        items: pageProducts.flatMap((product) =>
+          (
+            product.variants as Array<{
+              variantId: number;
+              retailPrice: string | number;
+            }>
+          ).map((variant) => ({
+            variantId: variant.variantId,
+            productId: Number(product.id),
+            unitPrice: Number(variant.retailPrice),
+          })),
+        ),
+      });
+
       return {
         shop: shopData,
         products: pageProducts.map((product) => {
           const reviewStats = reviewStatsMap[product.id];
+          const variants = (
+            product.variants as Array<{
+              variantId: number;
+              retailPrice: string | number;
+            }>
+          ).map((variant) => ({
+            ...variant,
+            offer: offerPrices.get(variant.variantId) ?? null,
+          }));
+          const cheapest = [...variants].sort(
+            (left, right) => Number(left.retailPrice) - Number(right.retailPrice),
+          )[0];
           return {
             ...product,
+            variants,
+            offer:
+              cheapest?.offer ??
+              variants.find((variant) => variant.offer)?.offer ??
+              null,
             averageRating: reviewStats?.averageRating ?? 0,
             totalReviews: reviewStats?.totalReviews ?? 0,
             soldOrderCount: soldOrderCountMap[product.id] ?? 0,
@@ -4636,13 +4706,32 @@ const queries = {
         });
       }
 
-      const [reviewStatsMap, soldOrderCountMap] = await Promise.all([
-        getReferenceReviewStatsMap([foundProduct.id]),
-        getShopProductSoldOrderCountMap(shop.id, [foundProduct.id]),
-      ]);
+      const [reviewStatsMap, soldOrderCountMap, offerPrices] =
+        await Promise.all([
+          getReferenceReviewStatsMap([foundProduct.id]),
+          getShopProductSoldOrderCountMap(shop.id, [foundProduct.id]),
+          // Each variant's best offer (client 2026-12-20, item 16).
+          getStoreOfferPrices({
+            ownerId: shop.id,
+            ownerKind: "shop",
+            items: variantRows.flatMap((variant) => {
+              const price = inventoryByVariantId.get(variant.id)?.retailPrice;
+              return price == null
+                ? []
+                : [
+                    {
+                      variantId: variant.id,
+                      productId: foundProduct.id,
+                      unitPrice: Number(price),
+                    },
+                  ];
+            }),
+          }),
+        ]);
 
       return {
         ...detail,
+        variantOffers: Object.fromEntries(offerPrices),
         reviewStats: reviewStatsMap[foundProduct.id] ?? {
           averageRating: 0,
           totalReviews: 0,

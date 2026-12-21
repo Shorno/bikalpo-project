@@ -64,6 +64,7 @@ function mapApiProduct(item: any): WarehouseProduct {
         exchangeCreditAmount: row.canExchange
           ? Number(rowVariant?.exchangeCreditAmount) || 0
           : 0,
+        offer: row.offer ?? null,
       };
     },
   );

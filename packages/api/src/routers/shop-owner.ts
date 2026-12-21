@@ -74,6 +74,7 @@ import {
   user,
   variantOption,
   warehouseApplication,
+  retailerOfferApplication,
 } from "@bikalpo-project/db/schema";
 import {
   formatVariantStockQuantity,
@@ -9263,6 +9264,7 @@ const warehouseOrderQueries = {
             unitPrice: Number(item.unitPrice),
           })),
           selection: checkoutSelection,
+          buyerUserId: userId,
         });
         assertCheckoutQuoteMatches({
           expectedVersion: input.checkout?.quoteVersion,
@@ -9375,6 +9377,19 @@ const warehouseOrderQueries = {
             codeSnapshot: quote.promotionCode,
             discountAmount: quote.totals.couponDiscount.toFixed(2),
             metadata: JSON.stringify({ audience: "wholesale" }),
+          });
+        }
+
+        // The wholesaler's offer the quote applied (client 2026-12-20, item
+        // 16), counted toward its limit and its Offer Performance.
+        if (checkoutResult.appliedOffer) {
+          await tx.insert(retailerOfferApplication).values({
+            retailerOfferId: checkoutResult.appliedOffer.offerId,
+            shopId: checkoutResult.quote.sellerId,
+            orderId: newOrder!.id,
+            customerKey: `user:${userId}`,
+            discountAmount: checkoutResult.appliedOffer.discountAmount.toFixed(2),
+            salesAmount: checkoutResult.appliedOffer.salesAmount.toFixed(2),
           });
         }
 

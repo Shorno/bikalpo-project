@@ -65,6 +65,7 @@ import {
   shopWarehouseConnection,
   user,
   warehouseWarehouseConnection,
+  retailerOfferApplication,
 } from "@bikalpo-project/db/schema";
 import {
   resolveVariantOperations,
@@ -113,6 +114,7 @@ import {
   allocateCurrentStockLots,
   unitCostFromStockEntry,
 } from "../services/warehouse-stock-lots";
+import { getStoreOfferPrices } from "../services/retailer-offer-engine";
 import {
   buildWholesaleCheckoutQuote,
   getWholesalePaymentDueAt,
@@ -345,7 +347,7 @@ const storefrontQueries = {
           .min(1),
       }),
     )
-    .handler(async ({ input }) => {
+    .handler(async ({ input, context }) => {
       const warehouse = await db.query.user.findFirst({
         where: and(
           eq(user.warehouseSlug, input.slug),
@@ -358,10 +360,12 @@ const storefrontQueries = {
       }
       try {
         const lines = await resolveStorefrontQuoteLines(input.lines);
-        const { quote, configuration } = await buildWholesaleCheckoutQuote({
+        const { quote, configuration, appliedOffer } =
+          await buildWholesaleCheckoutQuote({
           sellerId: warehouse.id,
           lines,
           selection: input,
+          buyerUserId: context.session?.user?.id ?? null,
         });
         // Each line's price in cart order, so the store shows an Exchange
         // cylinder at its price after the credit.
@@ -369,6 +373,13 @@ const storefrontQueries = {
           quote,
           configuration,
           lines: lines.map((line) => ({ unitPrice: line.unitPrice })),
+          // The wholesaler's offer in this cart (client 2026-12-20, item 16).
+          appliedOffer: appliedOffer
+            ? {
+                name: appliedOffer.name,
+                discountAmount: appliedOffer.discountAmount,
+              }
+            : null,
         };
       } catch (error) {
         throw new ORPCError("BAD_REQUEST", {
@@ -599,7 +610,34 @@ const storefrontQueries = {
       });
 
       const totalCount = productCards.length;
-      const paginated = productCards.slice(offset, offset + limit);
+      const page_ = productCards.slice(offset, offset + limit);
+      // Each variant's best offer at the price the order charges (inventory
+      // price, else the variant's), like ghorerbazar.com's cards (client
+      // 2026-12-20, item 16).
+      const offerPrices = await getStoreOfferPrices({
+        ownerId: warehouseId,
+        ownerKind: "warehouse",
+        items: page_.flatMap((card) =>
+          card.variants
+            .filter((row) => row.variant?.id && row.variant.productId)
+            .map((row) => ({
+              variantId: row.variant!.id,
+              productId: row.variant!.productId,
+              unitPrice:
+                Number(row.retailPrice || 0) > 0
+                  ? Number(row.retailPrice)
+                  : Number(row.variant?.price || 0),
+            })),
+        ),
+      });
+      const paginated = page_.map((card) => ({
+        ...card,
+        offer: card.variant?.id ? (offerPrices.get(card.variant.id) ?? null) : null,
+        variants: card.variants.map((row) => ({
+          ...row,
+          offer: row.variant?.id ? (offerPrices.get(row.variant.id) ?? null) : null,
+        })),
+      }));
 
       return {
         products: paginated,
@@ -784,6 +822,20 @@ const storefrontQueries = {
             left.id - right.id,
         );
 
+      const offerPrices = await getStoreOfferPrices({
+        ownerId: warehouse.id,
+        ownerKind: "warehouse",
+        items: variants.map((variant) => ({
+          variantId: variant.id,
+          productId: foundProduct.id,
+          unitPrice: variant.retailPrice,
+        })),
+      });
+      const offeredVariants = variants.map((variant) => ({
+        ...variant,
+        offer: offerPrices.get(variant.id) ?? null,
+      }));
+
       if (variants.length === 0) {
         throw new ORPCError("NOT_FOUND", {
           message: "Warehouse product is not currently available",
@@ -860,7 +912,7 @@ const storefrontQueries = {
                 slug: foundProduct.brand.slug,
               }
             : null,
-          variants,
+          variants: offeredVariants,
         },
       };
     }),
@@ -1940,6 +1992,7 @@ const warehouseSupplierConnectionQueries = {
             unitPrice: Number(item.unitPrice),
           })),
           selection: checkoutSelection,
+          buyerUserId: buyerWarehouseId,
         });
         assertCheckoutQuoteMatches({
           expectedVersion: input.checkout?.quoteVersion,
@@ -2048,6 +2101,19 @@ const warehouseSupplierConnectionQueries = {
             codeSnapshot: quote.promotionCode,
             discountAmount: quote.totals.couponDiscount.toFixed(2),
             metadata: JSON.stringify({ audience: "wholesale" }),
+          });
+        }
+
+        // The wholesaler's offer the quote applied (client 2026-12-20, item
+        // 16), counted toward its limit and its Offer Performance.
+        if (checkoutResult.appliedOffer) {
+          await tx.insert(retailerOfferApplication).values({
+            retailerOfferId: checkoutResult.appliedOffer.offerId,
+            shopId: checkoutResult.quote.sellerId,
+            orderId: newOrder!.id,
+            customerKey: `user:${buyerWarehouseId}`,
+            discountAmount: checkoutResult.appliedOffer.discountAmount.toFixed(2),
+            salesAmount: checkoutResult.appliedOffer.salesAmount.toFixed(2),
           });
         }
 

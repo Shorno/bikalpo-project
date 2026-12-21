@@ -32,6 +32,7 @@ export default async function StoreProductDetailsPage({
   }
 
   const variants: DetailVariant[] = product.variants.map((variant) => ({
+    offer: detail.variantOffers?.[variant.id] ?? null,
     id: variant.id,
     sku: variant.sku,
     unitLabel:

@@ -653,6 +653,7 @@ export default function CustomerCheckoutPage() {
               onRemoveItem={removeItem}
               quote={checkoutQuote}
               quoteLoading={checkoutQuoteQuery.isFetching}
+              offer={checkoutQuoteQuery.data?.appliedOffer}
             />
           </div>
 
@@ -1072,7 +1073,9 @@ export default function CustomerCheckoutPage() {
                       partialAmount={partialAmount}
                       onPartialAmountChange={setPartialAmount}
                       grandTotal={
-                        checkoutQuote?.totals.grandTotal ?? totalPrice
+                        checkoutQuoteQuery.data?.totalAfterOffer ??
+                        checkoutQuote?.totals.grandTotal ??
+                        totalPrice
                       }
                     />
                     <div className="border-t border-slate-100 pt-6">
@@ -1155,6 +1158,7 @@ export default function CustomerCheckoutPage() {
                 onRemoveItem={removeItem}
                 quote={checkoutQuote}
                 quoteLoading={checkoutQuoteQuery.isFetching}
+                offer={checkoutQuoteQuery.data?.appliedOffer}
               />
             </aside>
           </div>
@@ -1171,7 +1175,8 @@ export default function CustomerCheckoutPage() {
               {formatCheckoutPrice(
                 isOpenOrder
                   ? totalPrice
-                  : (checkoutQuote?.totals.grandTotal ??
+                  : (checkoutQuoteQuery.data?.totalAfterOffer ??
+                      checkoutQuote?.totals.grandTotal ??
                       totalPrice + shippingCost),
               )}
             </span>

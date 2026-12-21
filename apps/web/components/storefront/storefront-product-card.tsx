@@ -19,6 +19,7 @@ import {
 } from "@/lib/product-card-cart-item";
 import { getRetailerProductHref } from "@/lib/retailer-storefront-url";
 import { cn } from "@/lib/utils";
+import type { StoreOffer } from "./store-offer";
 
 export interface StorefrontProduct {
   id: number;
@@ -49,6 +50,8 @@ export interface StorefrontProduct {
     exchangeEnabled?: boolean;
     exchangeCreditAmount?: string | number;
     canExchange?: boolean;
+    /** The variant's best offer (client 2026-12-20, item 16). */
+    offer?: StoreOffer | null;
   }>;
 }
 

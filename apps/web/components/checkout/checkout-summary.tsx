@@ -68,6 +68,8 @@ interface CheckoutSummaryProps {
     };
   } | null;
   quoteLoading?: boolean;
+  /** The store's offer placing the order takes off (client 2026-12-20, item 16). */
+  offer?: { name: string; discountAmount: number } | null;
 }
 
 function CheckoutLineItem({
@@ -259,17 +261,23 @@ function CheckoutSummaryBody({
   totalPrice,
   quote,
   quoteLoading,
+  offer,
 }: Omit<
   CheckoutSummaryProps,
   "onOpenChange" | "open" | "presentation" | "totalItems"
 > & { showAction: boolean }) {
+  const offerDiscount = isOpenOrder ? 0 : (offer?.discountAmount ?? 0);
   const payableTotal = isOpenOrder
     ? totalPrice
-    : (quote?.totals.grandTotal ?? totalPrice + shippingCost);
+    : Math.max(
+        0,
+        (quote?.totals.grandTotal ?? totalPrice + shippingCost) - offerDiscount,
+      );
   const summaryRows = quote
     ? [
         ["Items total", quote.totals.itemsTotal, false],
         ["Product discount", quote.totals.productDiscount, true],
+        [offer ? `Offer: ${offer.name}` : "Offer", offerDiscount, true],
         ["Coupon discount", quote.totals.couponDiscount, true],
         ["Reward discount", quote.totals.rewardDiscount, true],
         ["VAT / Tax", quote.totals.taxAmount, false],
@@ -347,7 +355,9 @@ function CheckoutSummaryBody({
             <div className="flex justify-between gap-4 text-slate-600">
               <span>Remaining after payment</span>
               <span className="font-semibold tabular-nums text-slate-900">
-                {formatCheckoutPrice(quote.projectedDueAfterPayment)}
+                {formatCheckoutPrice(
+                  Math.max(0, quote.projectedDueAfterPayment - offerDiscount),
+                )}
               </span>
             </div>
           </div>
@@ -426,7 +436,12 @@ function CheckoutSummaryBody({
 export function CheckoutSummary(props: CheckoutSummaryProps) {
   const total = props.isOpenOrder
     ? props.totalPrice
-    : (props.quote?.totals.grandTotal ?? props.totalPrice + props.shippingCost);
+    : Math.max(
+        0,
+        (props.quote?.totals.grandTotal ??
+          props.totalPrice + props.shippingCost) -
+          (props.offer?.discountAmount ?? 0),
+      );
 
   if (props.presentation === "compact") {
     return (
