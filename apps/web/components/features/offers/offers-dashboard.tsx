@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   Eye,
   Loader2,
   Megaphone,
@@ -272,26 +271,6 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
         </table>
       </section>
 
-      <section className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex items-center gap-2 border-b px-4 py-3 text-sm font-semibold">
-          <AlertTriangle className="size-4 text-muted-foreground" /> Alerts
-        </div>
-        <div className="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <AlertRow
-            count={data?.alerts.expiringToday ?? 0}
-            label="Offers expiring today"
-          />
-          <AlertRow
-            count={data?.alerts.lowPerformance ?? 0}
-            label="Offer low performance"
-          />
-          <AlertRow
-            count={data?.alerts.startingTomorrow ?? 0}
-            label="Scheduled offer starting tomorrow"
-          />
-        </div>
-      </section>
-
       <OfferViewDialog
         portal={portal}
         offerId={selectedId}
@@ -463,16 +442,5 @@ function StatusDot({ status }: { status: OfferStatus }) {
     >
       <span className="sr-only">{label}</span>
     </span>
-  );
-}
-
-function AlertRow({ count, label }: { count: number; label: string }) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      <span className="flex h-7 min-w-7 items-center justify-center rounded-md bg-muted px-2 font-mono text-xs font-semibold tabular-nums">
-        {count}
-      </span>
-      <span className="text-sm text-muted-foreground">{label}</span>
-    </div>
   );
 }
