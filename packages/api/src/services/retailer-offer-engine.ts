@@ -189,9 +189,15 @@ function bestOffer(
 ): AppliedRetailerOffer | null {
   const { categoryByVariant } = context;
   const candidates: AppliedRetailerOffer[] = [];
+  // The whole cart's total, for offers with a minimum order (item 17).
+  const basketTotal = input.lines.reduce(
+    (sum, line) => sum + line.lineTotal,
+    0,
+  );
 
   for (const offer of context.offers) {
     if (!offerOpen(context, offer, input)) continue;
+    if (basketTotal + 0.005 < Number(offer.minimumOrderAmount ?? 0)) continue;
 
     if (offer.offerType === "buy_x_get_y") {
       const { buyProducts: resolvedBuyProducts, getProducts: resolvedGetProducts } =

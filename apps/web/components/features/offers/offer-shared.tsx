@@ -66,6 +66,8 @@ export type OfferForm = {
   categoryId: number | null;
   discountValue: string;
   minimumQuantity: string;
+  /** Cart total the offer needs (item 17); blank = none. */
+  minimumOrderAmount: string;
   maximumLimit: string;
   startDate: string;
   endDate: string;
@@ -100,6 +102,7 @@ export function initialOfferForm(): OfferForm {
     categoryId: null,
     discountValue: "",
     minimumQuantity: "1",
+    minimumOrderAmount: "",
     maximumLimit: "",
     startDate: isoDate(start),
     endDate: isoDate(end),
@@ -126,6 +129,10 @@ export function offerFormFromDetail(detail: OfferDetail): OfferForm {
     categoryId: detail.categoryId,
     discountValue: detail.discountValue ?? "",
     minimumQuantity: detail.minimumQuantity,
+    minimumOrderAmount:
+      Number(detail.minimumOrderAmount ?? 0) > 0
+        ? String(Number(detail.minimumOrderAmount))
+        : "",
     maximumLimit: detail.maximumLimit ? String(detail.maximumLimit) : "",
     startDate: dateInput(detail.startDate),
     endDate: dateInput(detail.endDate),
@@ -149,6 +156,7 @@ export function offerPayload(form: OfferForm) {
     categoryId: form.applyTo === "category" ? form.categoryId : null,
     discountValue: form.discountValue ? Number(form.discountValue) : null,
     minimumQuantity: Number(form.minimumQuantity),
+    minimumOrderAmount: Number(form.minimumOrderAmount) || 0,
     maximumLimit: form.maximumLimit ? Number(form.maximumLimit) : null,
     startDate: new Date(`${form.startDate}T00:00:00`).toISOString(),
     endDate: new Date(`${form.endDate}T23:59:59`).toISOString(),
@@ -222,6 +230,8 @@ function templateFromDetail(detail: OfferDetail): OfferTemplate {
     buyProducts: asProducts(snapshot.buyProducts),
     getProducts: asProducts(snapshot.getProducts),
     minimumQuantity: Number(detail.minimumQuantity) || 1,
+    minimumOrderAmount: Number(detail.minimumOrderAmount ?? 0),
+    applyOn: detail.applyTo === "all_products" ? "full_store" : "product",
     maximumLimit: detail.maximumLimit,
     startDate: null,
     endDate: null,
@@ -339,8 +349,11 @@ export function OfferFormSteps({
       ...current,
       templateId: id,
       name: current.name || selected.name,
+      // A whole-store template (Total Amount Offer) covers all products.
       applyTo:
-        selected.type === "buy_x_get_y" ? "all_products" : current.applyTo,
+        selected.type === "buy_x_get_y" || selected.applyOn === "full_store"
+          ? "all_products"
+          : current.applyTo,
       productId: selected.type === "buy_x_get_y" ? null : current.productId,
       variantId: selected.type === "buy_x_get_y" ? null : current.variantId,
       categoryId: selected.type === "buy_x_get_y" ? null : current.categoryId,
@@ -349,6 +362,10 @@ export function OfferFormSteps({
           ? ""
           : String(selected.benefitValue ?? ""),
       minimumQuantity: String(selected.minimumQuantity || 1),
+      minimumOrderAmount:
+        selected.minimumOrderAmount > 0
+          ? String(selected.minimumOrderAmount)
+          : "",
       maximumLimit: selected.maximumLimit ? String(selected.maximumLimit) : "",
       startDate: selected.startDate
         ? dateInput(selected.startDate)
@@ -586,6 +603,14 @@ export function OfferFormSteps({
             onChange={(minimumQuantity) => update({ minimumQuantity })}
           />
           <FormInput
+            label="Minimum Order Amount (৳, Optional)"
+            type="number"
+            value={form.minimumOrderAmount}
+            placeholder="No minimum"
+            disabled={readOnly}
+            onChange={(minimumOrderAmount) => update({ minimumOrderAmount })}
+          />
+          <FormInput
             label="Maximum Limit (Optional)"
             type="number"
             value={form.maximumLimit}
@@ -733,6 +758,12 @@ export function OfferFormSteps({
                 label="Minimum Purchase"
                 value={`${form.minimumQuantity || 0} Pack`}
               />
+              {Number(form.minimumOrderAmount) > 0 ? (
+                <SummaryLine
+                  label="Minimum Order"
+                  value={`৳${Number(form.minimumOrderAmount).toLocaleString("en-IN")}`}
+                />
+              ) : null}
               <SummaryLine
                 label="Valid"
                 value={`${offerShortDate(new Date(`${form.startDate}T00:00:00`))} – ${offerShortDate(new Date(`${form.endDate}T00:00:00`))}`}

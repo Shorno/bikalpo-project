@@ -51,6 +51,8 @@ export const editableOfferSchema = z
     categoryId: z.number().int().positive().nullable().optional(),
     discountValue: z.coerce.number().positive().nullable().optional(),
     minimumQuantity: z.coerce.number().positive(),
+    /** Cart total the offer needs (item 17); 0 = none. */
+    minimumOrderAmount: z.coerce.number().nonnegative().default(0),
     maximumLimit: z.coerce.number().int().positive().nullable().optional(),
     startDate: z.string().datetime(),
     endDate: z.string().datetime(),
@@ -298,13 +300,17 @@ function productListName(offer: typeof retailerOffer.$inferSelect) {
 
 /** The offer list's Offer column: "10% Off", "৳100 Off", "Buy 3 Get 1". */
 function offerListLabel(offer: typeof retailerOffer.$inferSelect) {
+  const minimumOrder = Number(offer.minimumOrderAmount ?? 0);
+  // "৳100 Off on ৳10,000+" for an order-total offer (item 17).
+  const onOrder =
+    minimumOrder > 0 ? ` on ৳${minimumOrder.toLocaleString("en-IN")}+` : "";
   if (offer.offerType === "percentage") {
-    return `${Number(offer.discountValue ?? 0)}% Off`;
+    return `${Number(offer.discountValue ?? 0)}% Off${onOrder}`;
   }
   if (offer.offerType === "flat") {
-    return `৳${Number(offer.discountValue ?? 0).toLocaleString("en-IN")} Off`;
+    return `৳${Number(offer.discountValue ?? 0).toLocaleString("en-IN")} Off${onOrder}`;
   }
-  return discountSummary(offer);
+  return `${discountSummary(offer)}${onOrder}`;
 }
 
 function productSummary(offer: typeof retailerOffer.$inferSelect) {
@@ -508,6 +514,7 @@ function toEditableValues(input: z.infer<typeof editableOfferSchema>) {
     discountValue:
       input.discountValue == null ? null : input.discountValue.toFixed(2),
     minimumQuantity: input.minimumQuantity.toFixed(2),
+    minimumOrderAmount: input.minimumOrderAmount.toFixed(2),
     maximumLimit: input.maximumLimit ?? null,
     startDate: new Date(input.startDate),
     endDate: new Date(input.endDate),
@@ -619,6 +626,10 @@ export async function getOfferCreationOptions(owner: OfferOwner) {
           (sum, product) => sum + product.quantity,
           0,
         ) || 1,
+      // The template's minimum order and reach (item 17): "Total Amount
+      // Offer" = order ৳10,000+ on the whole store.
+      minimumOrderAmount: Number(template.minimumOrderAmount ?? 0),
+      applyOn: template.applyOn,
       maximumLimit: template.totalUsageLimit,
       startDate: template.startDate,
       endDate: template.endDate,

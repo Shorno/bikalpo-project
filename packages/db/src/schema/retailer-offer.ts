@@ -78,6 +78,13 @@ export const retailerOffer = pgTable(
     })
       .default("1")
       .notNull(),
+    /** The cart total the offer needs (item 17); 0 = no minimum. */
+    minimumOrderAmount: decimal("minimum_order_amount", {
+      precision: 12,
+      scale: 2,
+    })
+      .default("0")
+      .notNull(),
     maximumLimit: integer("maximum_limit"),
 
     startDate: timestamp("start_date", { mode: "date" }).notNull(),

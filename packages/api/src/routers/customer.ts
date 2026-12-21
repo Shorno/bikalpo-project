@@ -4516,6 +4516,10 @@ const queries = {
                 : "",
               benefit,
               target ? `on ${target}` : "",
+              // Order-total offers (item 17): "on orders of ৳10,000+".
+              Number(offer.minimumOrderAmount ?? 0) > 0
+                ? `on orders of ৳${Number(offer.minimumOrderAmount).toLocaleString("en-BD")}+`
+                : "",
             ]
               .filter(Boolean)
               .join(" "),
