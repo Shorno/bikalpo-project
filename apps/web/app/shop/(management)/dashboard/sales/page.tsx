@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Banknote,
-  Download,
   Eye,
   FileText,
   Loader2,
@@ -18,6 +17,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,7 +45,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { downloadRetailerPosReceipt } from "@/lib/retailer-pos-receipt";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
@@ -64,17 +63,6 @@ function variantSize(label: string | null | undefined) {
 
 function capitalize(value: string | null | undefined) {
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : "";
-}
-
-function printDetail(detail: any) {
-  const popup = window.open("", "_blank", "width=440,height=720");
-  if (!popup) return;
-  popup.document.write(
-    `<!doctype html><html><head><title>${detail.sale.invoiceNo}</title><style>body{font:12px Segoe UI,sans-serif;max-width:360px;margin:auto;padding:16px;color:#17201c}h2{text-align:center;margin:0}.muted{text-align:center;color:#68736d}.rule{border-top:1px dashed #999;margin:12px 0}.row{display:flex;justify-content:space-between;gap:12px;margin:5px 0}.strong{font-weight:700;font-size:14px}</style></head><body><h2>${detail.shop.name}</h2><div class="muted">${detail.shop.address || ""}</div><div class="rule"></div><b>${detail.sale.invoiceNo}</b><div>${new Date(detail.sale.createdAt).toLocaleString("en-BD")}</div><div>${detail.sale.customerName}</div><div class="rule"></div>${detail.sale.items.map((item: any) => `<div class="row"><span>${item.productName}${item.saleMode === "exchange" ? " - Exchange" : ""} × ${item.quantity}</span><span>BDT ${money(item.lineTotal)}</span></div>`).join("")}<div class="rule"></div><div class="row strong"><span>Total</span><span>BDT ${money(detail.sale.total)}</span></div><div class="row"><span>Paid</span><span>BDT ${money(detail.sale.paid)}</span></div><div class="row"><span>Due</span><span>BDT ${money(detail.sale.due)}</span></div></body></html>`,
-  );
-  popup.document.close();
-  popup.focus();
-  popup.print();
 }
 
 export default function RetailerSalesPage() {
@@ -120,6 +108,8 @@ export default function RetailerSalesPage() {
   const salesQuery = useQuery(
     orpc.retailerPos.listSales.queryOptions({ input }),
   );
+  // The client invoice, as Payment History opens it (Image, Print, PDF).
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
   const detailQuery = useQuery({
     ...orpc.retailerPos.getSale.queryOptions({
       input: { saleId: selectedSaleId ?? 0 },
@@ -363,17 +353,8 @@ export default function RetailerSalesPage() {
               </div>
             )}
             <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="outline"
-                onClick={() => printDetail(detailQuery.data)}
-              >
-                <Printer className="mr-2 h-4 w-4" /> Print
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => downloadRetailerPosReceipt(detailQuery.data)}
-              >
-                <Download className="mr-2 h-4 w-4" /> PDF
+              <Button variant="outline" onClick={() => setInvoiceOpen(true)}>
+                <Printer className="mr-2 h-4 w-4" /> Print / PDF
               </Button>
               {Number(detailQuery.data.sale.due) > 0 &&
                 detailQuery.data.sale.status !== "cancelled" && (
@@ -796,6 +777,11 @@ export default function RetailerSalesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <InvoicePreviewDialog
+        invoiceId={null}
+        posSaleId={invoiceOpen ? selectedSaleId : null}
+        onClose={() => setInvoiceOpen(false)}
+      />
     </div>
   );
 }

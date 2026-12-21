@@ -440,6 +440,7 @@ export const invoiceDocumentRouter = {
               variant: {
                 with: {
                   sourceVariantOption: true,
+                  brand: { columns: { name: true } },
                   product: {
                     columns: { id: true },
                     with: {
@@ -505,22 +506,25 @@ export const invoiceDocumentRouter = {
           paymentMethod: paymentMethodLabel(sale.paymentMethod),
         },
         items: sale.items.map((item) => {
-          const name = item.productName.trim();
-          const label = item.variantLabel.trim();
+          // POS lines are New or Exchange since item 18 (2026-12-21), so a
+          // POS invoice reads like an order invoice: "Name - Exchange - 12KG".
+          const line = {
+            cylinderSaleMode: item.saleMode,
+            productSize: null,
+            product: item.variant?.product ?? null,
+            variant: item.variant,
+          };
           return {
             id: item.id,
-            // POS sells at the regular price with no New / Exchange choice,
-            // so a cylinder line takes its New Product ID.
-            sku: orderLineProductCode({
-              cylinderSaleMode: null,
-              product: item.variant?.product ?? null,
-              variant: item.variant,
+            sku: orderLineProductCode(line),
+            title: lineTitle({
+              name: item.productName,
+              saleType: orderLineSaleType(line),
+              brand: item.variant?.brand?.name ?? null,
+              size:
+                orderLineSize({ variant: item.variant }) ??
+                item.variantLabel.trim(),
             }),
-            // Skip a variant label the product name already contains.
-            title:
-              label && !name.toLowerCase().includes(label.toLowerCase())
-                ? `${name} - ${label}`
-                : name,
             quantity: toNumber(item.quantity),
             unitPrice: toNumber(item.unitPrice),
             lineTotal: toNumber(item.lineTotal),
@@ -531,7 +535,7 @@ export const invoiceDocumentRouter = {
           productDiscount: 0,
           otherDiscount: toNumber(sale.discount),
           tax: toNumber(sale.tax),
-          deliveryCharge: 0,
+          deliveryCharge: toNumber(sale.deliveryCharge),
           shippingCharge: 0,
           otherCharge: 0,
           grandTotal: toNumber(sale.total),

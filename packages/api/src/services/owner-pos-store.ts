@@ -402,3 +402,124 @@ export async function nextRetailerReceiptNumber() {
   }
   return `RPOS-${sequence.padStart(8, "0")}`;
 }
+
+/** Catalog filters the POS sends (Type / Category / Subcategory, search). */
+export type OwnerPosCatalogFilter = {
+  search?: string;
+  typeId?: number;
+  categoryId?: number;
+  subCategoryId?: number;
+  coreProductId?: number;
+  brandId?: number;
+  pack?: string;
+};
+
+/**
+ * The POS catalog with progressive filter options, shared by the retailer
+ * and wholesaler POS (client 2026-12-20, item 20).
+ */
+export async function ownerPosCatalogResponse(
+  owner: PosOwner,
+  filter: OwnerPosCatalogFilter,
+) {
+      const rows = await getOwnerPosCatalog(owner);
+      const search = filter.search?.toLocaleLowerCase();
+      const searched = search
+        ? rows.filter((row) =>
+            [
+              row.productName,
+              row.coreProductName,
+              row.brandName,
+              row.pack,
+              row.sku,
+              row.localSku,
+              row.catalogSku,
+              row.globalSku,
+            ].some((value) => value?.toLocaleLowerCase().includes(search)),
+          )
+        : rows;
+
+      const progressivelyFiltered = (stopBefore?: keyof typeof filter) =>
+        searched.filter((row) => {
+          if (stopBefore === "typeId") return true;
+          if (filter.typeId && row.typeId !== filter.typeId) return false;
+          if (stopBefore === "categoryId") return true;
+          if (filter.categoryId && row.categoryId !== filter.categoryId)
+            return false;
+          if (stopBefore === "subCategoryId") return true;
+          if (
+            filter.subCategoryId &&
+            row.subCategoryId !== filter.subCategoryId
+          )
+            return false;
+          if (stopBefore === "coreProductId") return true;
+          if (
+            filter.coreProductId &&
+            row.coreProductId !== filter.coreProductId
+          )
+            return false;
+          if (stopBefore === "brandId") return true;
+          if (filter.brandId && row.brandId !== filter.brandId) return false;
+          if (stopBefore === "pack") return true;
+          if (filter.pack && row.pack !== filter.pack) return false;
+          return true;
+        });
+
+      const unique = <T extends { id: number }>(values: T[]) =>
+        [...new Map(values.map((value) => [value.id, value])).values()].sort(
+          (a, b) =>
+            String((a as T & { name: string }).name).localeCompare(
+              String((b as T & { name: string }).name),
+            ),
+        );
+
+      return {
+        variants: progressivelyFiltered().sort((a, b) =>
+          a.productName.localeCompare(b.productName),
+        ),
+        options: {
+          types: unique(
+            progressivelyFiltered("typeId").map((row) => ({
+              id: row.typeId,
+              name: row.typeName,
+            })),
+          ),
+          categories: unique(
+            progressivelyFiltered("categoryId").map((row) => ({
+              id: row.categoryId,
+              name: row.categoryName,
+              typeId: row.typeId,
+            })),
+          ),
+          subCategories: unique(
+            progressivelyFiltered("subCategoryId")
+              .filter((row) => row.subCategoryId !== null)
+              .map((row) => ({
+                id: row.subCategoryId as number,
+                name: row.subCategoryName,
+                categoryId: row.categoryId,
+              })),
+          ),
+          coreProducts: unique(
+            progressivelyFiltered("coreProductId")
+              .filter((row) => row.coreProductId !== null)
+              .map((row) => ({
+                id: row.coreProductId as number,
+                name: row.coreProductName,
+                subCategoryId: row.subCategoryId,
+              })),
+          ),
+          brands: unique(
+            progressivelyFiltered("brandId")
+              .filter((row) => row.brandId !== null)
+              .map((row) => ({
+                id: row.brandId as number,
+                name: row.brandName,
+              })),
+          ),
+          packs: [
+            ...new Set(progressivelyFiltered("pack").map((row) => row.pack)),
+          ].sort(),
+        },
+      };
+}

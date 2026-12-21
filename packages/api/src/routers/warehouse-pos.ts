@@ -115,7 +115,7 @@ async function ensureWalkInCustomer(warehouseId: string, userId: string) {
     return ensurePosWalkInCustomer({ kind: "warehouse", id: warehouseId }, userId);
 }
 
-async function generateInvoiceNo(): Promise<string> {
+export async function generateInvoiceNo(): Promise<string> {
     const result = await db.execute<{ sequence: string }>(
         sql`SELECT nextval('warehouse_pos_invoice_seq')::text AS sequence`,
     );

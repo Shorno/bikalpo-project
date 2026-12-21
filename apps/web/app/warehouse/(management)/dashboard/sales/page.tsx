@@ -38,7 +38,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { PosInvoiceDialog } from "@/components/warehouse/pos-invoice-dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
@@ -768,19 +767,20 @@ function SalesDetailPanel({
         </Button>
       </footer>
 
-      {selectedSale?.kind === "pos" ? (
-        <PosInvoiceDialog
-          open={printInvoiceOpen}
-          onOpenChange={setPrintInvoiceOpen}
-          saleId={selectedSale.id}
-        />
-      ) : (
-        // Online-order invoices open the client's invoice layout (2026-12-12).
-        <InvoicePreviewDialog
-          invoiceId={printInvoiceOpen && selectedSale ? selectedSale.id : null}
-          onClose={() => setPrintInvoiceOpen(false)}
-        />
-      )}
+      {/* POS and online-order invoices both open the client's A4 invoice. */}
+      <InvoicePreviewDialog
+        invoiceId={
+          printInvoiceOpen && selectedSale && selectedSale.kind !== "pos"
+            ? selectedSale.id
+            : null
+        }
+        posSaleId={
+          printInvoiceOpen && selectedSale?.kind === "pos"
+            ? selectedSale.id
+            : null
+        }
+        onClose={() => setPrintInvoiceOpen(false)}
+      />
     </div>
   );
 }

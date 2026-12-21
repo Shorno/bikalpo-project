@@ -37,8 +37,8 @@ import {
   createHeldCartReference,
   ensurePosWalkInCustomer,
   findOrCreatePosCustomer,
-  getOwnerPosCatalog,
   nextRetailerReceiptNumber,
+  ownerPosCatalogResponse,
   ownerColumns,
   posCartOwnerCondition,
   resolveOwnerPosSaleLines,
@@ -51,7 +51,7 @@ const adjustmentSchema = z.object({
   value: z.number().nonnegative(),
 });
 
-const catalogFilterSchema = z.object({
+export const catalogFilterSchema = z.object({
   search: z.string().trim().max(120).optional(),
   typeId: z.number().int().optional(),
   categoryId: z.number().int().optional(),
@@ -61,7 +61,7 @@ const catalogFilterSchema = z.object({
   pack: z.string().optional(),
 });
 
-const cartItemSchema = z.object({
+export const cartItemSchema = z.object({
   variantId: z.number().int().positive(),
   quantity: z.number().positive(),
   expectedUnitPrice: z.number().nonnegative().optional(),
@@ -99,9 +99,9 @@ function adjustmentOrDefault(value?: PosAdjustment) {
 }
 
 // Delivery switch on the POS (client 2026-12-20): a charge added to the total.
-const deliveryChargeSchema = z.number().min(0).max(1_000_000).optional();
+export const deliveryChargeSchema = z.number().min(0).max(1_000_000).optional();
 
-function calculateRetailerCheckout(
+export function calculateRetailerCheckout(
   input: Parameters<typeof calculatePosCheckout>[0],
 ) {
   try {
@@ -113,7 +113,7 @@ function calculateRetailerCheckout(
   }
 }
 
-function assertExpectedPrices(
+export function assertExpectedPrices(
   requested: Array<{
     variantId: number;
     expectedUnitPrice?: number;
@@ -215,107 +215,7 @@ export const retailerPosRouter = {
     })
     .input(catalogFilterSchema.optional())
     .handler(async ({ context, input }) => {
-      const rows = await getOwnerPosCatalog(shopOwner(context));
-      const filter = input ?? {};
-      const search = filter.search?.toLocaleLowerCase();
-      const searched = search
-        ? rows.filter((row) =>
-            [
-              row.productName,
-              row.coreProductName,
-              row.brandName,
-              row.pack,
-              row.sku,
-              row.localSku,
-              row.catalogSku,
-              row.globalSku,
-            ].some((value) => value?.toLocaleLowerCase().includes(search)),
-          )
-        : rows;
-
-      const progressivelyFiltered = (stopBefore?: keyof typeof filter) =>
-        searched.filter((row) => {
-          if (stopBefore === "typeId") return true;
-          if (filter.typeId && row.typeId !== filter.typeId) return false;
-          if (stopBefore === "categoryId") return true;
-          if (filter.categoryId && row.categoryId !== filter.categoryId)
-            return false;
-          if (stopBefore === "subCategoryId") return true;
-          if (
-            filter.subCategoryId &&
-            row.subCategoryId !== filter.subCategoryId
-          )
-            return false;
-          if (stopBefore === "coreProductId") return true;
-          if (
-            filter.coreProductId &&
-            row.coreProductId !== filter.coreProductId
-          )
-            return false;
-          if (stopBefore === "brandId") return true;
-          if (filter.brandId && row.brandId !== filter.brandId) return false;
-          if (stopBefore === "pack") return true;
-          if (filter.pack && row.pack !== filter.pack) return false;
-          return true;
-        });
-
-      const unique = <T extends { id: number }>(values: T[]) =>
-        [...new Map(values.map((value) => [value.id, value])).values()].sort(
-          (a, b) =>
-            String((a as T & { name: string }).name).localeCompare(
-              String((b as T & { name: string }).name),
-            ),
-        );
-
-      return {
-        variants: progressivelyFiltered().sort((a, b) =>
-          a.productName.localeCompare(b.productName),
-        ),
-        options: {
-          types: unique(
-            progressivelyFiltered("typeId").map((row) => ({
-              id: row.typeId,
-              name: row.typeName,
-            })),
-          ),
-          categories: unique(
-            progressivelyFiltered("categoryId").map((row) => ({
-              id: row.categoryId,
-              name: row.categoryName,
-              typeId: row.typeId,
-            })),
-          ),
-          subCategories: unique(
-            progressivelyFiltered("subCategoryId")
-              .filter((row) => row.subCategoryId !== null)
-              .map((row) => ({
-                id: row.subCategoryId as number,
-                name: row.subCategoryName,
-                categoryId: row.categoryId,
-              })),
-          ),
-          coreProducts: unique(
-            progressivelyFiltered("coreProductId")
-              .filter((row) => row.coreProductId !== null)
-              .map((row) => ({
-                id: row.coreProductId as number,
-                name: row.coreProductName,
-                subCategoryId: row.subCategoryId,
-              })),
-          ),
-          brands: unique(
-            progressivelyFiltered("brandId")
-              .filter((row) => row.brandId !== null)
-              .map((row) => ({
-                id: row.brandId as number,
-                name: row.brandName,
-              })),
-          ),
-          packs: [
-            ...new Set(progressivelyFiltered("pack").map((row) => row.pack)),
-          ].sort(),
-        },
-      };
+      return ownerPosCatalogResponse(shopOwner(context), input ?? {});
     }),
 
   searchCustomers: shopPermissionProcedure("shop_customers", "view")
