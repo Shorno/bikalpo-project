@@ -235,50 +235,6 @@ export async function buyerCancelInvoicedPurchaseOrder(input: {
 }
 
 /**
- * Client rules case 4: the customer doesn't receive or respond, so the
- * wholesaler cancels the whole order from one of its invoices. Every open
- * invoice and the un-invoiced rest are cancelled; both sides read Cancel
- * Order and each invoice is a return on the wholesaler's side only.
- */
-export async function sellerCancelPurchaseOrder(input: {
-  warehouseId: string;
-  actorId: string;
-  orderId: number;
-  reason: string;
-}) {
-  return db.transaction(async (tx) => {
-    const parent = await tx.query.order.findFirst({
-      where: and(
-        eq(order.id, input.orderId),
-        eq(order.warehouseId, input.warehouseId),
-        eq(order.orderType, "b2b"),
-      ),
-      columns: { id: true, orderNumber: true, status: true },
-    });
-    if (!parent) {
-      throw new ORPCError("NOT_FOUND", { message: "Order not found" });
-    }
-    if (parent.status === "cancelled") {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "This order is already cancelled",
-      });
-    }
-    const invoiceCount = await cancelWholeOrderTx(tx, {
-      orderId: parent.id,
-      warehouseId: input.warehouseId,
-      actorId: input.actorId,
-      reason: input.reason,
-      requireOpenInvoice: false,
-    });
-    return {
-      success: true,
-      invoiceCount,
-      message: `Order ${parent.orderNumber} cancelled`,
-    };
-  });
-}
-
-/**
  * Client rules case 4, invoice only: the wholesaler cancels one undelivered
  * invoice. The rest of the order goes on; when nothing is left on it, the
  * order itself becomes Cancel Order.

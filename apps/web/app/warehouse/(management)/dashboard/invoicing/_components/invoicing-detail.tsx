@@ -279,9 +279,9 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   const [confirmComplete, setConfirmComplete] = useState<OpenInvoice | null>(
     null,
   );
+  // Client rules case 4: the seller cancels from the invoice only; the
+  // whole order is the customer's to cancel (client 2026-12-21).
   const [cancelTarget, setCancelTarget] = useState<OpenInvoice | null>(null);
-  // Client rules case 4: cancel only this invoice, or the whole order.
-  const [cancelWhole, setCancelWhole] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const completeInvoice = useMutation({
     mutationFn: (invoiceId: number) =>
@@ -305,19 +305,6 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     onError: (error) =>
       toast.error(error.message || "Could not cancel the invoice"),
   });
-  const cancelOrder = useMutation({
-    mutationFn: (input: { orderId: number; reason: string }) =>
-      orpc.warehouse.cancelOrderFromInvoice.call(input),
-    onSuccess: (result) => {
-      toast.success(result.message);
-      setCancelTarget(null);
-      setCreated(null);
-      refresh();
-    },
-    onError: (error) =>
-      toast.error(error.message || "Could not cancel the order"),
-  });
-
   if (detail.isLoading) {
     return (
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -377,7 +364,6 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     verifyPickup.isPending ||
     completeInvoice.isPending ||
     cancelInvoice.isPending ||
-    cancelOrder.isPending ||
     uploading;
 
   // A blank box invoices what is left on that line; 0 skips the product
@@ -1005,7 +991,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
           splitOnMobile
         />
         {openInvoices.length > 0 ? (
-          // Each invoice still out, with Order Complete and Order Cancel, under
+          // Each invoice still out, with Order Complete and Cancel Invoice, under
           // Order Tracking: the owner needs no rider (client 2026-12-18).
           <ul className="mt-4 divide-y rounded-lg border">
             {openInvoices.map((openInvoice) => {
@@ -1094,26 +1080,11 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
                       disabled={busy}
                       onClick={() => {
                         setCancelReason("");
-                        setCancelWhole(false);
                         setCancelTarget(openInvoice);
                       }}
                     >
                       <XCircle className="size-4" />
                       Cancel Invoice
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5 border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
-                      disabled={busy}
-                      onClick={() => {
-                        setCancelReason("");
-                        setCancelWhole(true);
-                        setCancelTarget(openInvoice);
-                      }}
-                    >
-                      <XCircle className="size-4" />
-                      Cancel Order
                     </Button>
                   </div>
                 </li>
@@ -1168,14 +1139,11 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {cancelWhole
-                ? `Cancel order ${order?.orderNumber ?? ""}?`
-                : `Cancel ${cancelTarget?.invoiceNumber}?`}
+              Cancel {cancelTarget?.invoiceNumber}?
             </DialogTitle>
             <DialogDescription>
-              {cancelWhole
-                ? "Every open invoice and the rest of the order are cancelled. Stock goes back to your warehouse and the customer owes nothing."
-                : "Only this invoice is cancelled. Its stock goes back to your warehouse and its quantities won't be invoiced again."}
+              Only this invoice is cancelled. Its stock goes back to your
+              warehouse and its quantities won't be invoiced again.
             </DialogDescription>
           </DialogHeader>
           <Textarea
@@ -1193,29 +1161,20 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
             <Button
               variant="destructive"
               disabled={
-                cancelInvoice.isPending ||
-                cancelOrder.isPending ||
-                cancelReason.trim().length < 3
+                cancelInvoice.isPending || cancelReason.trim().length < 3
               }
               onClick={() => {
-                if (!cancelTarget || !order) return;
-                if (cancelWhole) {
-                  cancelOrder.mutate({
-                    orderId: order.id,
-                    reason: cancelReason.trim(),
-                  });
-                } else {
-                  cancelInvoice.mutate({
-                    invoiceId: cancelTarget.id,
-                    reason: cancelReason.trim(),
-                  });
-                }
+                if (!cancelTarget) return;
+                cancelInvoice.mutate({
+                  invoiceId: cancelTarget.id,
+                  reason: cancelReason.trim(),
+                });
               }}
             >
-              {cancelInvoice.isPending || cancelOrder.isPending ? (
+              {cancelInvoice.isPending ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : null}
-              {cancelWhole ? "Cancel Order" : "Cancel Invoice"}
+              Cancel Invoice
             </Button>
           </DialogFooter>
         </DialogContent>

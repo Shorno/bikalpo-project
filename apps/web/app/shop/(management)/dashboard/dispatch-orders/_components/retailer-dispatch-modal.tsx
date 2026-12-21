@@ -72,7 +72,7 @@ export function RetailerDispatchModal({
   const createInvoice = useCreateIncomingOrderInvoice();
   const configureInvoice = useConfigureIncomingOrderFulfillment();
   const verifyPickup = useVerifyIncomingSelfPickup();
-  // The owner's own Order Complete / Order Cancel, no rider (client 2026-12-18).
+  // The owner's own Order Complete / Cancel Invoice, no rider (client 2026-12-18).
   const completeInvoice = useMutation({
     mutationFn: (
       input: Parameters<typeof orpc.shopOwner.completeIncomingInvoice.call>[0],
@@ -411,7 +411,7 @@ export function RetailerDispatchModal({
               disabled={isPending}
             >
               <XCircle className="mr-2 h-4 w-4" />
-              Order Cancel
+              Cancel Invoice
             </Button>
           ) : (
             <span className="hidden sm:block" />
@@ -453,7 +453,7 @@ export function RetailerDispatchModal({
                 <CheckCircle2 className="mr-2 h-4 w-4" />
               ) : null}
               {step === "cancel"
-                ? "Order Cancel"
+                ? "Cancel Invoice"
                 : step === "verify" || step === "complete"
                   ? "Order Complete"
                   : deliveryLocked
