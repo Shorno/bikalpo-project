@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
 
 import {
   type CreationOptions,
@@ -43,7 +44,6 @@ import {
   offerApi,
   offerFormFromDetail,
   offerMoney,
-  offerShortDate,
   SummaryLine,
   useOfferCustomers,
 } from "./offer-shared";
@@ -187,83 +187,89 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
             {data?.offers.length === 1 ? "" : "s"}
           </span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-sm">
-            <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground">
+        {/* Four columns per the client's offer list (2026-12-21): Template
+            Name · Product Name · Offer · Action (status dot + View). */}
+        <table
+          className={cn(
+            "w-full table-fixed text-sm",
+            isMobile && "text-xs [&_td]:px-2 [&_th]:px-2",
+          )}
+        >
+          <colgroup>
+            <col className={isMobile ? "w-[37%]" : "w-[32%]"} />
+            <col className={isMobile ? "w-[33%]" : "w-[30%]"} />
+            <col className={isMobile ? "w-[22%]" : "w-[20%]"} />
+            <col className={isMobile ? "w-[8%]" : "w-[18%]"} />
+          </colgroup>
+          <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground">
+            <tr>
+              <th className="px-4 py-3 font-medium">Template Name</th>
+              <th className="px-4 py-3 font-medium">Product Name</th>
+              <th className="px-4 py-3 font-medium">Offer</th>
+              <th className="px-4 py-3 text-right font-medium">
+                {isMobile ? <span className="sr-only">Status</span> : "Action"}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {dashboardQuery.isLoading ? (
               <tr>
-                {[
-                  "Offer ID",
-                  "Offer Name",
-                  "Product",
-                  "Type",
-                  "Discount",
-                  "Validity",
-                  "Status",
-                  "Action",
-                ].map((label) => (
-                  <th key={label} className="px-4 py-3 font-medium">
-                    {label}
-                  </th>
-                ))}
+                <td colSpan={4} className="py-16 text-center">
+                  <Loader2 className="mx-auto size-6 animate-spin text-primary" />
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y">
-              {dashboardQuery.isLoading ? (
-                <tr>
-                  <td colSpan={8} className="py-16 text-center">
-                    <Loader2 className="mx-auto size-6 animate-spin text-primary" />
+            ) : !data?.offers.length ? (
+              <tr>
+                <td colSpan={4} className="py-20 text-center">
+                  <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl border bg-muted/30 text-muted-foreground">
+                    <Megaphone className="size-5" />
+                  </span>
+                  <div className="text-sm font-semibold">No offers found</div>
+                </td>
+              </tr>
+            ) : (
+              data.offers.map((offer) => (
+                <tr
+                  key={offer.id}
+                  className="cursor-pointer transition-colors hover:bg-muted/20"
+                  onClick={() => setSelectedId(offer.id)}
+                >
+                  <td className="px-4 py-3 align-top">
+                    <div className="font-medium">{offer.templateName}</div>
+                    {/* The seller's own name for it, when it has one. */}
+                    {offer.name !== offer.templateName ? (
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {offer.name}
+                      </div>
+                    ) : null}
                   </td>
-                </tr>
-              ) : !data?.offers.length ? (
-                <tr>
-                  <td colSpan={8} className="py-20 text-center">
-                    <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl border bg-muted/30 text-muted-foreground">
-                      <Megaphone className="size-5" />
+                  <td className="px-4 py-3 align-top">{offer.productName}</td>
+                  <td className="px-4 py-3 align-top font-medium tabular-nums">
+                    {offer.offer}
+                  </td>
+                  <td className="px-4 py-3 align-top">
+                    <span className="flex items-center justify-end gap-2">
+                      <StatusDot status={offer.status} />
+                      {/* Phone: tapping the row opens the View (client 2026-12-21). */}
+                      {isMobile ? null : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedId(offer.id);
+                          }}
+                        >
+                          View
+                        </Button>
+                      )}
                     </span>
-                    <div className="text-sm font-semibold">No offers found</div>
                   </td>
                 </tr>
-              ) : (
-                data.offers.map((offer) => (
-                  <tr
-                    key={offer.id}
-                    className="transition-colors hover:bg-muted/20"
-                  >
-                    <td className="px-4 py-4 font-mono text-xs text-muted-foreground">
-                      {offer.code}
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="font-medium">{offer.name}</div>
-                    </td>
-                    <td className="max-w-[220px] truncate px-4 py-4 text-muted-foreground">
-                      {offer.product}
-                    </td>
-                    <td className="px-4 py-4">{offer.typeLabel}</td>
-                    <td className="px-4 py-4 font-mono font-semibold tabular-nums">
-                      {offer.discount}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-4 font-mono text-xs tabular-nums">
-                      {offerShortDate(offer.startDate)}–
-                      {offerShortDate(offer.endDate)}
-                    </td>
-                    <td className="px-4 py-4">
-                      <OfferStatusBadge status={offer.status} />
-                    </td>
-                    <td className="px-4 py-4">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setSelectedId(offer.id)}
-                      >
-                        View
-                      </Button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              ))
+            )}
+          </tbody>
+        </table>
       </section>
 
       <section className="overflow-hidden rounded-xl border bg-card">
@@ -437,6 +443,26 @@ function OfferViewDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Green while running; the word is kept for screen readers and a tooltip. */
+function StatusDot({ status }: { status: OfferStatus }) {
+  const label = status.charAt(0).toUpperCase() + status.slice(1);
+  return (
+    <span
+      title={label}
+      className={cn(
+        "size-2.5 shrink-0 rounded-full",
+        status === "active"
+          ? "bg-emerald-500"
+          : status === "scheduled"
+            ? "bg-amber-400"
+            : "bg-zinc-300",
+      )}
+    >
+      <span className="sr-only">{label}</span>
+    </span>
   );
 }
 

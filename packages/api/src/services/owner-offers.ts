@@ -277,6 +277,36 @@ function discountSummary(offer: typeof retailerOffer.$inferSelect) {
   return `Buy ${buy || Number(offer.minimumQuantity)} Get ${get || 1}`;
 }
 
+/**
+ * The offer list's Product Name (client 2026-12-21): one product's name, or
+ * "3 Products" when a combo covers several.
+ */
+function productListName(offer: typeof retailerOffer.$inferSelect) {
+  if (offer.offerType !== "buy_x_get_y") return productSummary(offer);
+  const products = [
+    ...offer.templateSnapshot.buyProducts,
+    ...offer.templateSnapshot.getProducts,
+  ];
+  const ids = new Set(products.map((product) => product.productId));
+  if (ids.size === 1 && products[0]) {
+    return withoutRepeatedBrand(
+      `${products[0].brandName ? `${products[0].brandName} ` : ""}${products[0].name}`,
+    ) ?? products[0].name;
+  }
+  return `${ids.size} Products`;
+}
+
+/** The offer list's Offer column: "10% Off", "৳100 Off", "Buy 3 Get 1". */
+function offerListLabel(offer: typeof retailerOffer.$inferSelect) {
+  if (offer.offerType === "percentage") {
+    return `${Number(offer.discountValue ?? 0)}% Off`;
+  }
+  if (offer.offerType === "flat") {
+    return `৳${Number(offer.discountValue ?? 0).toLocaleString("en-IN")} Off`;
+  }
+  return discountSummary(offer);
+}
+
 function productSummary(offer: typeof retailerOffer.$inferSelect) {
   if (offer.offerType === "buy_x_get_y") {
     const buy = offer.templateSnapshot.buyProducts
@@ -708,7 +738,10 @@ export async function getOfferDashboard(
       id: offer.id,
       code: offer.code,
       name: offer.name,
+      templateName: offer.templateSnapshot.name,
       product: productSummary(offer),
+      productName: productListName(offer),
+      offer: offerListLabel(offer),
       type: offer.offerType as SupportedType,
       typeLabel: typeLabel(offer.offerType as SupportedType),
       discount: discountSummary(offer),
