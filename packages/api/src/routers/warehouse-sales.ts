@@ -317,7 +317,9 @@ export const warehouseSalesRouter = {
 			const invoiceConditions: SQL[] = [
 				eq(order.warehouseId, warehouseId),
 				eq(order.orderType, "b2b"),
-				eq(invoice.invoiceType, "main"),
+				// Every invoice of an order: a wholesaler's later invoices of an
+				// order are "split" invoices of their own (order-dispatch), not
+				// parts of the first one, so nothing is counted twice.
 			];
 			if (dateRange?.start)
 				invoiceConditions.push(gte(invoice.createdAt, dateRange.start));
