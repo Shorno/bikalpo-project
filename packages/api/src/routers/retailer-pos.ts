@@ -1,3 +1,4 @@
+import { creditPosExchangeEmptyPack } from "./helpers/empty-pack-stock";
 import { db } from "@bikalpo-project/db";
 import {
   inventory,
@@ -64,6 +65,8 @@ const cartItemSchema = z.object({
   variantId: z.number().int().positive(),
   quantity: z.number().positive(),
   expectedUnitPrice: z.number().nonnegative().optional(),
+  // New, or Exchange for a cylinder (client 2026-12-20, item 18).
+  saleMode: z.enum(["new", "exchange"]).default("new"),
 });
 
 // POS takes Cash, Bank or Online Payment (client 2026-12-20). Older sales may
@@ -111,12 +114,25 @@ function calculateRetailerCheckout(
 }
 
 function assertExpectedPrices(
-  requested: Array<{ variantId: number; expectedUnitPrice?: number }>,
-  lines: Array<{ variantId: number; unitPrice: number; productName: string }>,
+  requested: Array<{
+    variantId: number;
+    expectedUnitPrice?: number;
+    saleMode?: "new" | "exchange";
+  }>,
+  lines: Array<{
+    variantId: number;
+    unitPrice: number;
+    productName: string;
+    saleMode: "new" | "exchange";
+  }>,
 ) {
   for (const item of requested) {
     if (item.expectedUnitPrice === undefined) continue;
-    const current = lines.find((line) => line.variantId === item.variantId);
+    const current = lines.find(
+      (line) =>
+        line.variantId === item.variantId &&
+        line.saleMode === (item.saleMode ?? "new"),
+    );
     if (
       current &&
       Math.abs(current.unitPrice - item.expectedUnitPrice) >= 0.005
@@ -916,7 +932,7 @@ export const retailerPosRouter = {
             message: "Sale was not created",
           });
 
-        await tx.insert(posSaleItem).values(
+        const savedItems = await tx.insert(posSaleItem).values(
           lines.map((line) => ({
             saleId: created.id,
             variantId: line.variantId,
@@ -928,8 +944,26 @@ export const retailerPosRouter = {
             unitLabel: line.unitLabel,
             unitPrice: money(line.unitPrice),
             lineTotal: money(line.lineTotal),
+            saleMode: line.saleMode,
           })),
-        );
+        ).returning({
+          id: posSaleItem.id,
+          variantId: posSaleItem.variantId,
+          saleMode: posSaleItem.saleMode,
+          quantity: posSaleItem.quantity,
+        });
+        // Exchange: the customer's empty cylinder joins the shop's empty stock.
+        for (const item of savedItems) {
+          if (item.saleMode !== "exchange") continue;
+          await creditPosExchangeEmptyPack(tx, {
+            ownerType: "shop",
+            ownerId: owner.id,
+            saleItemId: item.id,
+            variantId: item.variantId,
+            quantity: Number(item.quantity),
+            actorId: owner.id,
+          });
+        }
         if (appliedOffer) {
           await tx.insert(retailerOfferApplication).values({
             retailerOfferId: appliedOffer.offerId,
@@ -1342,6 +1376,17 @@ export const retailerPosRouter = {
           return { success: true, duplicate: true };
         for (const item of sale.items) {
           if (!item.variantId) continue;
+          if (item.saleMode === "exchange") {
+            await creditPosExchangeEmptyPack(tx, {
+              ownerType: "shop",
+              ownerId: shopId,
+              saleItemId: item.id,
+              variantId: item.variantId,
+              quantity: numeric(item.quantity),
+              actorId: shopId,
+              void: true,
+            });
+          }
           await tx
             .update(inventory)
             .set({

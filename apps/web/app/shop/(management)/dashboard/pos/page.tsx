@@ -65,8 +65,12 @@ import { downloadRetailerPosReceipt } from "@/lib/retailer-pos-receipt";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
+/** New, or Exchange: the customer hands over an empty cylinder (item 18). */
+type SaleMode = "new" | "exchange";
+
 type CartLine = {
   variantId: number;
+  saleMode: SaleMode;
   productId: number;
   productName: string;
   variantLabel: string;
@@ -76,6 +80,23 @@ type CartLine = {
   unitPrice: number;
   quantity: number;
 };
+
+const SALE_MODE_LABEL: Record<SaleMode, string> = {
+  new: "New",
+  exchange: "Exchange",
+};
+
+/** The catalog row as one card: a cylinder that can be exchanged gets two. */
+type ProductCard = {
+  key: string;
+  saleMode: SaleMode;
+  price: number;
+  variant: any;
+};
+
+function lineKey(line: { variantId: number; saleMode: SaleMode }) {
+  return `${line.variantId}:${line.saleMode}`;
+}
 
 /** "12 KG cylinder" → "12KG": the size, as the client's document shows it. */
 function variantSize(label: string) {
@@ -114,7 +135,7 @@ function receiptHtml(detail: any) {
   @media print{body{padding:0}}
   </style></head><body><div class="center"><h1>${detail.shop.name}</h1><div>${detail.shop.address || ""}</div><div>${detail.shop.phone || ""}</div></div>
   <div class="rule"></div><div><b>${sale.invoiceNo}</b></div><div>${new Date(sale.createdAt).toLocaleString("en-BD")}</div><div>${sale.customerName}${sale.customerPhone ? ` · ${sale.customerPhone}` : ""}</div>
-  <div class="rule"></div><table>${sale.items.map((item: any) => `<tr><td>${item.productName}<br><span class="muted">${item.quantity} ${item.unitLabel} × BDT ${formatMoney(item.unitPrice)}</span></td><td class="right">${formatMoney(item.lineTotal)}</td></tr>`).join("")}</table>
+  <div class="rule"></div><table>${sale.items.map((item: any) => `<tr><td>${item.productName}${item.saleMode === "exchange" ? " - Exchange" : ""}<br><span class="muted">${item.quantity} ${item.unitLabel} × BDT ${formatMoney(item.unitPrice)}</span></td><td class="right">${formatMoney(item.lineTotal)}</td></tr>`).join("")}</table>
   <div class="rule"></div><table><tr><td>Subtotal</td><td class="right">BDT ${formatMoney(sale.subtotal)}</td></tr><tr><td>Discount</td><td class="right">− BDT ${formatMoney(sale.discount)}</td></tr><tr><td>VAT</td><td class="right">BDT ${formatMoney(sale.tax)}</td></tr>${Number(sale.deliveryCharge) > 0 ? `<tr><td>Delivery</td><td class="right">BDT ${formatMoney(sale.deliveryCharge)}</td></tr>` : ""}<tr class="total"><td>Total</td><td class="right">BDT ${formatMoney(sale.total)}</td></tr><tr><td>Paid</td><td class="right">BDT ${formatMoney(sale.paid)}</td></tr></table>
   <div class="rule"></div><div class="center muted">Counter sale · Served by ${sale.soldBy?.name || detail.shop.ownerName}</div></body></html>`;
 }
@@ -231,11 +252,14 @@ export default function RetailerPosPage() {
 
   // No manual discount or VAT (client 2026-12-20): the discount is the best
   // automatic offer, worked out by the server; VAT is 0 for now.
-  const previewItems = cart.map(({ variantId, quantity, unitPrice }) => ({
-    variantId,
-    quantity,
-    expectedUnitPrice: unitPrice,
-  }));
+  const previewItems = cart.map(
+    ({ variantId, quantity, unitPrice, saleMode }) => ({
+      variantId,
+      quantity,
+      expectedUnitPrice: unitPrice,
+      saleMode,
+    }),
+  );
   const deliveryCharge = deliveryOn
     ? Math.max(0, Number(deliveryInput) || 0)
     : 0;
@@ -321,11 +345,7 @@ export default function RetailerPosPage() {
         customerId: selectedCustomer?.id,
         note: note || undefined,
         deliveryCharge,
-        items: cart.map(({ variantId, quantity, unitPrice }) => ({
-          variantId,
-          quantity,
-          expectedUnitPrice: unitPrice,
-        })),
+        items: previewItems,
       }),
     onSuccess: () => {
       toast.success("Cart held without reserving stock");
@@ -350,11 +370,7 @@ export default function RetailerPosPage() {
           paymentMethod === "cash" ? undefined : transactionRef || undefined,
         note: note || undefined,
         heldCartId: activeHeldCartId ?? undefined,
-        items: cart.map(({ variantId, quantity, unitPrice }) => ({
-          variantId,
-          quantity,
-          expectedUnitPrice: unitPrice,
-        })),
+        items: previewItems,
       });
     },
     onSuccess: (result) => {
@@ -385,34 +401,54 @@ export default function RetailerPosPage() {
     onError: (error) => toast.error(error.message),
   });
 
-  const addProduct = (variant: any) => {
+  // New and Exchange lines of one cylinder share its stock.
+  const otherModeQty = (lines: CartLine[], key: string, variantId: number) =>
+    lines
+      .filter((line) => line.variantId === variantId && lineKey(line) !== key)
+      .reduce((sum, line) => sum + line.quantity, 0);
+
+  const addProduct = (card: ProductCard) => {
     setCart((current) => {
-      const existing = current.find(
-        (line) => line.variantId === variant.variantId,
-      );
+      const { variant } = card;
+      const used = current
+        .filter((line) => line.variantId === variant.variantId)
+        .reduce((sum, line) => sum + line.quantity, 0);
+      if (used + 1 > variant.availableQty) {
+        toast.error("No more stock is available");
+        return current;
+      }
+      const existing = current.find((line) => lineKey(line) === card.key);
       if (existing) {
-        if (existing.quantity + 1 > existing.availableQty) {
-          toast.error("No more stock is available");
-          return current;
-        }
         return current.map((line) =>
-          line.variantId === variant.variantId
+          lineKey(line) === card.key
             ? { ...line, quantity: line.quantity + 1 }
             : line,
         );
       }
-      return [...current, { ...variant, quantity: 1 }];
+      return [
+        ...current,
+        {
+          ...variant,
+          saleMode: card.saleMode,
+          unitPrice: card.price,
+          quantity: 1,
+        },
+      ];
     });
   };
 
-  const updateQuantity = (variantId: number, next: number) => {
+  const updateQuantity = (key: string, next: number) => {
     setCart((current) =>
       current
         .map((line) =>
-          line.variantId === variantId
+          lineKey(line) === key
             ? {
                 ...line,
-                quantity: Math.min(line.availableQty, Math.max(0, next)),
+                quantity: Math.min(
+                  line.availableQty -
+                    otherModeQty(current, key, line.variantId),
+                  Math.max(0, next),
+                ),
               }
             : line,
         )
@@ -428,7 +464,19 @@ export default function RetailerPosPage() {
         (variant) => variant.variantId === item.variantId,
       );
       if (!current) continue;
-      restored.push({ ...current, quantity: Number(item.quantity) });
+      const saleMode: SaleMode =
+        item.saleMode === "exchange" && current.exchangePrice !== null
+          ? "exchange"
+          : "new";
+      restored.push({
+        ...current,
+        saleMode,
+        unitPrice:
+          saleMode === "exchange"
+            ? (current.exchangePrice ?? current.unitPrice)
+            : current.unitPrice,
+        quantity: Number(item.quantity),
+      });
     }
     setCart(restored);
     setNote(held.cartData.note ?? "");
@@ -463,6 +511,25 @@ export default function RetailerPosPage() {
   // client's POS document (2026-12-20).
   const heldCarts = heldQuery.data?.carts ?? [];
   const variants = catalogQuery.data?.variants ?? [];
+  // One card per size and sale type (client POS.pdf): New, then Exchange.
+  const productCards: ProductCard[] = variants.flatMap((variant) => [
+    {
+      key: `${variant.variantId}:new`,
+      saleMode: "new" as const,
+      price: variant.unitPrice,
+      variant,
+    },
+    ...(variant.exchangePrice !== null
+      ? [
+          {
+            key: `${variant.variantId}:exchange`,
+            saleMode: "exchange" as const,
+            price: variant.exchangePrice,
+            variant,
+          },
+        ]
+      : []),
+  ]);
   const activeFilters = Object.values(filters).filter(
     (value) => value !== "all",
   ).length;
@@ -646,23 +713,23 @@ export default function RetailerPosPage() {
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
-                {variants.map((variant) => (
+                {productCards.map((card) => (
                   <button
-                    key={variant.variantId}
+                    key={card.key}
                     type="button"
-                    onClick={() => addProduct(variant)}
+                    onClick={() => addProduct(card)}
                     className="flex min-h-24 flex-col rounded-lg border bg-card p-3 text-left transition-colors hover:border-foreground/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="line-clamp-2 text-sm font-medium leading-snug">
-                      {variant.productName}
+                      {card.variant.productName}
                     </span>
-                    {/* New only for now; Exchange cards come later. */}
                     <span className="mt-0.5 truncate text-xs text-muted-foreground">
-                      New · {variantSize(variant.variantLabel)}
+                      {SALE_MODE_LABEL[card.saleMode]} ·{" "}
+                      {variantSize(card.variant.variantLabel)}
                     </span>
                     <span className="mt-auto flex items-center justify-between gap-2 pt-3">
                       <span className="whitespace-nowrap text-sm font-semibold tabular-nums">
-                        ৳{formatMoney(variant.unitPrice)}
+                        ৳{formatMoney(card.price)}
                       </span>
                       <PlusCircle className="size-5 shrink-0 text-muted-foreground" />
                     </span>
@@ -701,10 +768,10 @@ export default function RetailerPosPage() {
             ) : (
               <div className="divide-y">
                 {cart.map((line) => (
-                  <div key={line.variantId} className="space-y-2 px-3 py-2.5">
+                  <div key={lineKey(line)} className="space-y-2 px-3 py-2.5">
                     <div className="flex items-start gap-2">
                       <span className="min-w-0 flex-1 text-sm font-medium leading-snug">
-                        {line.productName} - New
+                        {line.productName} - {SALE_MODE_LABEL[line.saleMode]}
                       </span>
                       <span className="shrink-0 text-xs text-muted-foreground">
                         {variantSize(line.variantLabel)}
@@ -713,7 +780,7 @@ export default function RetailerPosPage() {
                         type="button"
                         aria-label={`Remove ${line.productName}`}
                         className="-mr-1 -mt-0.5 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                        onClick={() => updateQuantity(line.variantId, 0)}
+                        onClick={() => updateQuantity(lineKey(line), 0)}
                       >
                         <X className="size-4" />
                       </button>
@@ -728,7 +795,7 @@ export default function RetailerPosPage() {
                           aria-label={`One less ${line.productName}`}
                           className="p-1.5 hover:bg-muted"
                           onClick={() =>
-                            updateQuantity(line.variantId, line.quantity - 1)
+                            updateQuantity(lineKey(line), line.quantity - 1)
                           }
                         >
                           <Minus className="size-3.5" />
@@ -741,7 +808,7 @@ export default function RetailerPosPage() {
                           aria-label={`One more ${line.productName}`}
                           className="p-1.5 hover:bg-muted"
                           onClick={() =>
-                            updateQuantity(line.variantId, line.quantity + 1)
+                            updateQuantity(lineKey(line), line.quantity + 1)
                           }
                         >
                           <Plus className="size-3.5" />
@@ -1065,7 +1132,9 @@ export default function RetailerPosPage() {
                   className="mb-2 flex justify-between gap-4 text-sm"
                 >
                   <span>
-                    {item.productName} × {item.quantity}
+                    {item.productName}
+                    {item.saleMode === "exchange" ? " - Exchange" : ""} ×{" "}
+                    {item.quantity}
                   </span>
                   <span className="tabular-nums">
                     ৳{formatMoney(item.lineTotal)}

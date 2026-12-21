@@ -43,7 +43,15 @@ export type PosCatalogRow = {
   allowsDecimal: boolean;
   availableQty: number;
   unitPrice: number;
+  /**
+   * The Exchange price (New price minus the variant's Exchange Credit) when
+   * the cylinder can be sold as an Exchange; null otherwise (item 18).
+   */
+  exchangePrice: number | null;
 };
+
+/** New or Exchange (customer hands over an empty cylinder), item 18. */
+export type PosSaleMode = "new" | "exchange";
 
 export type PosSaleLine = {
   variantId: number;
@@ -55,6 +63,7 @@ export type PosSaleLine = {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  saleMode: PosSaleMode;
 };
 
 function number(value: string | number | null | undefined) {
@@ -205,6 +214,8 @@ export async function getOwnerPosCatalog(
           packType: true,
           orderUnit: true,
           isActive: true,
+          exchangeEnabled: true,
+          exchangeCreditAmount: true,
         },
         with: {
           catalogVariant: { columns: { id: true, globalSku: true, sku: true } },
@@ -259,6 +270,11 @@ export async function getOwnerPosCatalog(
       : fallbackPackLabel(variant);
     const price = number(entry.retailPrice) || number(variant.price);
     if (price <= 0) continue;
+    const exchangeCredit = number(variant.exchangeCreditAmount);
+    const exchangePrice =
+      variant.exchangeEnabled && exchangeCredit <= price
+        ? Math.round((price - exchangeCredit) * 100) / 100
+        : null;
 
     rows.push({
       variantId: variant.id,
@@ -287,6 +303,7 @@ export async function getOwnerPosCatalog(
       allowsDecimal: operations?.allowsDecimal ?? false,
       availableQty: number(entry.availableQty),
       unitPrice: price,
+      exchangePrice,
     });
   }
   return rows;
@@ -294,7 +311,11 @@ export async function getOwnerPosCatalog(
 
 export async function resolveOwnerPosSaleLines(
   owner: PosOwner,
-  items: Array<{ variantId: number; quantity: number }>,
+  items: Array<{
+    variantId: number;
+    quantity: number;
+    saleMode?: PosSaleMode;
+  }>,
 ): Promise<PosSaleLine[]> {
   const variantIds = [...new Set(items.map((item) => item.variantId))];
   if (variantIds.length === 0) {
@@ -302,6 +323,14 @@ export async function resolveOwnerPosSaleLines(
   }
   const catalog = await getOwnerPosCatalog(owner);
   const catalogMap = new Map(catalog.map((row) => [row.variantId, row]));
+  // New and Exchange lines of one cylinder share its stock.
+  const requestedByVariant = new Map<number, number>();
+  for (const item of items) {
+    requestedByVariant.set(
+      item.variantId,
+      (requestedByVariant.get(item.variantId) ?? 0) + item.quantity,
+    );
+  }
 
   return items.map((item) => {
     const row = catalogMap.get(item.variantId);
@@ -320,21 +349,39 @@ export async function resolveOwnerPosSaleLines(
         message: `${row.productName} must be sold in whole ${row.unitLabel} quantities`,
       });
     }
-    if (item.quantity > row.availableQty) {
+    if ((requestedByVariant.get(item.variantId) ?? 0) > row.availableQty) {
       throw new ORPCError("BAD_REQUEST", {
         message: `Insufficient stock for ${row.productName}. Available ${row.availableQty}`,
       });
     }
+    const saleMode: PosSaleMode = item.saleMode ?? "new";
+    if (saleMode === "exchange" && row.exchangePrice === null) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `${row.coreProductName} cannot be sold as an Exchange`,
+      });
+    }
+    if (saleMode === "exchange" && !Number.isInteger(item.quantity)) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Exchange quantity must be a whole number",
+      });
+    }
+    const unitPrice =
+      saleMode === "exchange" ? (row.exchangePrice as number) : row.unitPrice;
     return {
       variantId: row.variantId,
       productId: row.productId,
       sku: row.sku,
       productName: row.coreProductName,
-      variantLabel: row.variantLabel,
+      // A cylinder that can be exchanged says which it was: "Exchange · 12 KG".
+      variantLabel:
+        row.exchangePrice === null
+          ? row.variantLabel
+          : `${saleMode === "exchange" ? "Exchange" : "New"} · ${row.variantLabel}`,
       unitLabel: row.unitLabel,
       quantity: item.quantity,
-      unitPrice: row.unitPrice,
-      lineTotal: Math.round(row.unitPrice * item.quantity * 100) / 100,
+      unitPrice,
+      lineTotal: Math.round(unitPrice * item.quantity * 100) / 100,
+      saleMode,
     };
   });
 }

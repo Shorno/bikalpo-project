@@ -72,6 +72,7 @@ export type WarehousePosCartItem = {
     quantity: string;
     unitPrice: string;
     lineTotal: string;
+    saleMode?: "new" | "exchange";
 };
 
 export type WarehousePosCartData = {
@@ -274,6 +275,8 @@ export const warehousePosSaleItem = pgTable(
         unitLabel: varchar("unit_label", { length: 50 }).notNull(),
         unitPrice: decimal("unit_price", { precision: 12, scale: 2 }).notNull(),
         lineTotal: decimal("line_total", { precision: 12, scale: 2 }).notNull(),
+        /** "new" or "exchange" (customer handed over an empty cylinder). */
+        saleMode: varchar("sale_mode", { length: 20 }).default("new").notNull(),
         createdAt: timestamp("created_at").defaultNow().notNull(),
     },
     (table) => [

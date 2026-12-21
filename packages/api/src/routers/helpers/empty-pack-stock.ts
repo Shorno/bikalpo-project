@@ -133,3 +133,62 @@ async function creditOwnerExchangeOrder(
     });
   }
 }
+
+/**
+ * POS Exchange (item 18): the customer hands over an empty cylinder at the
+ * counter, so it joins the seller's empty stock once per sale line. A void
+ * passes a negative quantity to take it back out.
+ */
+export async function creditPosExchangeEmptyPack(
+  tx: DbTransaction,
+  input: {
+    ownerType: EmptyPackOwnerType;
+    ownerId: string;
+    saleItemId: number;
+    variantId: number | null;
+    quantity: number;
+    actorId?: string | null;
+    void?: boolean;
+  },
+) {
+  if (!input.variantId || input.quantity <= 0) return false;
+  const quantity = input.void ? -input.quantity : input.quantity;
+  const inserted = await tx
+    .insert(emptyPackMovement)
+    .values({
+      ownerType: input.ownerType,
+      ownerId: input.ownerId,
+      variantId: input.variantId,
+      movementType: "exchange_in",
+      quantity,
+      sourceKey: `pos-exchange${input.void ? "-void" : ""}:${input.saleItemId}`,
+      notes: input.void
+        ? "Empty cylinder given back: POS Exchange sale voided"
+        : "Empty cylinder received through POS Exchange sale",
+      createdBy: input.actorId ?? null,
+    })
+    .onConflictDoNothing({ target: emptyPackMovement.sourceKey })
+    .returning({ id: emptyPackMovement.id });
+  if (inserted.length === 0) return false;
+
+  await tx
+    .insert(emptyPackStock)
+    .values({
+      ownerType: input.ownerType,
+      ownerId: input.ownerId,
+      variantId: input.variantId,
+      availableQty: Math.max(0, quantity),
+    })
+    .onConflictDoUpdate({
+      target: [
+        emptyPackStock.ownerType,
+        emptyPackStock.ownerId,
+        emptyPackStock.variantId,
+      ],
+      set: {
+        availableQty: sql`GREATEST(0, ${emptyPackStock.availableQty} + ${quantity})`,
+        updatedAt: new Date(),
+      },
+    });
+  return true;
+}

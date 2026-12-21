@@ -77,7 +77,10 @@ export async function downloadRetailerPosReceipt(detail: any) {
   rule();
   for (const item of detail.sale.items) {
     line(
-      String(item.productName).slice(0, 30),
+      `${item.productName}${item.saleMode === "exchange" ? " - Exchange" : ""}`.slice(
+        0,
+        30,
+      ),
       `BDT ${money(item.lineTotal)}`,
       true,
     );

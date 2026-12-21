@@ -44,8 +44,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { downloadRetailerPosReceipt } from "@/lib/retailer-pos-receipt";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { downloadRetailerPosReceipt } from "@/lib/retailer-pos-receipt";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
@@ -70,7 +70,7 @@ function printDetail(detail: any) {
   const popup = window.open("", "_blank", "width=440,height=720");
   if (!popup) return;
   popup.document.write(
-    `<!doctype html><html><head><title>${detail.sale.invoiceNo}</title><style>body{font:12px Segoe UI,sans-serif;max-width:360px;margin:auto;padding:16px;color:#17201c}h2{text-align:center;margin:0}.muted{text-align:center;color:#68736d}.rule{border-top:1px dashed #999;margin:12px 0}.row{display:flex;justify-content:space-between;gap:12px;margin:5px 0}.strong{font-weight:700;font-size:14px}</style></head><body><h2>${detail.shop.name}</h2><div class="muted">${detail.shop.address || ""}</div><div class="rule"></div><b>${detail.sale.invoiceNo}</b><div>${new Date(detail.sale.createdAt).toLocaleString("en-BD")}</div><div>${detail.sale.customerName}</div><div class="rule"></div>${detail.sale.items.map((item: any) => `<div class="row"><span>${item.productName} × ${item.quantity}</span><span>BDT ${money(item.lineTotal)}</span></div>`).join("")}<div class="rule"></div><div class="row strong"><span>Total</span><span>BDT ${money(detail.sale.total)}</span></div><div class="row"><span>Paid</span><span>BDT ${money(detail.sale.paid)}</span></div><div class="row"><span>Due</span><span>BDT ${money(detail.sale.due)}</span></div></body></html>`,
+    `<!doctype html><html><head><title>${detail.sale.invoiceNo}</title><style>body{font:12px Segoe UI,sans-serif;max-width:360px;margin:auto;padding:16px;color:#17201c}h2{text-align:center;margin:0}.muted{text-align:center;color:#68736d}.rule{border-top:1px dashed #999;margin:12px 0}.row{display:flex;justify-content:space-between;gap:12px;margin:5px 0}.strong{font-weight:700;font-size:14px}</style></head><body><h2>${detail.shop.name}</h2><div class="muted">${detail.shop.address || ""}</div><div class="rule"></div><b>${detail.sale.invoiceNo}</b><div>${new Date(detail.sale.createdAt).toLocaleString("en-BD")}</div><div>${detail.sale.customerName}</div><div class="rule"></div>${detail.sale.items.map((item: any) => `<div class="row"><span>${item.productName}${item.saleMode === "exchange" ? " - Exchange" : ""} × ${item.quantity}</span><span>BDT ${money(item.lineTotal)}</span></div>`).join("")}<div class="rule"></div><div class="row strong"><span>Total</span><span>BDT ${money(detail.sale.total)}</span></div><div class="row"><span>Paid</span><span>BDT ${money(detail.sale.paid)}</span></div><div class="row"><span>Due</span><span>BDT ${money(detail.sale.due)}</span></div></body></html>`,
   );
   popup.document.close();
   popup.focus();
@@ -270,6 +270,7 @@ export default function RetailerSalesPage() {
                         <td className="px-3 py-2.5 align-top">
                           <span className="block font-medium">
                             {item.productName}
+                            {item.saleMode === "exchange" ? " - Exchange" : ""}
                           </span>
                           {item.productCode ? (
                             <span className="block tabular-nums text-slate-500">
