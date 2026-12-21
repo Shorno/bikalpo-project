@@ -1,5 +1,6 @@
 import { relations } from "drizzle-orm";
 import {
+  date,
     boolean,
     decimal,
     index,
@@ -103,6 +104,8 @@ export const orderReturn = pgTable(
 
         /** Buyer-filled reference; defaults to the return number. */
         returnRef: text("return_ref"),
+        // The buyer's return date on Create Return (client return.pdf).
+        returnDate: date("return_date", { mode: "string" }),
 
         settlement: returnSettlementEnum("settlement"),
         settlementAmount: decimal("settlement_amount", {

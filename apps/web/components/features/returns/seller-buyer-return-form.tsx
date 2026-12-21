@@ -44,7 +44,8 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
   const [lines, setLines] = useState<LineState>({});
   const [rejectReason, setRejectReason] = useState("");
   const [settlement, setSettlement] = useState<"refund" | "adjust">("adjust");
-  const [settlementAmount, setSettlementAmount] = useState("");
+  // The client's form: Adjust starts at 0 and Amount = Subtotal − Adjust.
+  const [adjust, setAdjust] = useState("0");
 
   const detail = useQuery(
     orpc.warehouse.getBuyerReturnRequestForSeller.queryOptions({
@@ -59,7 +60,10 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
       next[line.orderItemId] = line.returnQty > 0 ? String(line.returnQty) : "";
     }
     setLines(next);
-    setSettlementAmount(String(detail.data.totalAmount));
+    const settled = detail.data.settlementAmount;
+    if (settled != null) {
+      setAdjust(String(Math.max(0, detail.data.totalAmount - settled)));
+    }
   }, [detail.data]);
 
   const subtotal = useMemo(() => {
@@ -71,10 +75,8 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
     }, 0);
   }, [detail.data, lines]);
 
-  const amountDue = useMemo(() => {
-    const base = Number(settlementAmount);
-    return Number.isFinite(base) ? base : subtotal;
-  }, [settlementAmount, subtotal]);
+  const adjustAmount = Math.min(Math.max(Number(adjust) || 0, 0), subtotal);
+  const amountDue = Math.round((subtotal - adjustAmount) * 100) / 100;
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({
@@ -169,8 +171,17 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label>Customer</Label>
+          <Label>Name</Label>
           <Input value={data.buyer.name} readOnly />
+        </div>
+        <div className="space-y-2">
+          <Label>Date</Label>
+          <Input
+            value={new Date(`${data.returnDate}T00:00:00`).toLocaleDateString(
+              "en-GB",
+            )}
+            readOnly
+          />
         </div>
         <div className="space-y-2">
           <Label>Return from</Label>
@@ -195,19 +206,28 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
         </div>
       </div>
 
+      <h2 className="text-sm font-semibold">Item Entry</h2>
       <div className="overflow-hidden rounded-lg border">
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
-          {!isMobile ? (
+          {isMobile ? (
+            <TableHeader>
+              <TableRow className="bg-muted/40">
+                <TableHead>Product</TableHead>
+                <TableHead>Size</TableHead>
+                <TableHead className="text-right">Return</TableHead>
+              </TableRow>
+            </TableHeader>
+          ) : (
             <TableHeader>
               <TableRow className="bg-muted/40">
                 <TableHead>Product ID</TableHead>
                 <TableHead>Product</TableHead>
                 <TableHead>Variant</TableHead>
-                <TableHead className="text-right">Ordered</TableHead>
+                <TableHead className="text-right">Order</TableHead>
                 <TableHead className="text-right w-24">Return</TableHead>
               </TableRow>
             </TableHeader>
-          ) : null}
+          )}
           <TableBody>
             {data.lines.map((line) => (
               <TableRow key={line.orderItemId}>
@@ -258,6 +278,9 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
                         readOnly={!canEditLines}
                         inputMode="numeric"
                       />
+                      <p className="mt-1 text-muted-foreground">
+                        Ordered – {line.orderedQty}
+                      </p>
                     </TableCell>
                   </>
                 )}
@@ -272,6 +295,25 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
           <span className="font-medium">Note:</span> {data.notes}
         </p>
       ) : null}
+      {/* The buyer's attachment from Create Return. */}
+      {data.attachments.length > 0 ? (
+        <p className="flex flex-wrap gap-3 text-sm">
+          <span className="font-medium">Attachment:</span>
+          {data.attachments.map((url, index) => (
+            <a
+              key={url}
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary underline"
+            >
+              {data.attachments.length > 1
+                ? `View attachment ${index + 1}`
+                : "View attachment"}
+            </a>
+          ))}
+        </p>
+      ) : null}
 
       <div className="rounded-lg border bg-card px-4 py-3 space-y-3">
         <div className="flex items-center justify-between text-sm">
@@ -282,7 +324,7 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
           <>
             <div className="grid gap-3 sm:grid-cols-[1fr_8rem] items-end">
               <div className="space-y-2">
-                <Label>Adjust</Label>
+                <Label>Settle by</Label>
                 <Select
                   value={data.settlement ?? settlement}
                   onValueChange={(value) =>
@@ -295,16 +337,18 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="refund">Refund</SelectItem>
-                    <SelectItem value="adjust">Adjust</SelectItem>
+                    <SelectItem value="adjust">Balance Adjust</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Amount</Label>
+                <Label htmlFor="return-adjust">Adjust</Label>
                 <Input
+                  id="return-adjust"
                   inputMode="decimal"
-                  value={settlementAmount}
-                  onChange={(event) => setSettlementAmount(event.target.value)}
+                  className="text-right"
+                  value={adjust}
+                  onChange={(event) => setAdjust(event.target.value)}
                   readOnly={!data.canSettle}
                 />
               </div>

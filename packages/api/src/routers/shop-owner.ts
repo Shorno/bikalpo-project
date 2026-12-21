@@ -3015,9 +3015,94 @@ const mutations = {
     }),
 
   /**
+   * The supplier's products a buyer can add to a pending order (client
+   * rules 2026-12-20, case 0): what the supplier has in stock now.
+   */
+  getPendingOrderProducts: permission("shop_purchase_orders", "update")
+    .route({
+      method: "GET",
+      path: "/shop-owner/purchase-orders/pending-products",
+      tags: ["Shop Owner"],
+      summary: "Products a buyer can add to a pending purchase order",
+    })
+    .input(z.object({ orderId: z.number() }))
+    .handler(async ({ context, input }) => {
+      const userId = shopTenantId(context.session.user);
+      const existingOrder = await db.query.order.findFirst({
+        where: and(eq(order.id, input.orderId), eq(order.userId, userId)),
+        columns: { id: true, orderType: true, warehouseId: true },
+      });
+      if (
+        !existingOrder ||
+        existingOrder.orderType !== "b2b" ||
+        !existingOrder.warehouseId
+      ) {
+        throw new ORPCError("NOT_FOUND", { message: "Order not found" });
+      }
+      const rows = await db.query.inventory.findMany({
+        where: and(
+          eq(inventory.ownerType, "warehouse"),
+          eq(inventory.ownerId, existingOrder.warehouseId),
+          sql`${inventory.availableQty} > 0`,
+        ),
+        columns: { variantId: true, retailPrice: true, availableQty: true },
+        with: {
+          variant: {
+            columns: {
+              id: true,
+              price: true,
+              unitLabel: true,
+              brandId: true,
+              exchangeEnabled: true,
+              exchangeCreditAmount: true,
+              sourceVariantOptionId: true,
+            },
+            with: {
+              sourceVariantOption: {
+                columns: { skuCode: true, name: true, definition: true },
+              },
+              product: {
+                columns: { id: true, name: true, status: true, size: true },
+                with: {
+                  coreProduct: { columns: { catalogCode: true } },
+                  variantPrices: {
+                    columns: {
+                      variantOptionId: true,
+                      brandId: true,
+                      saleTypePrices: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        limit: 500,
+      });
+      return rows
+        .filter((row) => row.variant?.product?.status === "active")
+        .map((row) => {
+          const variant = row.variant!;
+          const line = { product: variant.product, variant };
+          return {
+            variantId: row.variantId,
+            productName: variant.product!.name,
+            size: orderLineSize(line as never) ?? variant.unitLabel ?? "",
+            productCode: orderLineProductCode(line),
+            /** Indicative; the server prices the line as checkout does. */
+            price: Number(row.retailPrice || variant.price || 0),
+            exchangeEnabled: Boolean(variant.exchangeEnabled),
+            exchangeCredit: Number(variant.exchangeCreditAmount ?? 0),
+          };
+        })
+        .sort((a, b) => a.productName.localeCompare(b.productName));
+    }),
+
+  /**
    * Edit the order while the wholesaler has not accepted yet (client rules
-   * 2026-12-20, case 0): change quantities or remove lines (quantity 0).
-   * Stock is reserved only at acceptance, so nothing else moves.
+   * 2026-12-20, case 0): change quantities, remove lines (quantity 0), add
+   * the supplier's products and update the order info. Stock is reserved
+   * only at acceptance, so nothing else moves.
    */
   editPendingPurchaseOrder: permission("shop_purchase_orders", "update")
     .route({
@@ -3038,6 +3123,28 @@ const mutations = {
             }),
           )
           .min(1),
+        /** New lines, priced on the server as at checkout. */
+        addItems: z
+          .array(
+            z.object({
+              variantId: z.number().int().positive(),
+              quantity: z.number().int().min(1).max(100_000),
+              cylinderSaleMode: z.enum(["new", "exchange"]).default("new"),
+            }),
+          )
+          .max(50)
+          .optional(),
+        /** Order info: delivery contact and address, and the note. */
+        info: z
+          .object({
+            shippingName: z.string().trim().min(1).max(120),
+            shippingPhone: z.string().trim().min(1).max(30),
+            shippingAddress: z.string().trim().min(1).max(500),
+            shippingCity: z.string().trim().min(1).max(120),
+            shippingArea: z.string().trim().max(120).optional(),
+            customerNote: z.string().trim().max(1000).optional(),
+          })
+          .optional(),
       }),
     )
     .handler(async ({ context, input }) => {
@@ -3074,11 +3181,44 @@ const mutations = {
           message: "Send every line of the order once (0 removes a line)",
         });
       }
-      if (!input.items.some((row) => row.quantity > 0)) {
+      const addItems = input.addItems ?? [];
+      if (
+        !input.items.some((row) => row.quantity > 0) &&
+        addItems.length === 0
+      ) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Keep at least one item, or cancel the order instead",
         });
       }
+      const addKeys = new Set<string>();
+      for (const row of addItems) {
+        const key = `${row.variantId}:${row.cylinderSaleMode}`;
+        const onOrder = existingOrder.items.some(
+          (item) =>
+            item.variantId === row.variantId &&
+            (item.cylinderSaleMode ?? "new") === row.cylinderSaleMode &&
+            (input.items.find((sentRow) => sentRow.orderItemId === item.id)
+              ?.quantity ?? 0) > 0,
+        );
+        if (onOrder || addKeys.has(key)) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "That product is already on the order: change its quantity",
+          });
+        }
+        addKeys.add(key);
+      }
+      if (addItems.length > 0 && !existingOrder.warehouseId) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Products can't be added to this order",
+        });
+      }
+      const added =
+        addItems.length > 0
+          ? await validateWholesaleOrderItems(
+              existingOrder.warehouseId!,
+              addItems,
+            )
+          : [];
 
       let subtotal = 0;
       await db.transaction(async (tx) => {
@@ -3120,6 +3260,10 @@ const mutations = {
             })
             .where(eq(orderItem.id, item.id));
         }
+        if (added.length > 0) {
+          await insertWholesaleOrderItems(tx, input.orderId, userId, added);
+          for (const item of added) subtotal += Number(item.totalPrice);
+        }
         const shipping = Number(existingOrder.shippingCost ?? 0);
         const other = Number(existingOrder.otherCharge ?? 0);
         const tax = Number(existingOrder.taxAmount ?? 0);
@@ -3135,6 +3279,16 @@ const mutations = {
             discount: discount.toFixed(2),
             total: grand.toFixed(2),
             dueAmount: grand.toFixed(2),
+            ...(input.info
+              ? {
+                  shippingName: input.info.shippingName,
+                  shippingPhone: input.info.shippingPhone,
+                  shippingAddress: input.info.shippingAddress,
+                  shippingCity: input.info.shippingCity,
+                  shippingArea: input.info.shippingArea || null,
+                  customerNote: input.info.customerNote || null,
+                }
+              : {}),
             updatedAt: new Date(),
           })
           .where(eq(order.id, input.orderId));
@@ -7936,6 +8090,10 @@ const incomingOrderQueries = {
         supplierId: z.string().min(1).optional(),
         returnId: z.number().int().positive().optional(),
         returnRef: z.string().trim().max(80).optional(),
+        returnDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
         reason: z.enum(BUYER_RETURN_REASONS),
         notes: z.string().max(50).optional(),
         attachments: z.array(z.string().url()).max(5).optional(),
@@ -7971,6 +8129,10 @@ const incomingOrderQueries = {
         supplierId: z.string().min(1).optional(),
         returnId: z.number().int().positive().optional(),
         returnRef: z.string().trim().max(80).optional(),
+        returnDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
         reason: z.enum(BUYER_RETURN_REASONS),
         notes: z.string().max(50).optional(),
         attachments: z.array(z.string().url()).max(5).optional(),
@@ -8812,6 +8974,404 @@ const incomingOrderQueries = {
     }),
 };
 
+/** One order line as the buyer sends it (checkout or a pending-order edit). */
+type WholesaleOrderItemInput = {
+  variantId: number;
+  quantity: number;
+  supplyMode?: z.infer<typeof warehouseOrderModeSchema>;
+  fulfillmentMode?: z.infer<typeof warehouseOrderModeSchema>;
+  targetVariantId?: number | null;
+  cylinderSaleMode: "new" | "exchange";
+};
+
+/**
+ * Check stock and price each line the way checkout does. Shared by
+ * placeWarehouseOrder and the buyer's edit of a pending order, so a product
+ * added while Pending costs what it would at checkout.
+ */
+async function validateWholesaleOrderItems(
+  warehouseId: string,
+  items: WholesaleOrderItemInput[],
+) {
+  const validatedItems: {
+    variantId: number;
+    quantity: number;
+    unitPrice: string;
+    totalPrice: string;
+    productName: string;
+    productImage: string;
+    productSize: string;
+    productId: number;
+    inventoryId: number;
+    currentQty: string;
+    supplyMode: string;
+    targetVariantId: number | null;
+    quantityUnit: string | null;
+    inventoryUnit: string | null;
+    conversionFactor: string | null;
+    inventoryQty: string | null;
+    cylinderSaleMode: "new" | "exchange";
+    newUnitPrice: string;
+    exchangeCreditAmount: string;
+  }[] = [];
+
+  for (const item of items) {
+    // Find inventory record
+    const inv = await db.query.inventory.findFirst({
+      where: and(
+        eq(inventory.ownerType, "warehouse"),
+        eq(inventory.ownerId, warehouseId),
+        eq(inventory.variantId, item.variantId),
+      ),
+      with: {
+        variant: {
+          with: {
+            sourceVariantOption: true,
+            product: {
+              columns: {
+                id: true,
+                name: true,
+                image: true,
+                size: true,
+                trackingType: true,
+                isReturnablePack: true,
+              },
+              with: {
+                category: {
+                  columns: {
+                    id: true,
+                    name: true,
+                    slug: true,
+                  },
+                  with: {
+                    type: {
+                      columns: {
+                        id: true,
+                        name: true,
+                        slug: true,
+                        family: true,
+                        inventoryBehaviour: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!inv) {
+      throw new ORPCError("NOT_FOUND", {
+        message: `Variant ${item.variantId} is not available in this warehouse`,
+      });
+    }
+
+    const availableQty = Number(inv.availableQty);
+    const [cartonCountResult] = await db
+      .select({ cnt: count() })
+      .from(carton)
+      .where(
+        and(
+          eq(carton.warehouseId, warehouseId),
+          eq(carton.variantId, item.variantId),
+          eq(carton.status, "active"),
+        ),
+      );
+    const activeCartonCount = cartonCountResult?.cnt ?? 0;
+    if (!inv.variant?.sourceVariantOption) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "This variant is missing its Admin Variant definition",
+      });
+    }
+    const variantOperations = resolveVariantOperations(
+      inv.variant.sourceVariantOption,
+    );
+    const requestedMode = item.fulfillmentMode ?? item.supplyMode ?? null;
+    const resolvedMode = resolveWarehouseOrderMode({
+      requestedMode,
+      activeCartonCount,
+      productType: {
+        inventoryBehaviour:
+          inv.variant?.product?.category?.type?.inventoryBehaviour,
+      },
+      variantOperations,
+    });
+
+    if (requestedMode && !resolvedMode.supportsRequestedMode) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `${requestedMode} mode is not supported for ${inv.variant?.product?.name || "this variant"}. Supported modes: ${resolvedMode.availableModes.join(", ")}`,
+      });
+    }
+    if (
+      !variantOperations.allowsDecimal &&
+      !Number.isInteger(item.quantity)
+    ) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `${variantOperations.operationalUnit} orders must use whole quantities`,
+      });
+    }
+
+    // Stock validation depends on the resolved fulfillment strategy:
+    // - container_count: quantity is the number of cartons/boxes/bundles/drums
+    // - direct_quantity: quantity is the number of direct units or loose units
+    if (resolvedMode.stockStrategy === "container_count") {
+      if (activeCartonCount < item.quantity) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Not enough ${resolvedMode.mode}s for ${inv.variant?.product?.name || "product"}. Available containers: ${activeCartonCount}, requested: ${item.quantity}`,
+        });
+      }
+    } else {
+      if (availableQty < item.quantity) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Insufficient ${resolvedMode.mode} stock for ${inv.variant?.product?.name || "product"}. Available: ${availableQty}, requested: ${item.quantity}`,
+        });
+      }
+    }
+
+    const rp = Number(inv.retailPrice || 0);
+    const vp = Number(inv.variant?.price || 0);
+    let unitPrice =
+      rp > 0 ? inv.retailPrice! : vp > 0 ? inv.variant!.price! : "0";
+
+    const isLooseVariant = variantOperations.receivingMode === "loose";
+    const isLooseOrder = resolvedMode.mode === "loose";
+    const usesContainerPricing =
+      resolvedMode.stockStrategy === "container_count";
+
+    if (isLooseOrder) {
+      // ═══ LOOSE ORDER: Use variant's base price directly — no carton calculation ═══
+      console.log(
+        `[ORDER-PRICE] variant=${item.variantId}: Loose order — using base variant price: ${unitPrice}`,
+      );
+    } else if (usesContainerPricing) {
+      // ═══ PACK/CARTON ORDER: Resolve per-carton price ═══
+
+      // Look up carton and config for carton pricing
+      const activeCarton = await db.query.carton.findFirst({
+        where: and(
+          eq(carton.warehouseId, warehouseId),
+          eq(carton.variantId, item.variantId),
+          eq(carton.status, "active"),
+        ),
+        with: {
+          config: {
+            columns: {
+              cartonPrice: true,
+              deliveryCostPerCarton: true,
+            },
+          },
+        },
+      });
+
+      // Also look up cartonConfig directly as fallback
+      const variantConfig = await db.query.cartonConfig.findFirst({
+        where: and(
+          eq(cartonConfig.variantId, item.variantId),
+          eq(cartonConfig.isActive, true),
+        ),
+        orderBy: [desc(cartonConfig.isDefault)],
+      });
+
+      // Price resolution: carton.cartonPrice → carton.config.cartonPrice → cartonConfig.cartonPrice → calculated
+      const cartonRecordPrice = Number(activeCarton?.cartonPrice || 0);
+      const linkedConfigPrice = Number(
+        (activeCarton as any)?.config?.cartonPrice || 0,
+      );
+      const directConfigPrice = Number(variantConfig?.cartonPrice || 0);
+
+      if (cartonRecordPrice > 0) {
+        unitPrice = activeCarton!.cartonPrice!;
+        console.log(
+          `[ORDER-PRICE] variant=${item.variantId}: Using carton record price: ${unitPrice}`,
+        );
+      } else if (linkedConfigPrice > 0) {
+        unitPrice = (activeCarton as any).config.cartonPrice;
+        console.log(
+          `[ORDER-PRICE] variant=${item.variantId}: Using linked config price: ${unitPrice}`,
+        );
+      } else if (directConfigPrice > 0) {
+        unitPrice = variantConfig!.cartonPrice;
+        console.log(
+          `[ORDER-PRICE] variant=${item.variantId}: Using direct config price: ${unitPrice}`,
+        );
+      } else if (isLooseVariant && activeCarton) {
+        // Loose fallback: calculate from per-KG price × carton weight
+        const variantWeightKg = Number(inv.variant?.weightKg || 0);
+        const rawUnitPrice = Number(unitPrice);
+        const cartonWeightKg = Number(activeCarton.totalWeightKg) || 0;
+        const perKg =
+          variantWeightKg > 0
+            ? rawUnitPrice / variantWeightKg
+            : rawUnitPrice;
+        unitPrice = (perKg * cartonWeightKg).toFixed(2);
+        console.log(
+          `[ORDER-PRICE] variant=${item.variantId}: Loose calc: perKg=${perKg}, cartonKg=${cartonWeightKg}, price=${unitPrice}`,
+        );
+      } else if (!isLooseVariant && activeCarton) {
+        // Pack fallback: multiply per-pack price by packs per carton
+        const packsPerCarton = activeCarton.totalPacks || 0;
+        if (packsPerCarton > 0) {
+          unitPrice = (Number(unitPrice) * packsPerCarton).toFixed(2);
+          console.log(
+            `[ORDER-PRICE] variant=${item.variantId}: Pack calc: packPrice=${inv.retailPrice || inv.variant?.price} × ${packsPerCarton} = ${unitPrice}`,
+          );
+        }
+      } else {
+        console.log(
+          `[ORDER-PRICE] variant=${item.variantId}: No carton found, using raw pack price: ${unitPrice}`,
+        );
+      }
+    } else {
+      console.log(
+        `[ORDER-PRICE] variant=${item.variantId}: Direct ${resolvedMode.mode} order — using base variant price: ${unitPrice}`,
+      );
+    }
+
+    const newUnitPrice = unitPrice;
+    const cylinderSaleMode = item.cylinderSaleMode;
+    const exchangeCreditAmount =
+      cylinderSaleMode === "exchange"
+        ? Number(inv.variant?.exchangeCreditAmount ?? 0)
+        : 0;
+    if (
+      cylinderSaleMode === "exchange" &&
+      !warehouseVariantAllowsCylinderExchange(inv.variant)
+    ) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `${inv.variant?.product?.name || "This product"} is not configured for cylinder exchange`,
+      });
+    }
+    unitPrice = Math.max(
+      0,
+      Number(newUnitPrice) - exchangeCreditAmount,
+    ).toFixed(2);
+    const totalPrice = (Number(unitPrice) * item.quantity).toFixed(2);
+
+    // Validate targetVariantId only when the fulfillment strategy needs it.
+    const canCarryOptionalTargetVariant =
+      resolvedMode.inventoryBehaviour === "loose_convert" &&
+      (resolvedMode.mode === "drum" ||
+        resolvedMode.mode === "loose" ||
+        resolvedMode.stockStrategy === "container_count");
+    const shouldPersistTargetVariant =
+      resolvedMode.requiresTargetVariant ||
+      (canCarryOptionalTargetVariant && !!item.targetVariantId);
+
+    if (resolvedMode.requiresTargetVariant && !item.targetVariantId) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: `${resolvedMode.mode} orders for ${inv.variant?.product?.name || "this product"} require a target variant for conversion.`,
+      });
+    }
+
+    const resolvedTargetVariantId: number | null =
+      shouldPersistTargetVariant ? (item.targetVariantId ?? null) : null;
+
+    if (resolvedTargetVariantId) {
+      const targetVar = await db.query.productVariant.findFirst({
+        where: and(
+          eq(productVariant.id, resolvedTargetVariantId),
+          eq(productVariant.productId, inv.variant?.product?.id || 0),
+        ),
+      });
+      if (!targetVar) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Target variant ${resolvedTargetVariantId} not found for product ${inv.variant?.product?.name}`,
+        });
+      }
+    }
+
+    const preparedMovement = await prepareB2bMovementForApproval(db, {
+      warehouseId,
+      item: {
+        id: 0,
+        productId: inv.variant?.product?.id || 0,
+        variantId: item.variantId,
+        targetVariantId: resolvedTargetVariantId,
+        supplyMode: resolvedMode.mode,
+      },
+      approvedQty: item.quantity,
+    });
+
+    validatedItems.push({
+      variantId: item.variantId,
+      quantity: item.quantity,
+      unitPrice,
+      totalPrice,
+      productName: inv.variant?.product?.name || "Unknown",
+      productImage: inv.variant?.product?.image || "",
+      productSize:
+        inv.variant?.unitLabel || inv.variant?.product?.size || "",
+      productId: inv.variant?.product?.id || 0,
+      inventoryId: inv.id,
+      currentQty: inv.availableQty,
+      supplyMode: preparedMovement.mode,
+      targetVariantId:
+        preparedMovement.targetVariantId ===
+        preparedMovement.sourceVariantId
+          ? null
+          : preparedMovement.targetVariantId,
+      quantityUnit: preparedMovement.movement.quantityUnit,
+      inventoryUnit: preparedMovement.movement.inventoryUnit,
+      conversionFactor:
+        preparedMovement.movement.conversionFactor.toFixed(4),
+      inventoryQty: preparedMovement.movement.sourceInventoryQty.toFixed(2),
+      cylinderSaleMode,
+      newUnitPrice,
+      exchangeCreditAmount: exchangeCreditAmount.toFixed(2),
+    });
+  }
+  return validatedItems;
+}
+
+type ValidatedWholesaleItem = Awaited<
+  ReturnType<typeof validateWholesaleOrderItems>
+>[number];
+
+/** Write the priced lines onto an order (checkout or a pending-order edit). */
+async function insertWholesaleOrderItems(
+  tx: Parameters<typeof ensureShopBuyerTargetVariant>[0],
+  orderId: number,
+  shopId: string,
+  validatedItems: ValidatedWholesaleItem[],
+) {
+  for (const item of validatedItems) {
+    const buyerTarget = await ensureShopBuyerTargetVariant(tx, {
+      shopId,
+      sourceVariantId: item.variantId,
+      requestedTargetVariantId: item.targetVariantId,
+    });
+    await tx.insert(orderItem).values({
+      orderId,
+      productId: item.productId,
+      variantId: item.variantId,
+      productName: item.productName,
+      productImage: item.productImage,
+      productSize: item.productSize,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      totalPrice: item.totalPrice,
+      cylinderSaleMode: item.cylinderSaleMode,
+      newUnitPrice: item.newUnitPrice,
+      exchangeCreditAmount: item.exchangeCreditAmount,
+      expectedEmptyPackQty:
+        item.cylinderSaleMode === "exchange" ? item.quantity : 0,
+      supplyMode: item.supplyMode,
+      targetVariantId: buyerTarget.targetVariantId,
+      conversionStatus: "pending",
+      quantityUnit: item.quantityUnit,
+      inventoryUnit: item.inventoryUnit,
+      conversionFactor: item.conversionFactor,
+      inventoryQty: item.inventoryQty,
+      catalogVariantId: buyerTarget.sourceCatalogVariantId,
+      globalSkuSnapshot: buyerTarget.sourceGlobalSku,
+      sourceSkuSnapshot: buyerTarget.sourceLocalSku,
+      targetSkuSnapshot: buyerTarget.targetLocalSku,
+    });
+  }
+}
+
 // ────────────────────────────────────────────────────────────────
 // Warehouse Order Queries (Shop ordering from Warehouses)
 // ────────────────────────────────────────────────────────────────
@@ -8896,335 +9456,10 @@ const warehouseOrderQueries = {
       // orders from any wholesaler it finds or follows; the order links them.
 
       // 2. Validate each item: check inventory + get prices
-      const validatedItems: {
-        variantId: number;
-        quantity: number;
-        unitPrice: string;
-        totalPrice: string;
-        productName: string;
-        productImage: string;
-        productSize: string;
-        productId: number;
-        inventoryId: number;
-        currentQty: string;
-        supplyMode: string;
-        targetVariantId: number | null;
-        quantityUnit: string | null;
-        inventoryUnit: string | null;
-        conversionFactor: string | null;
-        inventoryQty: string | null;
-        cylinderSaleMode: "new" | "exchange";
-        newUnitPrice: string;
-        exchangeCreditAmount: string;
-      }[] = [];
-
-      for (const item of input.items) {
-        // Find inventory record
-        const inv = await db.query.inventory.findFirst({
-          where: and(
-            eq(inventory.ownerType, "warehouse"),
-            eq(inventory.ownerId, warehouseId),
-            eq(inventory.variantId, item.variantId),
-          ),
-          with: {
-            variant: {
-              with: {
-                sourceVariantOption: true,
-                product: {
-                  columns: {
-                    id: true,
-                    name: true,
-                    image: true,
-                    size: true,
-                    trackingType: true,
-                    isReturnablePack: true,
-                  },
-                  with: {
-                    category: {
-                      columns: {
-                        id: true,
-                        name: true,
-                        slug: true,
-                      },
-                      with: {
-                        type: {
-                          columns: {
-                            id: true,
-                            name: true,
-                            slug: true,
-                            family: true,
-                            inventoryBehaviour: true,
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        });
-
-        if (!inv) {
-          throw new ORPCError("NOT_FOUND", {
-            message: `Variant ${item.variantId} is not available in this warehouse`,
-          });
-        }
-
-        const availableQty = Number(inv.availableQty);
-        const [cartonCountResult] = await db
-          .select({ cnt: count() })
-          .from(carton)
-          .where(
-            and(
-              eq(carton.warehouseId, warehouseId),
-              eq(carton.variantId, item.variantId),
-              eq(carton.status, "active"),
-            ),
-          );
-        const activeCartonCount = cartonCountResult?.cnt ?? 0;
-        if (!inv.variant?.sourceVariantOption) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "This variant is missing its Admin Variant definition",
-          });
-        }
-        const variantOperations = resolveVariantOperations(
-          inv.variant.sourceVariantOption,
-        );
-        const requestedMode = item.fulfillmentMode ?? item.supplyMode ?? null;
-        const resolvedMode = resolveWarehouseOrderMode({
-          requestedMode,
-          activeCartonCount,
-          productType: {
-            inventoryBehaviour:
-              inv.variant?.product?.category?.type?.inventoryBehaviour,
-          },
-          variantOperations,
-        });
-
-        if (requestedMode && !resolvedMode.supportsRequestedMode) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `${requestedMode} mode is not supported for ${inv.variant?.product?.name || "this variant"}. Supported modes: ${resolvedMode.availableModes.join(", ")}`,
-          });
-        }
-        if (
-          !variantOperations.allowsDecimal &&
-          !Number.isInteger(item.quantity)
-        ) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `${variantOperations.operationalUnit} orders must use whole quantities`,
-          });
-        }
-
-        // Stock validation depends on the resolved fulfillment strategy:
-        // - container_count: quantity is the number of cartons/boxes/bundles/drums
-        // - direct_quantity: quantity is the number of direct units or loose units
-        if (resolvedMode.stockStrategy === "container_count") {
-          if (activeCartonCount < item.quantity) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: `Not enough ${resolvedMode.mode}s for ${inv.variant?.product?.name || "product"}. Available containers: ${activeCartonCount}, requested: ${item.quantity}`,
-            });
-          }
-        } else {
-          if (availableQty < item.quantity) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: `Insufficient ${resolvedMode.mode} stock for ${inv.variant?.product?.name || "product"}. Available: ${availableQty}, requested: ${item.quantity}`,
-            });
-          }
-        }
-
-        const rp = Number(inv.retailPrice || 0);
-        const vp = Number(inv.variant?.price || 0);
-        let unitPrice =
-          rp > 0 ? inv.retailPrice! : vp > 0 ? inv.variant!.price! : "0";
-
-        const isLooseVariant = variantOperations.receivingMode === "loose";
-        const isLooseOrder = resolvedMode.mode === "loose";
-        const usesContainerPricing =
-          resolvedMode.stockStrategy === "container_count";
-
-        if (isLooseOrder) {
-          // ═══ LOOSE ORDER: Use variant's base price directly — no carton calculation ═══
-          console.log(
-            `[ORDER-PRICE] variant=${item.variantId}: Loose order — using base variant price: ${unitPrice}`,
-          );
-        } else if (usesContainerPricing) {
-          // ═══ PACK/CARTON ORDER: Resolve per-carton price ═══
-
-          // Look up carton and config for carton pricing
-          const activeCarton = await db.query.carton.findFirst({
-            where: and(
-              eq(carton.warehouseId, warehouseId),
-              eq(carton.variantId, item.variantId),
-              eq(carton.status, "active"),
-            ),
-            with: {
-              config: {
-                columns: {
-                  cartonPrice: true,
-                  deliveryCostPerCarton: true,
-                },
-              },
-            },
-          });
-
-          // Also look up cartonConfig directly as fallback
-          const variantConfig = await db.query.cartonConfig.findFirst({
-            where: and(
-              eq(cartonConfig.variantId, item.variantId),
-              eq(cartonConfig.isActive, true),
-            ),
-            orderBy: [desc(cartonConfig.isDefault)],
-          });
-
-          // Price resolution: carton.cartonPrice → carton.config.cartonPrice → cartonConfig.cartonPrice → calculated
-          const cartonRecordPrice = Number(activeCarton?.cartonPrice || 0);
-          const linkedConfigPrice = Number(
-            (activeCarton as any)?.config?.cartonPrice || 0,
-          );
-          const directConfigPrice = Number(variantConfig?.cartonPrice || 0);
-
-          if (cartonRecordPrice > 0) {
-            unitPrice = activeCarton!.cartonPrice!;
-            console.log(
-              `[ORDER-PRICE] variant=${item.variantId}: Using carton record price: ${unitPrice}`,
-            );
-          } else if (linkedConfigPrice > 0) {
-            unitPrice = (activeCarton as any).config.cartonPrice;
-            console.log(
-              `[ORDER-PRICE] variant=${item.variantId}: Using linked config price: ${unitPrice}`,
-            );
-          } else if (directConfigPrice > 0) {
-            unitPrice = variantConfig!.cartonPrice;
-            console.log(
-              `[ORDER-PRICE] variant=${item.variantId}: Using direct config price: ${unitPrice}`,
-            );
-          } else if (isLooseVariant && activeCarton) {
-            // Loose fallback: calculate from per-KG price × carton weight
-            const variantWeightKg = Number(inv.variant?.weightKg || 0);
-            const rawUnitPrice = Number(unitPrice);
-            const cartonWeightKg = Number(activeCarton.totalWeightKg) || 0;
-            const perKg =
-              variantWeightKg > 0
-                ? rawUnitPrice / variantWeightKg
-                : rawUnitPrice;
-            unitPrice = (perKg * cartonWeightKg).toFixed(2);
-            console.log(
-              `[ORDER-PRICE] variant=${item.variantId}: Loose calc: perKg=${perKg}, cartonKg=${cartonWeightKg}, price=${unitPrice}`,
-            );
-          } else if (!isLooseVariant && activeCarton) {
-            // Pack fallback: multiply per-pack price by packs per carton
-            const packsPerCarton = activeCarton.totalPacks || 0;
-            if (packsPerCarton > 0) {
-              unitPrice = (Number(unitPrice) * packsPerCarton).toFixed(2);
-              console.log(
-                `[ORDER-PRICE] variant=${item.variantId}: Pack calc: packPrice=${inv.retailPrice || inv.variant?.price} × ${packsPerCarton} = ${unitPrice}`,
-              );
-            }
-          } else {
-            console.log(
-              `[ORDER-PRICE] variant=${item.variantId}: No carton found, using raw pack price: ${unitPrice}`,
-            );
-          }
-        } else {
-          console.log(
-            `[ORDER-PRICE] variant=${item.variantId}: Direct ${resolvedMode.mode} order — using base variant price: ${unitPrice}`,
-          );
-        }
-
-        const newUnitPrice = unitPrice;
-        const cylinderSaleMode = item.cylinderSaleMode;
-        const exchangeCreditAmount =
-          cylinderSaleMode === "exchange"
-            ? Number(inv.variant?.exchangeCreditAmount ?? 0)
-            : 0;
-        if (
-          cylinderSaleMode === "exchange" &&
-          !warehouseVariantAllowsCylinderExchange(inv.variant)
-        ) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `${inv.variant?.product?.name || "This product"} is not configured for cylinder exchange`,
-          });
-        }
-        unitPrice = Math.max(
-          0,
-          Number(newUnitPrice) - exchangeCreditAmount,
-        ).toFixed(2);
-        const totalPrice = (Number(unitPrice) * item.quantity).toFixed(2);
-
-        // Validate targetVariantId only when the fulfillment strategy needs it.
-        const canCarryOptionalTargetVariant =
-          resolvedMode.inventoryBehaviour === "loose_convert" &&
-          (resolvedMode.mode === "drum" ||
-            resolvedMode.mode === "loose" ||
-            resolvedMode.stockStrategy === "container_count");
-        const shouldPersistTargetVariant =
-          resolvedMode.requiresTargetVariant ||
-          (canCarryOptionalTargetVariant && !!item.targetVariantId);
-
-        if (resolvedMode.requiresTargetVariant && !item.targetVariantId) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `${resolvedMode.mode} orders for ${inv.variant?.product?.name || "this product"} require a target variant for conversion.`,
-          });
-        }
-
-        const resolvedTargetVariantId: number | null =
-          shouldPersistTargetVariant ? (item.targetVariantId ?? null) : null;
-
-        if (resolvedTargetVariantId) {
-          const targetVar = await db.query.productVariant.findFirst({
-            where: and(
-              eq(productVariant.id, resolvedTargetVariantId),
-              eq(productVariant.productId, inv.variant?.product?.id || 0),
-            ),
-          });
-          if (!targetVar) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: `Target variant ${resolvedTargetVariantId} not found for product ${inv.variant?.product?.name}`,
-            });
-          }
-        }
-
-        const preparedMovement = await prepareB2bMovementForApproval(db, {
-          warehouseId,
-          item: {
-            id: 0,
-            productId: inv.variant?.product?.id || 0,
-            variantId: item.variantId,
-            targetVariantId: resolvedTargetVariantId,
-            supplyMode: resolvedMode.mode,
-          },
-          approvedQty: item.quantity,
-        });
-
-        validatedItems.push({
-          variantId: item.variantId,
-          quantity: item.quantity,
-          unitPrice,
-          totalPrice,
-          productName: inv.variant?.product?.name || "Unknown",
-          productImage: inv.variant?.product?.image || "",
-          productSize:
-            inv.variant?.unitLabel || inv.variant?.product?.size || "",
-          productId: inv.variant?.product?.id || 0,
-          inventoryId: inv.id,
-          currentQty: inv.availableQty,
-          supplyMode: preparedMovement.mode,
-          targetVariantId:
-            preparedMovement.targetVariantId ===
-            preparedMovement.sourceVariantId
-              ? null
-              : preparedMovement.targetVariantId,
-          quantityUnit: preparedMovement.movement.quantityUnit,
-          inventoryUnit: preparedMovement.movement.inventoryUnit,
-          conversionFactor:
-            preparedMovement.movement.conversionFactor.toFixed(4),
-          inventoryQty: preparedMovement.movement.sourceInventoryQty.toFixed(2),
-          cylinderSaleMode,
-          newUnitPrice,
-          exchangeCreditAmount: exchangeCreditAmount.toFixed(2),
-        });
-      }
+      const validatedItems = await validateWholesaleOrderItems(
+        warehouseId,
+        input.items,
+      );
 
       // 3. Calculate totals
       const subtotal = validatedItems.reduce(
@@ -9432,41 +9667,7 @@ const warehouseOrderQueries = {
           });
         }
 
-        // Create order items
-        for (const item of validatedItems) {
-          const buyerTarget = await ensureShopBuyerTargetVariant(tx, {
-            shopId: userId,
-            sourceVariantId: item.variantId,
-            requestedTargetVariantId: item.targetVariantId,
-          });
-          await tx.insert(orderItem).values({
-            orderId: newOrder!.id,
-            productId: item.productId,
-            variantId: item.variantId,
-            productName: item.productName,
-            productImage: item.productImage,
-            productSize: item.productSize,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            totalPrice: item.totalPrice,
-            cylinderSaleMode: item.cylinderSaleMode,
-            newUnitPrice: item.newUnitPrice,
-            exchangeCreditAmount: item.exchangeCreditAmount,
-            expectedEmptyPackQty:
-              item.cylinderSaleMode === "exchange" ? item.quantity : 0,
-            supplyMode: item.supplyMode,
-            targetVariantId: buyerTarget.targetVariantId,
-            conversionStatus: "pending",
-            quantityUnit: item.quantityUnit,
-            inventoryUnit: item.inventoryUnit,
-            conversionFactor: item.conversionFactor,
-            inventoryQty: item.inventoryQty,
-            catalogVariantId: buyerTarget.sourceCatalogVariantId,
-            globalSkuSnapshot: buyerTarget.sourceGlobalSku,
-            sourceSkuSnapshot: buyerTarget.sourceLocalSku,
-            targetSkuSnapshot: buyerTarget.targetLocalSku,
-          });
-        }
+        await insertWholesaleOrderItems(tx, newOrder!.id, userId, validatedItems);
 
         return newOrder!;
       });

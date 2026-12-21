@@ -85,6 +85,14 @@ export function RetailerPurchaseOrderDetail({
   // Case 0 of the client's rules: edit until the supplier accepts.
   const isEditable =
     order.status === "pending" && !purchase.awaitingEditApproval;
+  const editInfo = {
+    shippingName: order.shippingName ?? "",
+    shippingPhone: order.shippingPhone ?? "",
+    shippingAddress: order.shippingAddress ?? "",
+    shippingCity: order.shippingCity ?? "",
+    shippingArea: order.shippingArea ?? "",
+    customerNote: order.customerNote ?? "",
+  };
   const openEdit = () => {
     setEditQty(
       Object.fromEntries(items.map((item) => [item.id, Number(item.quantity)])),
@@ -179,11 +187,13 @@ export function RetailerPurchaseOrderDetail({
       <EditPendingOrderDialog
         open={showEdit}
         onOpenChange={setShowEdit}
+        orderId={order.id}
         items={items}
         quantities={editQty}
         setQuantities={setEditQty}
+        info={editInfo}
         pending={editMutation.isPending}
-        onConfirm={() =>
+        onConfirm={({ addItems, info }) =>
           editMutation.mutate(
             {
               orderId: order.id,
@@ -191,6 +201,8 @@ export function RetailerPurchaseOrderDetail({
                 orderItemId: item.id,
                 quantity: editQty[item.id] ?? 0,
               })),
+              addItems: addItems.length > 0 ? addItems : undefined,
+              info,
             },
             { onSuccess: () => setShowEdit(false) },
           )

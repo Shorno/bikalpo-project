@@ -83,10 +83,19 @@ export function returnNumber(id: number, createdAt: Date) {
  */
 export const BUYER_CANCELLED_NOTE = "Cancelled by buyer";
 
-function displayStatus(row: { status: string; adminNotes: string | null }) {
-  return row.status === "rejected" && row.adminNotes === BUYER_CANCELLED_NOTE
-    ? "cancelled"
-    : row.status;
+function displayStatus(row: {
+  status: string;
+  adminNotes: string | null;
+  settlement?: string | null;
+}) {
+  if (row.status === "rejected" && row.adminNotes === BUYER_CANCELLED_NOTE) {
+    return "cancelled";
+  }
+  // Settled after Collect: the return is done, as Refunded or Adjusted.
+  if (row.status === "collected" && row.settlement) {
+    return row.settlement === "adjust" ? "adjusted" : "refunded";
+  }
+  return row.status;
 }
 
 export async function listOwnerReturns(input: {
@@ -104,6 +113,7 @@ export async function listOwnerReturns(input: {
       items: orderReturn.items,
       reason: orderReturn.reason,
       adminNotes: orderReturn.adminNotes,
+      settlement: orderReturn.settlement,
       requestedByBuyer: orderReturn.requestedByBuyer,
       invoiceId: orderReturn.invoiceId,
       referenceKind: orderReturn.referenceKind,

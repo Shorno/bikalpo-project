@@ -160,7 +160,12 @@ export async function appendPurchaseInventoryMovement(
     purchaseItemId?: number | null;
     quantity: number;
     quantityAfter?: number | null;
-    reason?: "purchase_receipt" | "purchase_return" | "purchase_reversal";
+    reason?:
+      | "purchase_receipt"
+      | "purchase_return"
+      | "purchase_reversal"
+      /** Goods a customer returned, back in the seller's stock. */
+      | "sale_return";
     reference?: string | null;
     reversesMovementId?: number | null;
     totalCost: number;
@@ -180,9 +185,12 @@ export async function appendPurchaseInventoryMovement(
   }
 
   const quantityAfter = input.quantityAfter ?? null;
-  const direction = input.reason === "purchase_receipt" || !input.reason
-    ? "in"
-    : "out";
+  const direction =
+    input.reason === "purchase_receipt" ||
+    input.reason === "sale_return" ||
+    !input.reason
+      ? "in"
+      : "out";
   const quantityBefore =
     quantityAfter === null
       ? null

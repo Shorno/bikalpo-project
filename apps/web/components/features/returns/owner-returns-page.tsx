@@ -93,19 +93,29 @@ export function OwnerReturnsPage({
   const buyerReturns = side === "purchase" && portal === "shopOwner";
   const sellerBuyerReturns = side === "sales" && portal === "warehouse";
 
-  const pendingBuyer = useQuery({
-    ...orpc.warehouse.listPendingBuyerReturns.queryOptions({
-      input: undefined,
-    }),
-    enabled: sellerBuyerReturns,
-  });
+  // Client rules: a retailer's request joins the Return list only once it is
+  // accepted and collected; until then it waits under Requests.
+  const [view, setView] = useState<"returns" | "requests">("returns");
 
   const list = useQuery(
     returnsApi(portal).getOwnerReturns.queryOptions({
       input: { side, search: search.trim() || undefined },
     }),
   );
-  const allRows = list.data ?? [];
+  const isRequest = (row: { status: string; requestedByBuyer: boolean }) =>
+    row.requestedByBuyer &&
+    ["pending", "approved", "rejected", "cancelled"].includes(row.status);
+  const requestRows = sellerBuyerReturns
+    ? (list.data ?? []).filter(isRequest)
+    : [];
+  const openRequests = requestRows.filter((row) =>
+    ["pending", "approved"].includes(row.status),
+  ).length;
+  const allRows = sellerBuyerReturns
+    ? view === "requests"
+      ? requestRows
+      : (list.data ?? []).filter((row) => !isRequest(row))
+    : (list.data ?? []);
   const labelOf = (row: { status: string; requestedByBuyer: boolean }) =>
     statusLabel(row.status, row.requestedByBuyer);
   const statusOptions = [...new Set(allRows.map(labelOf))]
@@ -134,7 +144,9 @@ export function OwnerReturnsPage({
     if (
       sellerBuyerReturns &&
       row.requestedByBuyer &&
-      ["pending", "approved", "collected"].includes(row.status)
+      ["pending", "approved", "collected", "refunded", "adjusted"].includes(
+        row.status,
+      )
     ) {
       router.push(`/dashboard/sales-returns/${row.id}`);
       return;
@@ -170,25 +182,32 @@ export function OwnerReturnsPage({
         ) : null}
       </div>
 
-      {sellerBuyerReturns && (pendingBuyer.data?.length ?? 0) > 0 ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-3">
-          <p className="text-sm font-medium text-amber-900">
-            Pending retailer return requests
-          </p>
-          <ul className="mt-2 space-y-1 text-sm">
-            {pendingBuyer.data?.map((row) => (
-              <li key={row.returnId}>
-                <Link
-                  href={`/dashboard/sales-returns/${row.returnId}`}
-                  className="font-medium text-amber-950 underline-offset-2 hover:underline"
-                >
-                  {row.returnNumber}
-                </Link>
-                {" · "}
-                {row.buyerName} · {money(row.amount)}
-              </li>
-            ))}
-          </ul>
+      {sellerBuyerReturns ? (
+        <div className="flex gap-2" role="tablist" aria-label="Returns view">
+          <Button
+            role="tab"
+            aria-selected={view === "returns"}
+            variant={view === "returns" ? "default" : "outline"}
+            size="sm"
+            onClick={() => {
+              setView("returns");
+              setStatus(ALL);
+            }}
+          >
+            Returns
+          </Button>
+          <Button
+            role="tab"
+            aria-selected={view === "requests"}
+            variant={view === "requests" ? "default" : "outline"}
+            size="sm"
+            onClick={() => {
+              setView("requests");
+              setStatus(ALL);
+            }}
+          >
+            Requests{openRequests > 0 ? ` (${openRequests})` : ""}
+          </Button>
         </div>
       ) : null}
 
@@ -237,11 +256,11 @@ export function OwnerReturnsPage({
         >
           {isMobile ? (
             <colgroup>
-              <col className="w-[30%]" />
-              <col className="w-[28%]" />
-              <col className="w-[10%]" />
-              <col className="w-[18%]" />
-              <col className="w-[14%]" />
+              <col className="w-[31%]" />
+              <col className="w-[21%]" />
+              <col className="w-[9%]" />
+              <col className="w-[17%]" />
+              <col className="w-[22%]" />
             </colgroup>
           ) : null}
           <TableHeader>
@@ -271,12 +290,16 @@ export function OwnerReturnsPage({
                   <p className="font-medium">
                     {hasFilters
                       ? "No returns match these filters"
-                      : "No returns yet"}
+                      : view === "requests" && sellerBuyerReturns
+                        ? "No return requests"
+                        : "No returns yet"}
                   </p>
                   {hasFilters ? null : (
                     <p className="text-sm text-muted-foreground">
-                      {side === "sales"
-                        ? "Returns from your customers and cancelled invoices show here."
+                      {view === "requests" && sellerBuyerReturns
+                        ? "Returns your retailers ask for wait here until you accept and collect them."
+                        : side === "sales"
+                          ? "Returns from your customers and cancelled invoices show here."
                         : buyerReturns
                           ? "Use Create Return to send goods back to a supplier."
                           : "Returns to your suppliers show here."}
@@ -308,7 +331,10 @@ export function OwnerReturnsPage({
                     </span>
                   </TableCell>
                   <TableCell
-                    className={cn("font-medium", isMobile && "truncate")}
+                    className={cn(
+                      "font-medium",
+                      isMobile && "whitespace-normal break-words leading-tight",
+                    )}
                   >
                     {row.party}
                   </TableCell>
@@ -321,10 +347,10 @@ export function OwnerReturnsPage({
                       : money(row.amount)}
                   </TableCell>
                   {isMobile ? (
-                    // Phone: a status icon, like the Purchase Order list;
-                    // tapping the row opens the View (client 2026-12-21).
-                    <TableCell className="text-center">
-                      <StatusIcon
+                    // Phone: the status as plain text; tapping the row opens
+                    // the View (client 2026-12-21).
+                    <TableCell className="text-center text-[11px] leading-tight whitespace-normal break-words">
+                      <StatusText
                         status={row.status}
                         requestedByBuyer={row.requestedByBuyer}
                       />
@@ -597,7 +623,9 @@ function ReturnDetail({
                 ))}
                 {detail.settlement && detail.settlementAmount != null ? (
                   <Total
-                    label={detail.settlement === "refund" ? "Refund" : "Adjust"}
+                    label={
+                      detail.settlement === "refund" ? "Refund" : "Balance Adjust"
+                    }
                     value={detail.settlementAmount}
                   />
                 ) : null}
@@ -679,49 +707,7 @@ function Total({
   );
 }
 
-const RED = "text-red-700 border-red-200 bg-red-50";
-const GREY = "text-zinc-600 border-zinc-200 bg-zinc-50";
-
-/** The phone list's status: an icon in the Purchase Order list's style. */
-function StatusIcon({
-  status,
-  requestedByBuyer,
-}: {
-  status: string;
-  requestedByBuyer: boolean;
-}) {
-  const label = statusLabel(status, requestedByBuyer);
-  const [Glyph, tone] = isCancelOrder(status, requestedByBuyer)
-    ? [Ban, RED]
-    : status === "rejected"
-      ? [XCircle, RED]
-      : status === "cancelled"
-        ? [XCircle, GREY]
-        : status === "pending"
-          ? [Clock, "text-amber-700 border-amber-200 bg-amber-50"]
-          : status === "approved"
-            ? [CheckCircle2, "text-blue-700 border-blue-200 bg-blue-50"]
-            : status === "draft"
-              ? [FileText, GREY]
-              : [
-                  PackageCheck,
-                  "text-emerald-700 border-emerald-200 bg-emerald-50",
-                ];
-  return (
-    <span
-      title={label}
-      className={cn(
-        "inline-flex size-7 items-center justify-center rounded-md border",
-        tone,
-      )}
-    >
-      <Glyph aria-hidden="true" className="size-3.5" />
-      <span className="sr-only">{label}</span>
-    </span>
-  );
-}
-
-/** Plain status text; only cancels, rejections and pending get a colour. */
+/** Plain status text, no colours (list style, 2026-12-19). */
 function StatusText({
   status,
   requestedByBuyer,
@@ -731,19 +717,8 @@ function StatusText({
   requestedByBuyer: boolean;
   className?: string;
 }) {
-  const red = isCancelOrder(status, requestedByBuyer) || status === "rejected";
   return (
-    <span
-      className={cn(
-        "font-medium",
-        red
-          ? "text-red-700"
-          : status === "pending"
-            ? "text-amber-700"
-            : "text-foreground",
-        className,
-      )}
-    >
+    <span className={cn("font-medium text-foreground", className)}>
       {statusLabel(status, requestedByBuyer)}
     </span>
   );
@@ -768,6 +743,10 @@ function statusLabel(status: string, requestedByBuyer: boolean) {
       return "Pending";
     case "collected":
       return "Collected";
+    case "refunded":
+      return "Refunded";
+    case "adjusted":
+      return "Adjusted";
     case "draft":
       return "Draft";
     case "rejected":

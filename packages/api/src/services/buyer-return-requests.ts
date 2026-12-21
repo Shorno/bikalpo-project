@@ -671,6 +671,7 @@ export async function listBuyerReturnSources(buyerId: string) {
         invoiceNumber: inv.invoiceNumber,
         orderId: parent.id,
         orderNumber: parent.orderNumber,
+        supplierId: parent.warehouseId ?? "",
         supplierName: supplierName.get(parent.warehouseId ?? "") ?? "Supplier",
         amount: Number(inv.grandTotal) || 0,
         createdAt: inv.createdAt,
@@ -681,6 +682,7 @@ export async function listBuyerReturnSources(buyerId: string) {
       .map((row) => ({
         orderId: row.id,
         orderNumber: row.orderNumber,
+        supplierId: row.warehouseId ?? "",
         supplierName: supplierName.get(row.warehouseId ?? "") ?? "Supplier",
         amount: deliveredTotal.get(row.id) ?? 0,
         createdAt: row.createdAt,
@@ -702,6 +704,8 @@ export type SaveBuyerReturnDraftInput = {
   supplierId?: string;
   returnId?: number;
   returnRef?: string;
+  /** YYYY-MM-DD; the Date on Create Return. */
+  returnDate?: string;
   reason: BuyerReturnReason;
   notes?: string | null;
   attachments?: string[];
@@ -764,6 +768,7 @@ export async function saveBuyerReturnDraft(input: SaveBuyerReturnDraftInput) {
         totalAmount: total,
         notes: input.notes?.slice(0, 50) ?? null,
         attachments,
+        returnDate: input.returnDate ?? existing.returnDate,
         returnRef:
           input.returnRef?.trim() ||
           existing.returnRef ||
@@ -789,6 +794,7 @@ export async function saveBuyerReturnDraft(input: SaveBuyerReturnDraftInput) {
       status: "draft",
       notes: input.notes?.slice(0, 50) ?? null,
       attachments,
+      returnDate: input.returnDate ?? null,
       requestedByBuyer: true,
     })
     .returning();
@@ -876,6 +882,7 @@ export async function getBuyerReturnRequest(input: {
     returnId: row.id,
     returnNumber: returnNumber(row.id, row.createdAt),
     returnRef: row.returnRef ?? returnNumber(row.id, row.createdAt),
+    returnDate: row.returnDate ?? row.createdAt.toISOString().slice(0, 10),
     status: row.status,
     reason: row.reason,
     notes: row.notes,
@@ -1072,7 +1079,7 @@ export async function collectBuyerReturnRequest(input: {
         saleQty > 0 && baseQty > 0
           ? Math.round(((baseQty * qty) / saleQty) * 100) / 100
           : qty;
-      await tx
+      const [sellerStock] = await tx
         .insert(inventory)
         .values({
           ownerType: "warehouse",
@@ -1086,7 +1093,26 @@ export async function collectBuyerReturnRequest(input: {
             availableQty: sql`${inventory.availableQty}::numeric + ${sellerQty}`,
             updatedAt: new Date(),
           },
-        });
+        })
+        .returning({ availableQty: inventory.availableQty });
+      // The seller's side of the same return, in its stock history.
+      const lineValue = roundMoney(qty * Number(item.unitPrice));
+      await appendPurchaseInventoryMovement(tx, {
+        createdById: input.actorId,
+        idempotencyKey: `return:${input.returnId}:item:${item.orderItemId}:seller-collect`,
+        orderId: orderLine.orderId,
+        orderItemId: item.orderItemId,
+        ownerId: input.warehouseId,
+        ownerType: "warehouse",
+        quantity: sellerQty,
+        quantityAfter: sellerStock ? Number(sellerStock.availableQty) : null,
+        reason: "sale_return",
+        reference: row.returnRef ?? `RET-${input.returnId}`,
+        totalCost: lineValue,
+        unit: orderLine.inventoryUnit ?? orderLine.quantityUnit ?? "unit",
+        unitCost: sellerQty > 0 ? lineValue / sellerQty : 0,
+        variantId: orderLine.variantId,
+      });
       restocked += 1;
       // order_item.returned_qty is left alone: it counts units cancelled
       // before delivery. The collected return row records what came back.
@@ -1283,6 +1309,7 @@ export async function getSellerBuyerReturnRequest(input: {
     returnId: row.id,
     returnNumber: returnNumber(row.id, row.createdAt),
     returnRef: row.returnRef ?? returnNumber(row.id, row.createdAt),
+    returnDate: row.returnDate ?? row.createdAt.toISOString().slice(0, 10),
     status: row.status,
     reason: row.reason,
     notes: row.notes,

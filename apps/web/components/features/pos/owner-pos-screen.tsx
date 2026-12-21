@@ -94,10 +94,10 @@ function lineKey(line: { variantId: number; saleMode: SaleMode }) {
   return `${line.variantId}:${line.saleMode}`;
 }
 
-/** "12 KG cylinder" → "12KG": the size, as the client's document shows it. */
+/** "12 KG cylinder" → "12 KG": the size, as the client's POS layout shows it. */
 function variantSize(label: string) {
   const match = label.match(/(\d+(?:\.\d+)?)\s*([a-z]+)/i);
-  return match ? `${match[1]}${match[2].toUpperCase()}` : label;
+  return match ? `${match[1]} ${match[2].toUpperCase()}` : label;
 }
 
 type SelectedCustomer = {
@@ -239,6 +239,18 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
     selectedCustomer && !selectedCustomer.isDefault
       ? customerDueQuery.data
       : undefined;
+  // Client POS layout, page 3: after a customer is picked, alert their due.
+  const dueAlertedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!selectedCustomer || customerDue === undefined) return;
+    if (dueAlertedFor.current === selectedCustomer.id) return;
+    dueAlertedFor.current = selectedCustomer.id;
+    if (customerDue > 0) {
+      toast.warning(
+        `${selectedCustomer.name} has BDT ${formatMoney(customerDue)} due`,
+      );
+    }
+  }, [selectedCustomer, customerDue]);
 
   // No manual discount or VAT (client 2026-12-20): the discount is the best
   // automatic offer, worked out by the server; VAT is 0 for now.
@@ -381,8 +393,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
         paymentMethod,
         tenderedAmount: total,
         deliveryCharge,
-        transactionRef:
-          paymentMethod === "cash" ? undefined : transactionRef || undefined,
+        transactionRef: transactionRef || undefined,
         note: note || undefined,
         heldCartId: activeHeldCartId ?? undefined,
         items: previewItems,
@@ -572,7 +583,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
           <div>
             <p className="text-xs text-muted-foreground">Total Amount</p>
             <p className="text-lg font-semibold tabular-nums">
-              ৳{formatMoney(total)}
+              BDT {formatMoney(total)}
             </p>
           </div>
         </div>
@@ -686,7 +697,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                         {name}
                       </span>
                       <span className="block text-xs tabular-nums text-muted-foreground">
-                        ৳{formatMoney(held.total)}
+                        BDT {formatMoney(held.total)}
                       </span>
                     </button>
                     <Button
@@ -747,7 +758,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                     </span>
                     <span className="mt-auto flex items-center justify-between gap-2 pt-3">
                       <span className="whitespace-nowrap text-sm font-semibold tabular-nums">
-                        ৳{formatMoney(card.price)}
+                        BDT {formatMoney(card.price)}
                       </span>
                       <PlusCircle className="size-5 shrink-0 text-muted-foreground" />
                     </span>
@@ -833,7 +844,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                         </button>
                       </div>
                       <span className="text-right text-xs tabular-nums text-muted-foreground">
-                        {line.quantity} {line.unitLabel} / ৳
+                        {line.quantity} {line.unitLabel} / BDT{" "}
                         {formatMoney(line.unitPrice)}
                       </span>
                     </div>
@@ -919,6 +930,14 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                   </Command>
                 </PopoverContent>
               </Popover>
+              {/* The picked customer's due beside the field (client POS
+                  layout: "850.00 Due"); nothing when they owe nothing. */}
+              {customerDue !== undefined && customerDue > 0 ? (
+                <span className="shrink-0 text-right text-sm leading-tight font-medium tabular-nums text-amber-700 dark:text-amber-400">
+                  {formatMoney(customerDue)}
+                  <span className="block text-xs">Due</span>
+                </span>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -931,25 +950,6 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                 <UserPlus className="size-4" />
               </Button>
             </div>
-            {customerDue !== undefined && (
-              <div
-                className={cn(
-                  "mt-2 flex items-center justify-between rounded-md px-3 py-2 text-sm",
-                  customerDue > 0
-                    ? "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                    : "text-muted-foreground",
-                )}
-              >
-                <span>
-                  {customerDue > 0 ? "This customer has a due" : "No due"}
-                </span>
-                {customerDue > 0 && (
-                  <span className="font-medium tabular-nums">
-                    ৳{formatMoney(customerDue)} Due
-                  </span>
-                )}
-              </div>
-            )}
           </div>
 
           <div className="space-y-0.5 border-y py-3 text-sm">
@@ -987,7 +987,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                 />
               ) : (
                 <span className="tabular-nums text-muted-foreground">
-                  ৳{formatMoney(0)}
+                  BDT {formatMoney(0)}
                 </span>
               )}
             </div>
@@ -1049,20 +1049,18 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
             </div>
           )}
 
-          {/* A transaction number only for Bank and Online Payment. */}
-          {paymentMethod !== "cash" && (
-            <div>
-              <Label htmlFor="pos-ref" className="mb-1.5 block text-xs">
-                Reference
-              </Label>
-              <Input
-                id="pos-ref"
-                value={transactionRef}
-                onChange={(event) => setTransactionRef(event.target.value)}
-                placeholder="Transaction number (optional)"
-              />
-            </div>
-          )}
+          {/* Reference beside the payment, always shown (client POS layout). */}
+          <div>
+            <Label htmlFor="pos-ref" className="mb-1.5 block text-xs">
+              Reference
+            </Label>
+            <Input
+              id="pos-ref"
+              value={transactionRef}
+              onChange={(event) => setTransactionRef(event.target.value)}
+              placeholder="Reference (optional)"
+            />
+          </div>
 
           <div className="flex gap-2">
             <Button
@@ -1184,7 +1182,7 @@ function SummaryRow({
     >
       <span>{label}</span>
       <span className="tabular-nums">
-        {value < 0 ? "− " : ""}৳{formatMoney(Math.abs(value))}
+        {value < 0 ? "− " : ""}BDT {formatMoney(Math.abs(value))}
       </span>
     </div>
   );

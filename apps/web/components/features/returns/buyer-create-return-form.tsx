@@ -8,6 +8,7 @@ import {
   FileUp,
   Loader2,
   X,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -137,6 +138,15 @@ function AttachmentPicker({
   );
 }
 
+/** The client's form marks required fields with an asterisk. */
+function Required() {
+  return (
+    <span aria-hidden="true" className="text-destructive">
+      *
+    </span>
+  );
+}
+
 const REASONS = [
   { value: "damaged", label: "Damaged" },
   { value: "wrong_item", label: "Wrong item" },
@@ -172,6 +182,7 @@ type PickerOption = {
 
 /** Searchable: a buyer can have many delivered invoices and orders. */
 function SourcePicker({
+  id = "return-source",
   options,
   value,
   onChange,
@@ -179,6 +190,7 @@ function SourcePicker({
   loading,
   disabled,
 }: {
+  id?: string;
   options: PickerOption[];
   value: string | null;
   onChange: (value: string) => void;
@@ -192,17 +204,17 @@ function SourcePicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          id="return-source"
+          id={id}
           type="button"
           variant="outline"
           role="combobox"
           aria-expanded={open}
           disabled={disabled || loading}
-          className="w-full justify-between font-normal sm:max-w-md"
+          className="w-full justify-between font-normal"
         >
           <span className={cn("truncate", !picked && "text-muted-foreground")}>
             {picked
-              ? `${picked.title} · ${picked.detail}`
+              ? [picked.title, picked.detail].filter(Boolean).join(" · ")
               : loading
                 ? "Loading…"
                 : placeholder}
@@ -242,9 +254,11 @@ function SourcePicker({
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{row.title}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {row.detail}
-                    </p>
+                    {row.detail ? (
+                      <p className="truncate text-xs text-muted-foreground">
+                        {row.detail}
+                      </p>
+                    ) : null}
                   </div>
                   {row.amount != null ? (
                     <span className="shrink-0 tabular-nums">
@@ -283,6 +297,14 @@ export function BuyerCreateReturnForm({
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<SourceKind>("invoice");
   const [pickedId, setPickedId] = useState<string | null>(null);
+  // Name on the client's form: the supplier, searchable; it narrows the
+  // invoice and order lists, and picking one of those fills it in.
+  const [supplierId, setSupplierId] = useState<string | null>(null);
+  const [returnDate, setReturnDate] = useState(() =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(
+      new Date(),
+    ),
+  );
   const [returnRef, setReturnRef] = useState("");
   const [reason, setReason] = useState<Reason>("damaged");
   const [notes, setNotes] = useState("");
@@ -300,7 +322,9 @@ export function BuyerCreateReturnForm({
     const day = (value: string | Date) =>
       new Date(value).toLocaleDateString("en-GB");
     if (kind === "invoice") {
-      return data.invoices.map((row) => ({
+      return data.invoices
+        .filter((row) => !supplierId || row.supplierId === supplierId)
+        .map((row) => ({
         value: String(row.invoiceId),
         title: row.invoiceNumber,
         detail: `${row.orderNumber} · ${row.supplierName} · ${day(row.createdAt)}`,
@@ -309,7 +333,9 @@ export function BuyerCreateReturnForm({
       }));
     }
     if (kind === "order") {
-      return data.orders.map((row) => ({
+      return data.orders
+        .filter((row) => !supplierId || row.supplierId === supplierId)
+        .map((row) => ({
         value: String(row.orderId),
         title: row.orderNumber,
         detail: `${row.supplierName} · ${day(row.createdAt)}`,
@@ -324,7 +350,19 @@ export function BuyerCreateReturnForm({
       amount: null,
       search: row.name,
     }));
-  }, [sources.data, kind]);
+  }, [sources.data, kind, supplierId]);
+
+  const supplierOptions = useMemo<PickerOption[]>(
+    () =>
+      (sources.data?.suppliers ?? []).map((row) => ({
+        value: row.supplierId,
+        title: row.name,
+        detail: "",
+        amount: null,
+        search: row.name,
+      })),
+    [sources.data],
+  );
 
   const existing = useQuery({
     ...orpc.shopOwner.getBuyerReturnRequest.queryOptions({
@@ -345,6 +383,7 @@ export function BuyerCreateReturnForm({
             : reference.supplierId,
       );
       setReturnRef(existing.data.returnRef);
+      setReturnDate(existing.data.returnDate);
       setNotes(existing.data.notes ?? "");
       setAttachments(existing.data.attachments);
       const next: LineState = {};
@@ -361,13 +400,15 @@ export function BuyerCreateReturnForm({
   }, [existing.data]);
 
   const sourceInput =
-    pickedId == null
-      ? null
-      : kind === "invoice"
-        ? { invoiceId: Number(pickedId) }
-        : kind === "order"
-          ? { orderId: Number(pickedId) }
-          : { supplierId: pickedId };
+    kind === "none"
+      ? supplierId
+        ? { supplierId }
+        : null
+      : pickedId == null
+        ? null
+        : kind === "invoice"
+          ? { invoiceId: Number(pickedId) }
+          : { orderId: Number(pickedId) };
 
   const catalogQuery = useQuery({
     ...orpc.shopOwner.getReturnCatalog.queryOptions({
@@ -406,6 +447,7 @@ export function BuyerCreateReturnForm({
       ...sourceInput,
       returnId,
       returnRef: returnRef.trim() || undefined,
+      returnDate: returnDate || undefined,
       reason,
       notes: notes.trim() || undefined,
       attachments: attachments.length ? attachments : undefined,
@@ -453,7 +495,9 @@ export function BuyerCreateReturnForm({
     mutationFn: () =>
       orpc.shopOwner.cancelBuyerReturnRequest.call({ returnId: returnId! }),
     onSuccess: async () => {
-      toast.success("Return cancelled");
+      toast.success(
+        existing.data?.status === "draft" ? "Draft deleted" : "Return cancelled",
+      );
       await invalidate();
       router.push("/dashboard/purchase-returns");
     },
@@ -487,6 +531,93 @@ export function BuyerCreateReturnForm({
         </p>
       </div>
 
+      {/* The client's form (return.pdf): Name, Date, Return Ref, Reason. */}
+      {returnId == null || existing.data ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="return-name">
+              Name <Required />
+            </Label>
+            {returnId == null ? (
+              <SourcePicker
+                id="return-name"
+                options={supplierOptions}
+                value={supplierId}
+                onChange={(value) => {
+                  setSupplierId(value);
+                  const picked =
+                    kind === "invoice"
+                      ? sources.data?.invoices.find(
+                          (row) => String(row.invoiceId) === pickedId,
+                        )
+                      : kind === "order"
+                        ? sources.data?.orders.find(
+                            (row) => String(row.orderId) === pickedId,
+                          )
+                        : null;
+                  if (kind === "none" || picked?.supplierId !== value) {
+                    setPickedId(null);
+                    setLines({});
+                  }
+                }}
+                placeholder="Search supplier"
+                loading={sources.isLoading}
+                disabled={locked}
+              />
+            ) : (
+              <Input
+                id="return-name"
+                value={catalog?.supplier.name ?? ""}
+                readOnly
+              />
+            )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="return-date">Date</Label>
+            <Input
+              id="return-date"
+              type="date"
+              value={returnDate}
+              onChange={(event) => setReturnDate(event.target.value)}
+              readOnly={locked}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="return-ref">
+              Return Ref <Required />
+            </Label>
+            <Input
+              id="return-ref"
+              value={returnRef}
+              onChange={(event) => setReturnRef(event.target.value)}
+              readOnly={locked}
+              placeholder="Return reference"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="return-reason">
+              Reason <Required />
+            </Label>
+            <Select
+              value={reason}
+              onValueChange={(value) => setReason(value as Reason)}
+              disabled={locked}
+            >
+              <SelectTrigger id="return-reason" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {REASONS.map((row) => (
+                  <SelectItem key={row.value} value={row.value}>
+                    {row.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      ) : null}
+
       {returnId == null ? (
         <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
           <div className="space-y-2">
@@ -511,32 +642,38 @@ export function BuyerCreateReturnForm({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="return-source">
-              {kind === "invoice"
-                ? "Invoice"
-                : kind === "order"
-                  ? "Order"
-                  : "Supplier"}
-            </Label>
-            <SourcePicker
-              options={options}
-              value={pickedId}
-              onChange={(value) => {
-                setPickedId(value);
-                setLines({});
-              }}
-              placeholder={
-                kind === "invoice"
-                  ? "Pick a delivered invoice"
-                  : kind === "order"
-                    ? "Pick an order"
-                    : "Pick a supplier"
-              }
-              loading={sources.isLoading}
-              disabled={locked}
-            />
-          </div>
+          {kind !== "none" ? (
+            <div className="space-y-2">
+              <Label htmlFor="return-source">
+                {kind === "invoice" ? "Invoice" : "Order"}
+              </Label>
+              <SourcePicker
+                options={options}
+                value={pickedId}
+                onChange={(value) => {
+                  setPickedId(value);
+                  setLines({});
+                  // Picking an invoice or order fills in its supplier.
+                  const row =
+                    kind === "invoice"
+                      ? sources.data?.invoices.find(
+                          (item) => String(item.invoiceId) === value,
+                        )
+                      : sources.data?.orders.find(
+                          (item) => String(item.orderId) === value,
+                        );
+                  if (row?.supplierId) setSupplierId(row.supplierId);
+                }}
+                placeholder={
+                  kind === "invoice"
+                    ? "Pick a delivered invoice"
+                    : "Pick an order"
+                }
+                loading={sources.isLoading}
+                disabled={locked}
+              />
+            </div>
+          ) : null}
         </div>
       ) : existing.data ? (
         <div className="space-y-2 sm:max-w-md">
@@ -547,61 +684,28 @@ export function BuyerCreateReturnForm({
 
       {catalog ? (
         <>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Name</Label>
-              <Input value={catalog.supplier.name} readOnly />
-            </div>
-            <div className="space-y-2">
-              <Label>Date</Label>
-              <Input
-                value={new Date(catalog.date).toLocaleDateString("en-GB")}
-                readOnly
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Return Ref</Label>
-              <Input
-                value={returnRef}
-                onChange={(event) => setReturnRef(event.target.value)}
-                readOnly={locked}
-                placeholder="Return reference"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Reason</Label>
-              <Select
-                value={reason}
-                onValueChange={(value) => setReason(value as Reason)}
-                disabled={locked}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {REASONS.map((row) => (
-                    <SelectItem key={row.value} value={row.value}>
-                      {row.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
+          <h2 className="text-sm font-semibold">Item Entry</h2>
           <div className="overflow-hidden rounded-lg border">
             <Table className={isMobile ? "table-fixed text-xs" : undefined}>
-              {!isMobile ? (
+              {isMobile ? (
+                <TableHeader>
+                  <TableRow className="bg-muted/40">
+                    <TableHead>Product</TableHead>
+                    <TableHead>Size</TableHead>
+                    <TableHead className="text-right">Return</TableHead>
+                  </TableRow>
+                </TableHeader>
+              ) : (
                 <TableHeader>
                   <TableRow className="bg-muted/40">
                     <TableHead>Product ID</TableHead>
                     <TableHead>Product</TableHead>
                     <TableHead>Variant</TableHead>
-                    <TableHead className="text-right">Ordered</TableHead>
+                    <TableHead className="text-right">Order</TableHead>
                     <TableHead className="text-right w-24">Return</TableHead>
                   </TableRow>
                 </TableHeader>
-              ) : null}
+              )}
               <TableBody>
                 {catalog.lines.map((line) => (
                   <TableRow key={line.orderItemId}>
@@ -713,10 +817,25 @@ export function BuyerCreateReturnForm({
             )}
           >
             <Button variant="outline" asChild>
-              <Link href="/dashboard/purchase-returns">Back</Link>
+              <Link href="/dashboard/purchase-returns">Cancel</Link>
             </Button>
             {!locked ? (
               <>
+                {existing.data?.status === "draft" ? (
+                  <Button
+                    variant="outline"
+                    className="text-destructive"
+                    disabled={pending}
+                    onClick={() => {
+                      if (window.confirm("Delete this draft return?")) {
+                        cancelReq.mutate();
+                      }
+                    }}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete
+                  </Button>
+                ) : null}
                 <Button
                   variant="secondary"
                   disabled={pending}
@@ -733,6 +852,10 @@ export function BuyerCreateReturnForm({
                 <Button
                   disabled={pending}
                   onClick={() => {
+                    if (!returnRef.trim()) {
+                      toast.error("Enter a Return Ref");
+                      return;
+                    }
                     const payload = buildPayload();
                     if (payload) submit.mutate(payload);
                   }}
@@ -760,8 +883,9 @@ export function BuyerCreateReturnForm({
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : returnId == null ? (
         <p className="text-sm text-muted-foreground">
-          Choose {kindLabel === "supplier" ? "a" : "an"} {kindLabel} to start a
-          return.
+          {kind === "none"
+            ? "Choose a supplier by Name to start a return."
+            : `Choose an ${kindLabel} to start a return.`}
         </p>
       ) : null}
     </div>
