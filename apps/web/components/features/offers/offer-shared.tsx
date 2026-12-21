@@ -223,6 +223,7 @@ function templateFromDetail(detail: OfferDetail): OfferTemplate {
     name: snapshot.name,
     type: detail.offerType as OfferType,
     typeLabel: detail.typeLabel,
+    orderTotal: detail.orderTotal,
     description: snapshot.description ?? "",
     benefitType: snapshot.benefitType,
     benefitValue: snapshot.benefitValue,
@@ -303,6 +304,8 @@ export function OfferFormSteps({
     (item) => item.id === form.categoryId,
   );
   const isBuyXGetY = template?.type === "buy_x_get_y";
+  // An Order Total template (item 17): whole store, minimum order required.
+  const isOrderTotal = Boolean(template?.orderTotal);
   const unavailableTemplateProducts =
     isBuyXGetY && !readOnly
       ? [...template.buyProducts, ...template.getProducts].filter(
@@ -513,10 +516,15 @@ export function OfferFormSteps({
                 { value: "category", label: "Category" },
                 { value: "all_products", label: "All Products" },
               ]}
-              value={form.applyTo}
-              disabled={readOnly}
+              value={isOrderTotal ? "all_products" : form.applyTo}
+              disabled={readOnly || isOrderTotal}
               onChange={(applyTo) => update({ applyTo: applyTo as ApplyTo })}
             />
+            {isOrderTotal ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                An Order Total offer covers the whole store.
+              </p>
+            ) : null}
             {form.applyTo === "product" && (
               <div className="mt-5">
                 <FieldLabel>Select Product</FieldLabel>
@@ -603,10 +611,14 @@ export function OfferFormSteps({
             onChange={(minimumQuantity) => update({ minimumQuantity })}
           />
           <FormInput
-            label="Minimum Order Amount (৳, Optional)"
+            label={
+              isOrderTotal
+                ? "Minimum Order Amount (৳)"
+                : "Minimum Order Amount (৳, Optional)"
+            }
             type="number"
             value={form.minimumOrderAmount}
-            placeholder="No minimum"
+            placeholder={isOrderTotal ? "10000" : "No minimum"}
             disabled={readOnly}
             onChange={(minimumOrderAmount) => update({ minimumOrderAmount })}
           />

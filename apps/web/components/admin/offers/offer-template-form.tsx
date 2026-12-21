@@ -14,6 +14,7 @@ import {
   Loader2,
   Package,
   Plus,
+  Receipt,
   Search,
   Settings2,
   ShoppingBasket,
@@ -95,7 +96,7 @@ function getVariantName(variant: CatalogVariant) {
     .join(" · ");
 }
 
-type OfferType = "discount" | "cashback" | "combo";
+type OfferType = "discount" | "cashback" | "combo" | "order_total";
 type BenefitType =
   | "free_product"
   | "percentage_discount"
@@ -165,6 +166,13 @@ const offerTypes = [
     value: "combo" as const,
     title: "Combo",
     icon: Gift,
+  },
+  // Order ৳X or more, get ৳Y or Y% off the whole store (client
+  // 2026-12-20, item 17).
+  {
+    value: "order_total" as const,
+    title: "Order Total",
+    icon: Receipt,
   },
 ];
 
@@ -287,8 +295,21 @@ export function OfferTemplateForm({
           ? "cashback_amount"
           : type === "discount"
             ? "percentage_discount"
-            : "free_product",
+            : type === "order_total"
+              ? "fixed_discount"
+              : "free_product",
       benefitValue: type === "combo" ? "" : current.benefitValue,
+      // An order total offer always covers the whole store.
+      ...(type === "order_total"
+        ? {
+            applyOn: "full_store" as const,
+            targetKey: "",
+            minimumOrderAmount:
+              toNumber(current.minimumOrderAmount) > 0
+                ? current.minimumOrderAmount
+                : "",
+          }
+        : {}),
     }));
   };
 
@@ -330,6 +351,10 @@ export function OfferTemplateForm({
       toNumber(form.benefitValue) <= 0
     ) {
       toast.error("Enter a benefit value greater than zero");
+      return;
+    }
+    if (form.type === "order_total" && toNumber(form.minimumOrderAmount) <= 0) {
+      toast.error("Enter the minimum order amount");
       return;
     }
     if (
@@ -478,7 +503,7 @@ export function OfferTemplateForm({
 
               <div className="mt-5">
                 <Label>Offer type</Label>
-                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                   {offerTypes.map((type) => {
                     const Icon = type.icon;
                     const selected = form.type === type.value;
@@ -637,8 +662,21 @@ export function OfferTemplateForm({
               </FormSection>
             ) : (
               <FormSection icon={Banknote} title="Benefit logic">
-                {form.type === "discount" ? (
+                {form.type === "discount" || form.type === "order_total" ? (
                   <>
+                    {form.type === "order_total" ? (
+                      <div className="mb-4">
+                        <BenefitValueField
+                          label="When the order total is at least"
+                          prefix="৳"
+                          value={form.minimumOrderAmount}
+                          onChange={(value) =>
+                            setField("minimumOrderAmount", value)
+                          }
+                          placeholder="10000"
+                        />
+                      </div>
+                    ) : null}
                     <RadioGroup
                       value={form.benefitType}
                       onValueChange={(value) =>
@@ -688,64 +726,74 @@ export function OfferTemplateForm({
               </FormSection>
             )}
 
-            <FormSection icon={Store} title="Applicable scope">
-              <RadioGroup
-                value={form.applyOn}
-                onValueChange={(value) => {
-                  setField("applyOn", value as ApplyOn);
-                  setField("targetKey", "");
-                }}
-                className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
-              >
-                <RadioChoice value="product" label="Product" />
-                <RadioChoice value="category" label="Category" />
-                <RadioChoice value="full_store" label="Full store" />
-              </RadioGroup>
+            {form.type === "order_total" ? (
+              <FormSection icon={Store} title="Applicable scope">
+                <div className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <ArrowRight className="mt-0.5 size-4 shrink-0" />
+                  An order total offer covers the whole store: the discount
+                  comes off the order once its total reaches the minimum.
+                </div>
+              </FormSection>
+            ) : (
+              <FormSection icon={Store} title="Applicable scope">
+                <RadioGroup
+                  value={form.applyOn}
+                  onValueChange={(value) => {
+                    setField("applyOn", value as ApplyOn);
+                    setField("targetKey", "");
+                  }}
+                  className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+                >
+                  <RadioChoice value="product" label="Product" />
+                  <RadioChoice value="category" label="Category" />
+                  <RadioChoice value="full_store" label="Full store" />
+                </RadioGroup>
 
-              <div className="mt-4 space-y-1.5">
-                <Label>Target selection</Label>
-                {form.type === "combo" && form.comboRule === "buy_x_get_y" ? (
-                  <div className="flex items-start gap-2 py-2 text-sm text-muted-foreground">
-                    <ArrowRight className="mt-0.5 size-4 shrink-0" />
-                    Target products are derived from the Buy product slots
-                    above.
-                  </div>
-                ) : form.applyOn === "full_store" ? (
-                  <div className="flex items-start gap-2 py-2 text-sm text-muted-foreground">
-                    <ArrowRight className="mt-0.5 size-4 shrink-0" />
-                    No target selection is required for a full-store template.
-                  </div>
-                ) : (
-                  <Select
-                    value={form.targetKey}
-                    onValueChange={(value) => setField("targetKey", value)}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder={`Select ${form.applyOn}`} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {form.applyOn === "product"
-                        ? products.map((product) => (
-                            <SelectItem
-                              key={product.id}
-                              value={`product:${product.id}`}
-                            >
-                              {product.name}
-                            </SelectItem>
-                          ))
-                        : categories.map((category) => (
-                            <SelectItem
-                              key={category.id}
-                              value={`category:${category.id}`}
-                            >
-                              {category.name}
-                            </SelectItem>
-                          ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-            </FormSection>
+                <div className="mt-4 space-y-1.5">
+                  <Label>Target selection</Label>
+                  {form.type === "combo" && form.comboRule === "buy_x_get_y" ? (
+                    <div className="flex items-start gap-2 py-2 text-sm text-muted-foreground">
+                      <ArrowRight className="mt-0.5 size-4 shrink-0" />
+                      Target products are derived from the Buy product slots
+                      above.
+                    </div>
+                  ) : form.applyOn === "full_store" ? (
+                    <div className="flex items-start gap-2 py-2 text-sm text-muted-foreground">
+                      <ArrowRight className="mt-0.5 size-4 shrink-0" />
+                      No target selection is required for a full-store template.
+                    </div>
+                  ) : (
+                    <Select
+                      value={form.targetKey}
+                      onValueChange={(value) => setField("targetKey", value)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder={`Select ${form.applyOn}`} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {form.applyOn === "product"
+                          ? products.map((product) => (
+                              <SelectItem
+                                key={product.id}
+                                value={`product:${product.id}`}
+                              >
+                                {product.name}
+                              </SelectItem>
+                            ))
+                          : categories.map((category) => (
+                              <SelectItem
+                                key={category.id}
+                                value={`category:${category.id}`}
+                              >
+                                {category.name}
+                              </SelectItem>
+                            ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+              </FormSection>
+            )}
 
             <FormSection icon={Users} title="Target users">
               <div className="grid gap-2 sm:grid-cols-2">
@@ -809,13 +857,15 @@ export function OfferTemplateForm({
 
             <FormSection icon={Settings2} title="Usage rules & limitations">
               <div className="grid gap-4 sm:grid-cols-3">
-                <NumberField
-                  label="Min order amount"
-                  prefix="৳"
-                  value={form.minimumOrderAmount}
-                  onChange={(value) => setField("minimumOrderAmount", value)}
-                  min="0"
-                />
+                {form.type === "order_total" ? null : (
+                  <NumberField
+                    label="Min order amount"
+                    prefix="৳"
+                    value={form.minimumOrderAmount}
+                    onChange={(value) => setField("minimumOrderAmount", value)}
+                    min="0"
+                  />
+                )}
                 <NumberField
                   label="Max usage per user"
                   value={form.maxUsePerCustomer}

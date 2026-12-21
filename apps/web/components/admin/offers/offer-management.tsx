@@ -54,6 +54,7 @@ const typeLabels: Record<string, string> = {
   discount: "Discount",
   cashback: "Cashback",
   combo: "Combo",
+  order_total: "Order Total",
 };
 
 const statusStyles: Record<string, string> = {
@@ -93,6 +94,13 @@ function benefitLabel(template: OfferTemplate) {
   }
   if (template.benefitType === "cashback_amount") {
     return `৳${Number(template.benefitValue).toLocaleString("en-BD")} back`;
+  }
+  if (template.type === "order_total") {
+    const off =
+      template.benefitType === "percentage_discount"
+        ? `${Number(template.benefitValue)}% off`
+        : `৳${Number(template.benefitValue ?? 0).toLocaleString("en-BD")} off`;
+    return `${off} on orders of ৳${Number(template.minimumOrderAmount).toLocaleString("en-BD")}+`;
   }
   if (template.benefitType === "percentage_discount") {
     return `${Number(template.benefitValue)}% off`;
@@ -318,6 +326,7 @@ export function OfferManagement() {
                   <SelectItem value={ALL}>All types</SelectItem>
                   <SelectItem value="discount">Discount</SelectItem>
                   <SelectItem value="cashback">Cashback</SelectItem>
+                  <SelectItem value="order_total">Order Total</SelectItem>
                   <SelectItem value="combo">Combo</SelectItem>
                 </SelectContent>
               </Select>

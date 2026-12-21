@@ -24,7 +24,9 @@ const offerTemplateSchema = z
     code: z.string().trim().min(3).max(40).optional(),
     name: z.string().trim().min(3, "Offer name must be at least 3 characters"),
     description: z.string().trim().max(2000).optional().default(""),
-    type: z.enum(["discount", "cashback", "combo"]),
+    // order_total: order ৳X or more, get ৳Y (or Y%) off the whole store
+    // (client 2026-12-20, item 17).
+    type: z.enum(["discount", "cashback", "combo", "order_total"]),
     comboRule: z.enum(["buy_x_get_y", "fixed_discount"]).nullable().optional(),
     buyProducts: z.array(templateProductSchema).default([]),
     getProducts: z.array(templateProductSchema).default([]),
@@ -87,6 +89,25 @@ const offerTemplateSchema = z
         message: "Enter a benefit value greater than zero",
       });
     }
+    if (value.type === "order_total") {
+      if (!(value.minimumOrderAmount > 0)) {
+        context.addIssue({
+          code: "custom",
+          path: ["minimumOrderAmount"],
+          message: "Enter the minimum order amount",
+        });
+      }
+      if (
+        value.benefitType !== "fixed_discount" &&
+        value.benefitType !== "percentage_discount"
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["benefitType"],
+          message: "An order total offer gives a flat or % discount",
+        });
+      }
+    }
     if (value.startDate && value.endDate) {
       if (new Date(value.endDate) <= new Date(value.startDate)) {
         context.addIssue({
@@ -128,8 +149,9 @@ const toDatabaseValues = (input: z.infer<typeof offerTemplateSchema>) => ({
   benefitType: input.benefitType,
   benefitValue:
     input.benefitValue == null ? null : input.benefitValue.toFixed(2),
-  applyOn: input.applyOn,
-  targetSelection: input.targetSelection,
+  // An order total offer covers the whole store.
+  applyOn: input.type === "order_total" ? "full_store" : input.applyOn,
+  targetSelection: input.type === "order_total" ? [] : input.targetSelection,
   targetRetailers: input.targetRetailers,
   targetWholesalers: input.targetWholesalers,
   applyLocations: input.applyLocations,

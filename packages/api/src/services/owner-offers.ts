@@ -155,13 +155,44 @@ function supportedType(
   if (template.type === "combo" && template.comboRule === "buy_x_get_y") {
     return "buy_x_get_y";
   }
-  if (template.type !== "discount") return null;
+  // An Order Total template (item 17) runs as a flat or % offer on the
+  // whole store with a minimum order.
+  if (template.type !== "discount" && template.type !== "order_total") {
+    return null;
+  }
   if (template.benefitType === "percentage_discount") return "percentage";
   if (template.benefitType === "fixed_discount") return "flat";
   return null;
 }
 
-function typeLabel(type: SupportedType) {
+/** Whether an offer or template is the Admin's Order Total kind (item 17). */
+function isOrderTotal(templateType: string | null | undefined) {
+  return templateType === "order_total";
+}
+
+/**
+ * An Order Total offer must cover the whole store and name its minimum
+ * order; returns the input with the whole store chosen.
+ */
+function orderTotalInput<T extends z.infer<typeof editableOfferSchema>>(
+  input: T,
+): T {
+  if (!(input.minimumOrderAmount > 0)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Enter the minimum order amount",
+    });
+  }
+  return {
+    ...input,
+    applyTo: "all_products",
+    productId: null,
+    variantId: null,
+    categoryId: null,
+  };
+}
+
+function typeLabel(type: SupportedType, templateType?: string | null) {
+  if (isOrderTotal(templateType)) return "Order Total";
   if (type === "percentage") return "% Discount";
   if (type === "flat") return "Flat Discount";
   return "Buy X Get Y";
@@ -614,7 +645,8 @@ export async function getOfferCreationOptions(owner: OfferOwner) {
       id: template.id,
       name: template.name,
       type,
-      typeLabel: typeLabel(type),
+      typeLabel: typeLabel(type, template.type),
+      orderTotal: isOrderTotal(template.type),
       description: template.description ?? "",
       benefitType: template.benefitType,
       benefitValue: template.benefitValue,
@@ -754,7 +786,10 @@ export async function getOfferDashboard(
       productName: productListName(offer),
       offer: offerListLabel(offer),
       type: offer.offerType as SupportedType,
-      typeLabel: typeLabel(offer.offerType as SupportedType),
+      typeLabel: typeLabel(
+        offer.offerType as SupportedType,
+        offer.templateSnapshot.type,
+      ),
       discount: discountSummary(offer),
       startDate: offer.startDate,
       endDate: offer.endDate,
@@ -779,7 +814,11 @@ export async function getOfferDetail(owner: OfferOwner, id: number) {
   return {
     ...offer,
     status: currentStatus(offer),
-    typeLabel: typeLabel(offer.offerType as SupportedType),
+    typeLabel: typeLabel(
+      offer.offerType as SupportedType,
+      offer.templateSnapshot.type,
+    ),
+    orderTotal: isOrderTotal(offer.templateSnapshot.type),
     product: productSummary(offer),
     discount: discountSummary(offer),
     applicableTo:
@@ -794,8 +833,9 @@ export async function getOfferDetail(owner: OfferOwner, id: number) {
 
 export async function createOffer(
   owner: OfferOwner,
-  input: z.infer<typeof createOfferInputSchema>,
+  rawInput: z.infer<typeof createOfferInputSchema>,
 ) {
+  let input = rawInput;
   const template = await db.query.offerTemplate.findFirst({
     where: and(
       eq(offerTemplate.id, input.templateId),
@@ -820,6 +860,7 @@ export async function createOffer(
       message: `This template is not supported for ${audience} offers`,
     });
   }
+  if (isOrderTotal(template.type)) input = orderTotalInput(input);
   assertDiscountValue(offerType, input.discountValue);
   const resolvedComboProducts =
     offerType === "buy_x_get_y"
@@ -899,6 +940,9 @@ export async function updateOffer(
   input: z.infer<typeof updateOfferInputSchema>,
 ) {
   const existing = await findOwnedOffer(owner, input.id);
+  if (isOrderTotal(existing.templateSnapshot.type)) {
+    input = { ...input, data: orderTotalInput(input.data) };
+  }
   assertDiscountValue(
     existing.offerType as SupportedType,
     input.data.discountValue,
