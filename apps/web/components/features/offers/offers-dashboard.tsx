@@ -1,7 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
+  BarChart3,
   Eye,
   Loader2,
   Megaphone,
@@ -46,6 +48,17 @@ import {
   SummaryLine,
   useOfferCustomers,
 } from "./offer-shared";
+import { OfferDataTable } from "./offer-data-table";
+import { OfferPerformanceDialog } from "./offer-performance";
+
+type OfferListRow = {
+  id: number;
+  templateName: string;
+  name: string;
+  productName: string;
+  offer: string;
+  status: OfferStatus;
+};
 
 const ALL = "all";
 
@@ -75,6 +88,7 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
   const { basePath, listSubtitle } = OFFER_PORTALS[portal];
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [performanceId, setPerformanceId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(ALL);
   const [type, setType] = useState(ALL);
@@ -112,6 +126,58 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
   });
 
   const data = dashboardQuery.data;
+  const columns: ColumnDef<OfferListRow>[] = [
+    {
+      id: "template",
+      header: "Template Name",
+      meta: { width: "32%", mobileWidth: "37%" },
+      cell: ({ row }) => (
+        <>
+          <div className="font-medium">{row.original.templateName}</div>
+        </>
+      ),
+    },
+    {
+      id: "product",
+      header: "Product Name",
+      meta: { width: "30%", mobileWidth: "33%" },
+      cell: ({ row }) => row.original.productName,
+    },
+    {
+      id: "offer",
+      header: "Offer",
+      meta: {
+        width: "20%",
+        mobileWidth: "22%",
+        className: "font-medium tabular-nums",
+      },
+      cell: ({ row }) => row.original.offer,
+    },
+    {
+      id: "action",
+      header: () =>
+        isMobile ? <span className="sr-only">Status</span> : "Action",
+      meta: { width: "18%", mobileWidth: "8%", className: "text-right" },
+      cell: ({ row }) => (
+        <span className="flex items-center justify-end gap-2">
+          <StatusDot status={row.original.status} />
+          {/* Phone: tapping the row opens the View (client 2026-12-21). */}
+          {isMobile ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={(event) => {
+                event.stopPropagation();
+                setSelectedId(row.original.id);
+              }}
+            >
+              View
+            </Button>
+          )}
+        </span>
+      ),
+    },
+  ];
   return (
     <div className="space-y-5 pb-10">
       <header className="overflow-hidden rounded-xl border bg-card">
@@ -175,101 +241,16 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
         />
       </CatalogFilterPanel>
 
-      <section className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <div>
-            <h2 className="text-sm font-semibold">Offer list</h2>
-            <p className="text-xs text-muted-foreground">{listSubtitle}</p>
-          </div>
-          <span className="font-mono text-xs tabular-nums text-muted-foreground">
-            {data?.offers.length ?? 0} result
-            {data?.offers.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        {/* Four columns per the client's offer list (2026-12-21): Template
-            Name · Product Name · Offer · Action (status dot + View). */}
-        <table
-          className={cn(
-            "w-full table-fixed text-sm",
-            isMobile && "text-xs [&_td]:px-2 [&_th]:px-2",
-          )}
-        >
-          <colgroup>
-            <col className={isMobile ? "w-[37%]" : "w-[32%]"} />
-            <col className={isMobile ? "w-[33%]" : "w-[30%]"} />
-            <col className={isMobile ? "w-[22%]" : "w-[20%]"} />
-            <col className={isMobile ? "w-[8%]" : "w-[18%]"} />
-          </colgroup>
-          <thead className="border-b bg-muted/30 text-left text-xs text-muted-foreground">
-            <tr>
-              <th className="px-4 py-3 font-medium">Template Name</th>
-              <th className="px-4 py-3 font-medium">Product Name</th>
-              <th className="px-4 py-3 font-medium">Offer</th>
-              <th className="px-4 py-3 text-right font-medium">
-                {isMobile ? <span className="sr-only">Status</span> : "Action"}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {dashboardQuery.isLoading ? (
-              <tr>
-                <td colSpan={4} className="py-16 text-center">
-                  <Loader2 className="mx-auto size-6 animate-spin text-primary" />
-                </td>
-              </tr>
-            ) : !data?.offers.length ? (
-              <tr>
-                <td colSpan={4} className="py-20 text-center">
-                  <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl border bg-muted/30 text-muted-foreground">
-                    <Megaphone className="size-5" />
-                  </span>
-                  <div className="text-sm font-semibold">No offers found</div>
-                </td>
-              </tr>
-            ) : (
-              data.offers.map((offer) => (
-                <tr
-                  key={offer.id}
-                  className="cursor-pointer transition-colors hover:bg-muted/20"
-                  onClick={() => setSelectedId(offer.id)}
-                >
-                  <td className="px-4 py-3 align-top">
-                    <div className="font-medium">{offer.templateName}</div>
-                    {/* The seller's own name for it, when it has one. */}
-                    {offer.name !== offer.templateName ? (
-                      <div className="mt-0.5 text-xs text-muted-foreground">
-                        {offer.name}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3 align-top">{offer.productName}</td>
-                  <td className="px-4 py-3 align-top font-medium tabular-nums">
-                    {offer.offer}
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    <span className="flex items-center justify-end gap-2">
-                      <StatusDot status={offer.status} />
-                      {/* Phone: tapping the row opens the View (client 2026-12-21). */}
-                      {isMobile ? null : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSelectedId(offer.id);
-                          }}
-                        >
-                          View
-                        </Button>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </section>
+      {/* Four columns per the client's offer list (2026-12-21): Template
+          Name · Product Name · Offer · Action (status dot + View). */}
+      <OfferDataTable
+        label="Offers"
+        columns={columns}
+        data={(data?.offers ?? []) as OfferListRow[]}
+        isLoading={dashboardQuery.isLoading}
+        emptyMessage="No offers found"
+        onRowClick={(offer) => setSelectedId(offer.id)}
+      />
 
       <OfferViewDialog
         portal={portal}
@@ -279,6 +260,15 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
         onAction={(action) =>
           selectedId && actionMutation.mutate({ id: selectedId, action })
         }
+        onPerformance={(id) => {
+          setSelectedId(null);
+          setPerformanceId(id);
+        }}
+      />
+      <OfferPerformanceDialog
+        portal={portal}
+        offerId={performanceId}
+        onClose={() => setPerformanceId(null)}
       />
     </div>
   );
@@ -291,12 +281,14 @@ function OfferViewDialog({
   onClose,
   acting,
   onAction,
+  onPerformance,
 }: {
   portal: OfferPortal;
   offerId: number | null;
   onClose: () => void;
   acting: boolean;
   onAction: (action: "pause" | "deactivate") => void;
+  onPerformance: (id: number) => void;
 }) {
   const api = offerApi(portal);
   const router = useRouter();
@@ -388,6 +380,14 @@ function OfferViewDialog({
           <div className="mx-auto flex max-w-3xl flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>
               Close
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!detail}
+              onClick={() => detail && onPerformance(detail.id)}
+            >
+              <BarChart3 className="mr-2 h-4 w-4" /> Performance
             </Button>
             <Button
               type="button"

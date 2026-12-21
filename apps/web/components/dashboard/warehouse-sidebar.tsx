@@ -134,6 +134,25 @@ const warehouseNavGroups: NavGroup[] = [
           { title: "Follow", url: `${WH}/following` },
         ],
       },
+      {
+        // Client's sidebar list (2026-12-21): Marketing, Offers, Offer
+        // Performance.
+        title: "Marketing & Support",
+        url: `${WH}/promotions`,
+        icon: MegaphoneIcon,
+        items: [
+          { title: "Marketing", url: `${WH}/marketing-materials` },
+          {
+            title: "Offers",
+            url: `${WH}/promotions`,
+            activePrefixes: [`${WH}/promotions/new`],
+          },
+          {
+            title: "Offer Performance",
+            url: `${WH}/promotions/performance`,
+          },
+        ],
+      },
     ],
   },
   {
@@ -234,11 +253,6 @@ const warehouseNavGroups: NavGroup[] = [
   {
     label: "Promotions & Marketing",
     items: [
-      {
-        title: "Promotions",
-        url: `${WH}/promotions`,
-        icon: MegaphoneIcon,
-      },
       {
         title: "Discount Offers",
         url: `${WH}/discount-offers`,

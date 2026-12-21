@@ -791,6 +791,8 @@ export async function getOfferDashboard(
         offer.templateSnapshot.type,
       ),
       discount: discountSummary(offer),
+      orderTotal: isOrderTotal(offer.templateSnapshot.type),
+      minimumOrderAmount: Number(offer.minimumOrderAmount ?? 0),
       startDate: offer.startDate,
       endDate: offer.endDate,
       status: currentStatus(offer),
@@ -806,10 +808,51 @@ export async function getOfferDetail(owner: OfferOwner, id: number) {
     .select()
     .from(retailerOfferApplication)
     .where(eq(retailerOfferApplication.retailerOfferId, offer.id));
-  const performance = applicationMap(applications).get(offer.id) ?? {
+  const totals = applicationMap(applications).get(offer.id) ?? {
     ordersApplied: 0,
     totalDiscount: 0,
     salesGenerated: 0,
+  };
+  // Offer Performance page (client 2026-12-20, item 21): averages, a
+  // day-by-day trend (Bangladesh dates) and what is left of the offer.
+  const dayKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const trendByDay = new Map<
+    string,
+    { date: string; uses: number; sales: number; benefit: number }
+  >();
+  for (const row of applications) {
+    const date = dayKey.format(row.createdAt);
+    const day = trendByDay.get(date) ?? { date, uses: 0, sales: 0, benefit: 0 };
+    day.uses += 1;
+    day.sales += Number(row.salesAmount);
+    day.benefit += Number(row.discountAmount);
+    trendByDay.set(date, day);
+  }
+  const now = Date.now();
+  const performance = {
+    ...totals,
+    averageOrderValue:
+      totals.ordersApplied > 0
+        ? Math.round((totals.salesGenerated / totals.ordersApplied) * 100) /
+          100
+        : 0,
+    trend: [...trendByDay.values()].sort((left, right) =>
+      left.date.localeCompare(right.date),
+    ),
+    usageLimit: offer.maximumLimit,
+    remainingUsage:
+      offer.maximumLimit == null
+        ? null
+        : Math.max(0, offer.maximumLimit - totals.ordersApplied),
+    remainingDays: Math.max(
+      0,
+      Math.ceil((offer.endDate.getTime() - now) / 86_400_000),
+    ),
   };
   return {
     ...offer,

@@ -125,6 +125,25 @@ const shopOwnerNavGroups: NavGroup[] = [
           { title: "Follow", url: `${D}/following` },
         ],
       },
+      {
+        // Client's sidebar list (2026-12-21): Marketing, Offers, Offer
+        // Performance.
+        title: "Marketing & Support",
+        url: `${D}/promotions`,
+        icon: MegaphoneIcon,
+        items: [
+          { title: "Marketing", url: `${D}/marketing-materials` },
+          {
+            title: "Offers",
+            url: `${D}/promotions`,
+            activePrefixes: [`${D}/promotions/new`],
+          },
+          {
+            title: "Offer Performance",
+            url: `${D}/promotions/performance`,
+          },
+        ],
+      },
     ],
   },
   {
@@ -273,7 +292,6 @@ const shopOwnerNavGroups: NavGroup[] = [
         url: `${D}/sms-marketing`,
         icon: SmartphoneIcon,
       },
-      { title: "Promotions", url: `${D}/promotions`, icon: MegaphoneIcon },
       {
         title: "Marketing Materials",
         url: `${D}/marketing-materials`,
