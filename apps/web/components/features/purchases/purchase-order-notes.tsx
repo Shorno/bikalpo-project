@@ -47,8 +47,10 @@ export function PurchaseOrderNotes({
   proofs,
   onSave,
   part,
+  placeholder = "Write a note about this purchase…",
 }: {
   part?: "note" | "proofs";
+  placeholder?: string;
   note: string | null;
   supplierNote: string | null;
   proofs: PurchaseOrderProof[];
@@ -150,7 +152,7 @@ export function PurchaseOrderNotes({
                 value={draft}
                 maxLength={MAX_NOTE}
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder="Write a note about this purchase…"
+                placeholder={placeholder}
                 className="min-h-20 resize-y"
               />
               {dirty ? (

@@ -8,7 +8,7 @@ This document records the operational route handoff and distinguishes active pag
 |---|---|---|---|---|
 | Order Management | `/warehouse/dashboard/order-management` + `/[id]` | `/dashboard/incoming-orders` + `/[id]` | Active | Review, Order Approval, or cancellation |
 | Invoicing | `/warehouse/dashboard/invoicing` | On the order: `/dashboard/incoming-orders/[id]` | Active | Create invoices and select Delivery or Self Pickup; retailer remains full-only and idempotent, one invoice per order. Both old `/dispatch-orders` routes redirect |
-| Delivery Management | `/warehouse/dashboard/delivery-management` | `/dashboard/delivery-management` | Active | Batch invoices into owner-scoped Delivery Groups |
+| Delivery | `/warehouse/dashboard/delivery-management` | `/dashboard/delivery` + `/[id]` | Active | Warehouse batches invoices into owner-scoped Delivery Groups; retailer delivers each invoice (Order Complete, Cancel Invoice, Assign Delivery). Old retailer `/delivery-management` redirects |
 | Delivery Team | `/warehouse/dashboard/delivery-team` | `/dashboard/delivery-team` | Active | Owner-scoped rider CRUD and availability |
 | Assign Orders | `/warehouse/dashboard/delivery-team/assignments` | `/dashboard/delivery-team/assignments` | Active | Group-centric rider assignment |
 | Rider Assignment | `/warehouse/dashboard/delivery-team/assignment` | `/dashboard/delivery-team/assignment` | Active | Rider-centric workload and assignment |

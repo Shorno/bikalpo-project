@@ -2,9 +2,11 @@ import {
   Ban,
   CheckCircle2,
   FileText,
+  Package,
   PackageCheck,
   Send,
   Truck,
+  UserCheck,
   XCircle,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -12,7 +14,14 @@ import { cn } from "@/lib/utils";
 import type { PurchaseOrderStatus } from "./purchase-order-types";
 
 /** An invoice the seller cancelled as a full return (client 2026-12-18). */
-type BadgeStatus = PurchaseOrderStatus | "returned" | "cancel_invoice";
+type BadgeStatus =
+  | PurchaseOrderStatus
+  | "returned"
+  | "cancel_invoice"
+  // Where a retailer's invoice is, on its Delivery page (client 2026-12-23).
+  | "ready"
+  | "assigned"
+  | "failed";
 
 const STATUS: Record<
   BadgeStatus,
@@ -32,6 +41,21 @@ const STATUS: Record<
     label: "Invoiced",
     icon: <FileText aria-hidden="true" className="size-3.5" />,
     className: "text-violet-700 border-violet-200 bg-violet-50",
+  },
+  ready: {
+    label: "Ready",
+    icon: <Package aria-hidden="true" className="size-3.5" />,
+    className: "text-violet-700 border-violet-200 bg-violet-50",
+  },
+  assigned: {
+    label: "Assigned",
+    icon: <UserCheck aria-hidden="true" className="size-3.5" />,
+    className: "text-blue-700 border-blue-200 bg-blue-50",
+  },
+  failed: {
+    label: "Delivery Failed",
+    icon: <XCircle aria-hidden="true" className="size-3.5" />,
+    className: "text-red-700 border-red-200 bg-red-50",
   },
   delivering: {
     label: "Delivering",

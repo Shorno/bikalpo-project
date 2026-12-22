@@ -415,9 +415,13 @@ export const SHOP_PERMISSION_PAGES: readonly ShopPermissionPage[] = [
   page(
     "shop_delivery_management",
     "fulfillment",
-    "Delivery Management",
-    "/dashboard/delivery-management",
-    "Delivery groups and assignments.",
+    "Delivery",
+    "/dashboard/delivery",
+    "Deliver invoiced consumer orders and assign delivery men.",
+    [
+      { pattern: "/dashboard/delivery" },
+      { pattern: "/dashboard/delivery-management" },
+    ],
   ),
   page(
     "shop_delivery_team",

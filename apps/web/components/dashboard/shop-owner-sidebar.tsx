@@ -17,7 +17,6 @@ import {
   LayoutDashboardIcon,
   MegaphoneIcon,
   PackageIcon,
-  PackageSearchIcon,
   PlusCircleIcon,
   ReceiptIcon,
   SettingsIcon,
@@ -116,7 +115,17 @@ const shopOwnerNavGroups: NavGroup[] = [
         icon: FileTextIcon,
         items: [
           // Its customers' orders (client 2026-12-23).
-          { title: "Orders", url: `${D}/incoming-orders` },
+          {
+            title: "Orders",
+            url: `${D}/incoming-orders`,
+            activePrefixes: [`${D}/incoming-orders/`],
+          },
+          // Their invoices, still to deliver first (client 2026-12-23).
+          {
+            title: "Delivery",
+            url: `${D}/delivery`,
+            activePrefixes: [`${D}/delivery/`],
+          },
           { title: "Sales", url: `${D}/sales` },
           // Invoices its consumers returned (client 2026-12-18).
           { title: "Sales Return", url: `${D}/sales-returns` },
@@ -264,11 +273,6 @@ const shopOwnerNavGroups: NavGroup[] = [
         title: "Open Orders",
         url: `${D}/open-orders`,
         icon: PackageIcon,
-      },
-      {
-        title: "Delivery Management",
-        url: `${D}/delivery-management`,
-        icon: PackageSearchIcon,
       },
     ],
   },

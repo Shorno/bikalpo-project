@@ -23,42 +23,18 @@ import {
 import { useDebounce } from "@/hooks/use-debounce";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useIncomingOrders } from "@/hooks/use-shop-owner-api";
+import {
+  DATE_RANGES,
+  rangeStart,
+  shortOrderId,
+} from "@/lib/order-list-filters";
 import { cn } from "@/lib/utils";
 
 const ALL = "all";
 const PAGE_SIZE = 30;
 const COLUMNS = 5;
 
-// The same Date Range options as Purchase Orders.
-const DATE_RANGES = [
-  { id: "today", name: "Today" },
-  { id: "7d", name: "Last 7 days" },
-  { id: "month", name: "This month" },
-  { id: "year", name: "This year" },
-];
-
-function rangeStart(range: string) {
-  const now = new Date();
-  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  switch (range) {
-    case "today":
-      return day;
-    case "7d":
-      return new Date(day.getFullYear(), day.getMonth(), day.getDate() - 6);
-    case "month":
-      return new Date(now.getFullYear(), now.getMonth(), 1);
-    case "year":
-      return new Date(now.getFullYear(), 0, 1);
-    default:
-      return null;
-  }
-}
-
 const amount = (value: unknown) => Number(value || 0).toLocaleString("en-IN");
-
-/** The order number without its prefix, for the narrow phone column. */
-const shortOrderId = (orderNumber: string) =>
-  orderNumber.replace(/^[A-Z]+-/, "");
 
 /**
  * The retailer's one Orders page (client 2026-12-23): Order ID · Customer ·

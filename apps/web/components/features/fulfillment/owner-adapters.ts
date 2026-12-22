@@ -44,11 +44,14 @@ function buildSharedStages(
     ...(orderManagementPath === "order-management"
       ? [{ label: "Invoicing", href: `${base}/invoicing`, icon: FileText }]
       : []),
-    {
-      label: "Delivery Management",
-      href: `${base}/delivery-management`,
-      icon: PackageCheck,
-    },
+    // The retailer delivers from its Delivery page (client 2026-12-23).
+    orderManagementPath === "order-management"
+      ? {
+          label: "Delivery Management",
+          href: `${base}/delivery-management`,
+          icon: PackageCheck,
+        }
+      : { label: "Delivery", href: `${base}/delivery`, icon: PackageCheck },
     { label: "Delivery Team", href: `${base}/delivery-team`, icon: Users },
   ];
 }

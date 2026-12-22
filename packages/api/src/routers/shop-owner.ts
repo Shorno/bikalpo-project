@@ -135,6 +135,13 @@ import {
   recordPurchaseSubmission,
 } from "../services/purchase-history";
 import { recordPurchaseSettlement } from "../services/purchase-payment";
+import {
+  assignRetailerDelivery,
+  getRetailerDelivery,
+  listRetailerDeliveries,
+  RETAILER_DELIVERY_STATUSES,
+  saveRetailerDeliveryNotes,
+} from "../services/retailer-delivery";
 import { reviewRetailerOrder } from "../services/retailer-order-review";
 import { lineCodeColumns } from "../services/sale-detail";
 import {
@@ -7768,12 +7775,7 @@ const incomingOrderQueries = {
         }),
         db.query.user.findFirst({
           where: eq(user.id, shopId),
-          columns: {
-            shopName: true,
-            name: true,
-            phoneNumber: true,
-            shopAddress: true,
-          },
+          columns: { shopAddress: true },
         }),
         db.query.invoice.findMany({
           where: eq(invoice.orderId, detail.id),
@@ -7825,24 +7827,9 @@ const incomingOrderQueries = {
         [...orderInvoices].reverse(),
         { receiveByShipment: false },
       );
-      const invoiceIds = orderInvoices.map((entry) => entry.id);
-      const links =
-        invoiceIds.length > 0
-          ? await db.query.deliveryGroupInvoice.findMany({
-              where: inArray(deliveryGroupInvoice.invoiceId, invoiceIds),
-              with: { group: { with: { deliveryman: true } } },
-            })
-          : [];
       return {
         // Self pickup needs a shop address to collect from.
         pickupAvailable: Boolean(shopProfile?.shopAddress?.trim()),
-        pickupLocation: shopProfile?.shopAddress
-          ? {
-              name: shopProfile.shopName || shopProfile.name,
-              address: shopProfile.shopAddress,
-              phone: shopProfile.phoneNumber,
-            }
-          : null,
         /** Status, payment and invoice list, as on the wholesaler's order. */
         purchase,
         order: {
@@ -7856,7 +7843,6 @@ const incomingOrderQueries = {
             approvedSubtotal: Number(detail.subtotal),
           }).chargeEntries,
           invoices: orderInvoices,
-          deliveryLinks: links,
         },
       };
     }),
@@ -8420,74 +8406,77 @@ const incomingOrderQueries = {
       }),
     ),
 
-  /** Full invoices used by retailer Delivery Management. */
-  getRetailDeliveryInvoices: permission("shop_dispatch_orders", "view")
+  /** The Delivery page: invoiced consumer orders to deliver (2026-12-23). */
+  getDeliveryOrders: permission("shop_delivery_management", "view")
     .route({
       method: "GET",
-      path: "/shop-owner/delivery-management/invoices",
+      path: "/shop-owner/deliveries",
       tags: ["Shop Owner", "Delivery Management"],
-      summary: "Get retailer delivery-management invoices",
+      summary: "Invoiced consumer orders and where each one is",
     })
     .input(
       z.object({
-        status: z
-          .enum([
-            "all",
-            "not_assigned",
-            "pending",
-            "out_for_delivery",
-            "delivered",
-            "failed",
-            "returned",
-          ])
-          .default("all"),
+        status: z.enum(RETAILER_DELIVERY_STATUSES).optional(),
+        mode: z.enum(["delivery", "self_pickup"]).optional(),
+        since: z.string().datetime().optional(),
+        search: z.string().trim().max(100).optional(),
+        page: z.number().int().positive().default(1),
+        limit: z.number().int().min(1).max(100).default(30),
       }),
     )
-    .handler(async ({ context, input }) => {
-      const conditions: SQL[] = [
-        eq(invoice.fulfillmentMode, "internal_delivery"),
-        sql`EXISTS (
-                    SELECT 1 FROM "order" scoped_order
-                    WHERE scoped_order."id" = ${invoice.orderId}
-                      AND scoped_order."shop_id" = ${shopTenantId(context.session.user)}
-                      AND scoped_order."order_type" = 'b2c'
-                )`,
-      ];
-      if (input.status !== "all") {
-        conditions.push(eq(invoice.deliveryStatus, input.status));
-      }
-      const invoices = await db.query.invoice.findMany({
-        where: and(...conditions),
-        with: {
-          order: true,
-          customer: {
-            columns: { id: true, name: true, phoneNumber: true },
-          },
-          items: true,
-          deliveryman: {
-            columns: { id: true, name: true, phoneNumber: true },
-          },
-        },
-        orderBy: [desc(invoice.createdAt)],
-      });
-      const ids = invoices.map((entry) => entry.id);
-      const links =
-        ids.length > 0
-          ? await db.query.deliveryGroupInvoice.findMany({
-              where: inArray(deliveryGroupInvoice.invoiceId, ids),
-              with: { group: { with: { deliveryman: true } } },
-            })
-          : [];
-      const linkByInvoice = new Map(
-        links.map((entry) => [entry.invoiceId, entry]),
-      );
-      return {
-        invoices: invoices.map((entry) => ({
-          ...entry,
-          deliveryGroupLink: linkByInvoice.get(entry.id) ?? null,
-        })),
-      };
-    }),
+    .handler(({ context, input }) =>
+      listRetailerDeliveries(shopTenantId(context.session.user), input),
+    ),
+
+  getDeliveryOrder: permission("shop_delivery_management", "view")
+    .route({
+      method: "GET",
+      path: "/shop-owner/deliveries/{orderId}",
+      tags: ["Shop Owner", "Delivery Management"],
+      summary: "One consumer order's delivery",
+    })
+    .input(z.object({ orderId: z.number().int().positive() }))
+    .handler(({ context, input }) =>
+      getRetailerDelivery(shopTenantId(context.session.user), input.orderId),
+    ),
+
+  assignDeliveryOrder: permission("shop_delivery_management", "update")
+    .route({
+      method: "POST",
+      path: "/shop-owner/deliveries/assign",
+      tags: ["Shop Owner", "Delivery Management"],
+      summary: "Give a consumer invoice to a delivery man",
+    })
+    .input(
+      z.object({
+        invoiceId: z.number().int().positive(),
+        deliverymanId: z.string().min(1),
+      }),
+    )
+    .handler(({ context, input }) =>
+      db.transaction((tx) =>
+        assignRetailerDelivery(tx, {
+          shopId: shopTenantId(context.session.user),
+          ...input,
+        }),
+      ),
+    ),
+
+  saveDeliveryNotes: permission("shop_delivery_management", "update")
+    .route({
+      method: "POST",
+      path: "/shop-owner/deliveries/notes",
+      tags: ["Shop Owner", "Delivery Management"],
+      summary: "Save the note and proof files of a consumer invoice",
+    })
+    .input(
+      purchaseOrderNotesInput
+        .omit({ orderId: true })
+        .extend({ invoiceId: z.number().int().positive() }),
+    )
+    .handler(({ context, input }) =>
+      saveRetailerDeliveryNotes(shopTenantId(context.session.user), input),
+    ),
 
   /** Owner-scoped groups and rider KPIs shared by both assignment lenses. */
   getRetailAssignmentOverview: permission("shop_delivery_management", "view")

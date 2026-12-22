@@ -5,14 +5,10 @@ import {
   type ShopPermissionAction,
   type ShopPermissionResource,
 } from "@bikalpo-project/auth/shop-permissions";
-import { CheckCircle2, FileText, Loader2, Truck, XCircle } from "lucide-react";
+import { FileText, Loader2, Truck } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { toast } from "sonner";
-import {
-  isOpenConsumerInvoice,
-  nextConsumerInvoiceStep,
-} from "@/components/features/fulfillment/consumer-order-status";
 import {
   DeliveryModeBar,
   type DeliveryOption,
@@ -47,20 +43,17 @@ import {
 } from "@/hooks/use-shop-owner-api";
 import { useShopMyAccess } from "@/hooks/use-shop-staff-api";
 import { cn } from "@/lib/utils";
-import {
-  RetailerDispatchModal,
-  type RetailInvoiceAction,
-} from "../../dispatch-orders/_components/retailer-dispatch-modal";
 
 const LIST_HREF = "/dashboard/incoming-orders";
-/** On a phone the main step and Cancel Invoice each take a row. */
+/** On a phone the main step takes a row. */
 const WIDE_ACTION = cn(ACTION_BUTTON, "max-sm:basis-full");
 
 /**
  * A consumer's order to the shop, the same screen and steps as the
  * wholesaler's order (client 2026-12-23): accept it, whole or with smaller
  * quantities, or reject it, then make its one invoice here. There is no
- * separate invoicing page (client 2026-12-21).
+ * separate invoicing page (client 2026-12-21); the invoice is delivered from
+ * the Delivery page.
  */
 export default function IncomingOrderDetailPage({
   params,
@@ -81,8 +74,6 @@ export default function IncomingOrderDetailPage({
   const [note, setNote] = useState("");
   const [proofs, setProofs] = useState<PurchaseOrderProof[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [invoiceAction, setInvoiceAction] =
-    useState<RetailInvoiceAction | null>(null);
 
   // Only what the person's role may do; the server checks the same.
   const can = (
@@ -96,15 +87,18 @@ export default function IncomingOrderDetailPage({
   if (query.isLoading) return <OwnerOrderSkeleton />;
   if (!query.data) return <OwnerOrderNotFound listHref={LIST_HREF} />;
 
-  const { order, purchase, pickupAvailable, pickupLocation } = query.data;
+  const { order, purchase, pickupAvailable } = query.data;
   // One order has one invoice.
   const invoice =
     order.invoices.find((entry) => entry.invoiceType === "main") ??
     order.invoices[0] ??
     null;
-  const step = nextConsumerInvoiceStep(order.status, invoice);
-  const canHandle = can("shop_delivery_management", "update");
-  const invoicing = step === "create" && can("shop_incoming_orders", "update");
+  const invoicing =
+    !invoice &&
+    ["confirmed", "ready_for_dispatch"].includes(order.status) &&
+    can("shop_incoming_orders", "update");
+  const finished =
+    !!invoice && ["delivered", "returned"].includes(invoice.deliveryStatus);
   const wantsPickup = order.deliveryMode === "self_pickup";
   const mode =
     pickedMode ??
@@ -218,44 +212,19 @@ export default function IncomingOrderDetailPage({
                 Generate Invoice
               </Button>
             ) : null}
-            {step && step !== "create" && canHandle ? (
+            {invoice && can("shop_delivery_management", "view") ? (
               <Button
-                className={WIDE_ACTION}
-                onClick={() => setInvoiceAction("next")}
+                asChild
+                variant={finished ? "outline" : "default"}
+                className={finished ? ACTION_BUTTON : WIDE_ACTION}
               >
-                {step === "choose_mode" ? (
+                <Link href={`/dashboard/delivery/${order.id}`}>
                   <Truck className="size-4" />
-                ) : (
-                  <CheckCircle2 className="size-4" />
-                )}
-                {step === "choose_mode"
-                  ? "Delivery or Pickup"
-                  : "Order Complete"}
-              </Button>
-            ) : null}
-            {step === "complete" &&
-            invoice?.deliveryStatus === "not_assigned" &&
-            can("shop_delivery_management", "view") ? (
-              <Button asChild variant="outline" className={ACTION_BUTTON}>
-                <Link href="/dashboard/delivery-management">
-                  <Truck className="size-4" />
-                  Assign Delivery
+                  Delivery
                 </Link>
               </Button>
             ) : null}
           </>
-        }
-        moreActions={
-          isOpenConsumerInvoice(invoice) && canHandle ? (
-            <Button
-              variant="outline"
-              className={cn(WIDE_ACTION, "text-red-700 hover:text-red-800")}
-              onClick={() => setInvoiceAction("cancel")}
-            >
-              <XCircle className="size-4" />
-              Cancel Invoice
-            </Button>
-          ) : null
         }
         noInvoices={
           order.status === "pending"
@@ -294,14 +263,6 @@ export default function IncomingOrderDetailPage({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <RetailerDispatchModal
-        action={invoiceAction}
-        order={{ ...order, invoice }}
-        pickupAvailable={pickupAvailable}
-        pickupLocation={pickupLocation}
-        onClose={() => setInvoiceAction(null)}
-      />
     </>
   );
 }

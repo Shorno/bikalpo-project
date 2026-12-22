@@ -8,7 +8,12 @@
 "use client";
 
 import type { FulfillmentMode } from "@bikalpo-project/db/fulfillment";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import { orpc } from "@/utils/orpc";
 
@@ -996,20 +1001,46 @@ export function useIncomingOrderDetail(orderId: number) {
   );
 }
 
-export function useRetailDeliveryInvoices(
-  status:
-    | "all"
-    | "not_assigned"
-    | "pending"
-    | "out_for_delivery"
-    | "delivered"
-    | "failed"
-    | "returned" = "all",
+/** The Delivery page: invoiced consumer orders and where each one is. */
+export function useDeliveryOrders(
+  input: Parameters<typeof orpc.shopOwner.getDeliveryOrders.call>[0],
 ) {
   return useQuery(
-    orpc.shopOwner.getRetailDeliveryInvoices.queryOptions({
-      input: { status },
+    orpc.shopOwner.getDeliveryOrders.queryOptions({
+      input,
+      placeholderData: keepPreviousData,
       staleTime: 1000 * 15,
+    }),
+  );
+}
+
+export function useDeliveryOrder(orderId: number) {
+  return useQuery(
+    orpc.shopOwner.getDeliveryOrder.queryOptions({
+      input: { orderId },
+      enabled: Number.isFinite(orderId),
+      staleTime: 1000 * 15,
+    }),
+  );
+}
+
+export function useAssignDeliveryOrder() {
+  const queryClient = useQueryClient();
+  return useMutation(
+    orpc.shopOwner.assignDeliveryOrder.mutationOptions({
+      onSuccess: () => invalidateRetailFulfillmentQueries(queryClient),
+    }),
+  );
+}
+
+export function useSaveDeliveryNotes() {
+  const queryClient = useQueryClient();
+  return useMutation(
+    orpc.shopOwner.saveDeliveryNotes.mutationOptions({
+      onSuccess: () =>
+        queryClient.invalidateQueries({
+          queryKey: orpc.shopOwner.getDeliveryOrder.key(),
+        }),
     }),
   );
 }
@@ -1041,7 +1072,10 @@ function invalidateRetailFulfillmentQueries(
   return Promise.all([
     invalidateIncomingOrderQueries(queryClient),
     queryClient.invalidateQueries({
-      queryKey: orpc.shopOwner.getRetailDeliveryInvoices.key(),
+      queryKey: orpc.shopOwner.getDeliveryOrders.key(),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: orpc.shopOwner.getDeliveryOrder.key(),
     }),
     queryClient.invalidateQueries({
       queryKey: orpc.shopOwner.getRetailAssignmentOverview.key(),
@@ -1057,24 +1091,6 @@ function invalidateRetailFulfillmentQueries(
       queryKey: orpc.shopOwner.getOwnerReturns.key(),
     }),
   ]);
-}
-
-export function useCreateRetailDeliveryGroup() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    orpc.deliveryman.createGroup.mutationOptions({
-      onSuccess: () => invalidateRetailFulfillmentQueries(queryClient),
-    }),
-  );
-}
-
-export function useAddRetailInvoicesToGroup() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    orpc.deliveryman.addInvoicesToGroup.mutationOptions({
-      onSuccess: () => invalidateRetailFulfillmentQueries(queryClient),
-    }),
-  );
 }
 
 export function useAssignRetailDeliveryman() {
