@@ -1,51 +1,51 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowLeftIcon,
-  CalendarIcon,
-  FileTextIcon,
-  LandmarkIcon,
-  PaperclipIcon,
-  PlusIcon,
-  PrinterIcon,
-  RepeatIcon,
-  SaveIcon,
-  Trash2Icon,
-  UserRoundIcon,
-  WalletCardsIcon,
-} from "lucide-react";
-import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { XIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   buildDaybookBillPayeeOptions,
   type DaybookBillPayeeOption,
-  filterDaybookBillPayees,
+  toPayeeSearchOptions,
 } from "@/components/dashboard/daybook/daybook-bill-payees";
 import type { DaybookExpenseScope } from "@/components/dashboard/daybook/daybook-expense-ledger";
+import {
+  AmountTotal,
+  AttachmentsField,
+  DateField,
+  DaybookWindow,
+  LineAmount,
+  LineRow,
+  LineSearch,
+  LineTable,
+  LineText,
+  NotesField,
+  PaymentAccountField,
+  PaymentMethodField,
+  SearchField,
+  TextField,
+} from "@/components/dashboard/daybook/daybook-form";
+import { taka } from "@/components/dashboard/daybook/daybook-notifications";
 import { useDaybookBills } from "@/components/dashboard/daybook/use-daybook-bills";
 import { useDaybookCustomerAdvances } from "@/components/dashboard/daybook/use-daybook-customer-advances";
+import {
+  balanceProblem,
+  isBadAmount,
+  newLineId,
+  sumAmounts,
+  toAmount,
+  todayValue,
+  useDaybookCustomers,
+  useDaybookMessage,
+  useDaybookPaymentAccount,
+  useDaybookRefresh,
+} from "@/components/dashboard/daybook/use-daybook-form";
 import { useDaybookProductPurchases } from "@/components/dashboard/daybook/use-daybook-product-purchases";
 import { useDaybookProductSales } from "@/components/dashboard/daybook/use-daybook-product-sales";
 import { useDaybookSupplierAdvances } from "@/components/dashboard/daybook/use-daybook-supplier-advances";
 import { useRetailerSuppliers } from "@/components/dashboard/daybook/use-retailer-suppliers";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
@@ -67,14 +67,6 @@ type AccountOption = {
   name: string;
 };
 
-type DraftLine = {
-  accountId: string;
-  accountName: string;
-  amount: string;
-  description: string;
-  id: string;
-};
-
 type PartyActivity = {
   amount: number;
   date: string;
@@ -91,125 +83,40 @@ type PartyFinancialSummary = {
   supplierAdvance: number;
 };
 
-const PAYMENT_METHODS = ["Cash", "Bank"] as const;
+const TEXT = {
+  money_in: {
+    account: "Deposit Account",
+    date: "Receive Date",
+    description: "Record money that came into cash or bank.",
+    number: "MIN",
+    party: "Received From",
+    title: "Money In",
+  },
+  money_out: {
+    account: "Payment Account",
+    date: "Payment Date",
+    description: "Record money that went out of cash or bank.",
+    number: "MOUT",
+    party: "Paid To",
+    title: "Money Out",
+  },
+};
 
-type PaymentMethodLabel = (typeof PAYMENT_METHODS)[number];
+const newLine = () => ({
+  accountId: "",
+  accountName: "",
+  amount: "",
+  description: "",
+  id: newLineId("money-line"),
+});
 
-function paymentTypeToMethod(type?: "cash" | "bank"): PaymentMethodLabel {
-  return type === "bank" ? "Bank" : "Cash";
-}
+type MoneyLine = ReturnType<typeof newLine>;
 
-function methodToPaymentType(method: PaymentMethodLabel): "cash" | "bank" {
-  return method === "Bank" ? "bank" : "cash";
-}
-
-function createDraftId(prefix: string) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function createDraftLine(account?: AccountOption): DraftLine {
-  return {
-    accountId: account?.id ?? "",
-    accountName: account?.name ?? "",
-    amount: "",
-    description: "",
-    id: createDraftId("money-line"),
-  };
-}
-
-function dateValue(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(
-    2,
-    "0",
-  )}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function defaultMovementNo(type: MoneyMovementType) {
-  const now = new Date();
-  const prefix = type === "money_in" ? "MIN" : "MOUT";
-  return `${prefix}-${now.getFullYear()}-${String(now.getTime()).slice(-4)}`;
-}
-
-function money(value: number) {
-  return `Tk${value.toLocaleString("en-US", {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-  })}`;
-}
-
-function toAmount(value: string) {
-  const parsed = Number.parseFloat(value.replace(/,/g, ""));
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-}
+const newMovementNo = (type: MoneyMovementType) =>
+  `${TEXT[type].number}-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
 
 function normalizePartyName(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-function PartyNameInput({
-  id,
-  onSelect,
-  onValueChange,
-  options,
-  placeholder,
-  value,
-}: {
-  id: string;
-  onSelect: (option: DaybookBillPayeeOption) => void;
-  onValueChange: (value: string) => void;
-  options: ReturnType<typeof buildDaybookBillPayeeOptions>;
-  placeholder: string;
-  value: string;
-}) {
-  const [focused, setFocused] = useState(false);
-  const filteredOptions = useMemo(
-    () => filterDaybookBillPayees(options, value).slice(0, 8),
-    [options, value],
-  );
-
-  return (
-    <div className="relative">
-      <Input
-        autoComplete="off"
-        className="h-10"
-        id={id}
-        onBlur={() => window.setTimeout(() => setFocused(false), 120)}
-        onChange={(event) => {
-          onValueChange(event.target.value);
-          setFocused(true);
-        }}
-        onFocus={() => setFocused(true)}
-        placeholder={placeholder}
-        value={value}
-      />
-      {focused && filteredOptions.length > 0 ? (
-        <div className="absolute z-40 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-          {filteredOptions.map((option) => (
-            <button
-              className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100"
-              key={option.id}
-              onClick={() => {
-                onSelect(option);
-                setFocused(false);
-              }}
-              onMouseDown={(event) => event.preventDefault()}
-              type="button"
-            >
-              <span className="min-w-0">
-                <span className="block truncate font-medium text-slate-900">
-                  {option.name}
-                </span>
-                <span className="block truncate text-xs text-slate-500">
-                  {option.partyType === "supplier" ? "Supplier" : "Customer"}
-                  {option.subtitle ? ` - ${option.subtitle}` : ""}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 export function DaybookMoneyMovementDialog({
@@ -218,14 +125,14 @@ export function DaybookMoneyMovementDialog({
   scope,
   type,
 }: DaybookMoneyMovementDialogProps) {
-  const queryClient = useQueryClient();
-  const { data: paymentAccountsData } = useQuery(
-    orpc.finance.getPaymentAccounts.queryOptions({ input: {} }),
-  );
-  const { data: chartAccountsData } = useQuery(
+  const text = TEXT[type];
+  const form = useDaybookMessage();
+  const refresh = useDaybookRefresh();
+  const payment = useDaybookPaymentAccount();
+  const { data: chartAccountsData, isPending: accountsLoading } = useQuery(
     orpc.finance.getChartOfAccounts.queryOptions({ input: {} }),
   );
-  const createMovementMutation = useMutation(
+  const createMovement = useMutation(
     orpc.finance.createMoneyMovement.mutationOptions(),
   );
   const savedBills = useDaybookBills(scope);
@@ -234,16 +141,7 @@ export function DaybookMoneyMovementDialog({
   const savedProductSales = useDaybookProductSales(scope);
   const savedSupplierAdvances = useDaybookSupplierAdvances(scope);
   const retailerSuppliers = useRetailerSuppliers(scope);
-  const { data: customerData } = useQuery({
-    ...orpc.retailerPos.searchCustomers.queryOptions({
-      input: { search: undefined },
-    }),
-    enabled: scope === "retailer",
-  });
-  const paymentAccounts = useMemo(
-    () => paymentAccountsData?.paymentAccounts ?? [],
-    [paymentAccountsData?.paymentAccounts],
-  );
+  const customers = useDaybookCustomers(scope);
   const categoryById = useMemo(
     () =>
       new Map(
@@ -295,74 +193,45 @@ export function DaybookMoneyMovementDialog({
       first.name.localeCompare(second.name),
     );
   }, [categoryById, chartAccountsData?.accounts, type]);
-  const customerPayees = useMemo(
-    () =>
-      (customerData?.customers ?? []).map((customer) => ({
-        company: customer.address,
-        currentPayable: 0,
-        id: customer.key,
-        name: customer.name,
-        phone: customer.phone,
-      })),
-    [customerData?.customers],
+  const supplierOptions = buildDaybookBillPayeeOptions({
+    bills: savedBills,
+    externalPayees: retailerSuppliers,
+    partyType: "supplier",
+    productPurchases: savedProductPurchases,
+    productSales: savedProductSales,
+  });
+  const customerOptions = buildDaybookBillPayeeOptions({
+    bills: savedBills,
+    externalPayees: customers,
+    partyType: "customer",
+    productPurchases: savedProductPurchases,
+    productSales: savedProductSales,
+  });
+  const partyOptions = [...supplierOptions, ...customerOptions];
+  const partySearchOptions = toPayeeSearchOptions(partyOptions).map(
+    (option) => {
+      const kind = supplierOptions.some((party) => party.id === option.id)
+        ? "Supplier"
+        : "Customer";
+      return {
+        ...option,
+        detail: option.detail ? `${kind} · ${option.detail}` : kind,
+      };
+    },
   );
-  const partyOptions = useMemo(() => {
-    const supplierOptions = buildDaybookBillPayeeOptions({
-      bills: savedBills,
-      externalPayees: retailerSuppliers,
-      partyType: "supplier",
-      productPurchases: savedProductPurchases,
-      productSales: savedProductSales,
-    });
-    const customerOptions = buildDaybookBillPayeeOptions({
-      bills: savedBills,
-      externalPayees: customerPayees,
-      partyType: "customer",
-      productPurchases: savedProductPurchases,
-      productSales: savedProductSales,
-    });
-
-    return [...supplierOptions, ...customerOptions].toSorted(
-      (first, second) => {
-        const firstHasPreviousBill = first.previousBillAmount > 0;
-        const secondHasPreviousBill = second.previousBillAmount > 0;
-
-        if (firstHasPreviousBill !== secondHasPreviousBill) {
-          return firstHasPreviousBill ? -1 : 1;
-        }
-
-        return first.name.localeCompare(second.name);
-      },
-    );
-  }, [
-    customerPayees,
-    retailerSuppliers,
-    savedBills,
-    savedProductPurchases,
-    savedProductSales,
-  ]);
   const [partyName, setPartyName] = useState("");
   const [selectedPartyId, setSelectedPartyId] = useState("");
-  const [movementNo, setMovementNo] = useState(() => defaultMovementNo(type));
-  const [paymentDate, setPaymentDate] = useState(dateValue);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [movementNo, setMovementNo] = useState(() => newMovementNo(type));
+  const [paymentDate, setPaymentDate] = useState(() => todayValue());
   const [referenceNo, setReferenceNo] = useState("");
-  const [paymentAccountId, setPaymentAccountId] = useState(
-    paymentAccounts[0]?.id ?? "",
-  );
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodLabel>(
-    PAYMENT_METHODS[0] ?? "Cash",
-  );
   const [notes, setNotes] = useState("");
-  const [message, setMessage] = useState<{
-    tone: "error" | "success";
-    text: string;
-  } | null>(null);
-  const [lines, setLines] = useState<DraftLine[]>(() => [createDraftLine()]);
-  const selectedParty = useMemo(
-    () => partyOptions.find((option) => option.id === selectedPartyId),
-    [partyOptions, selectedPartyId],
+  const [lines, setLines] = useState<MoneyLine[]>(() => [newLine()]);
+  const total = sumAmounts(lines, (line) => line.amount);
+  const selectedParty = partyOptions.find(
+    (option) => option.id === selectedPartyId,
   );
-  const partyFinancialSummary = useMemo<PartyFinancialSummary | null>(() => {
+  const partyFinancialSummary = ((): PartyFinancialSummary | null => {
     if (!selectedParty) {
       return null;
     }
@@ -457,646 +326,344 @@ export function DaybookMoneyMovementDialog({
         0,
       ),
     };
-  }, [
-    savedBills,
-    savedCustomerAdvances,
-    savedProductPurchases,
-    savedProductSales,
-    savedSupplierAdvances,
-    selectedParty,
-  ]);
-  const selectedPaymentAccount = useMemo(
-    () => paymentAccounts.find((account) => account.id === paymentAccountId),
-    [paymentAccountId, paymentAccounts],
-  );
-  const total = useMemo(
-    () => lines.reduce((sum, line) => sum + toAmount(line.amount), 0),
-    [lines],
-  );
-  const title = type === "money_in" ? "Money In" : "Money Out";
-  const partyLabel = type === "money_in" ? "Received From" : "Paid To";
-  const partyPlaceholder =
-    type === "money_in"
-      ? "Customer / supplier / source"
-      : "Supplier / customer / payee";
-  const dateLabel = type === "money_in" ? "Receive Date" : "Payment Date";
-  const accountLabel =
-    type === "money_in" ? "Deposit Account*" : "Payment Account*";
+  })();
 
-  useEffect(() => {
-    if (
-      paymentAccounts.length > 0 &&
-      !paymentAccounts.some((account) => account.id === paymentAccountId)
-    ) {
-      setPaymentAccountId(paymentAccounts[0]?.id ?? "");
-    }
-  }, [paymentAccountId, paymentAccounts]);
-
-  useEffect(() => {
-    const nextPaymentMethod = paymentTypeToMethod(selectedPaymentAccount?.type);
-    setPaymentMethod((currentPaymentMethod) =>
-      currentPaymentMethod === nextPaymentMethod
-        ? currentPaymentMethod
-        : nextPaymentMethod,
-    );
-  }, [selectedPaymentAccount?.type]);
-
-  useEffect(() => {
-    if (open) {
-      setMovementNo(defaultMovementNo(type));
-    }
-  }, [open, type]);
-
-  const updateLine = (
-    lineId: string,
-    field: keyof Omit<DraftLine, "id">,
-    value: string,
-  ) => {
-    setLines((currentLines) =>
-      currentLines.map((line) =>
-        line.id === lineId ? { ...line, [field]: value } : line,
-      ),
-    );
-  };
-
-  const selectAccount = (lineId: string, account: AccountOption) => {
-    setLines((currentLines) =>
-      currentLines.map((line) => {
-        if (line.id !== lineId) {
-          return line;
-        }
-
-        const previousDefaultDescription = line.accountName;
-
-        return {
-          ...line,
-          accountId: account.id,
-          accountName: account.name,
-          description:
-            !line.description.trim() ||
-            line.description.trim() === previousDefaultDescription
-              ? account.name
-              : line.description,
-        };
-      }),
-    );
-  };
-
-  const changePaymentMethod = (method: PaymentMethodLabel) => {
-    setPaymentMethod(method);
-    const matchingAccount = paymentAccounts.find(
-      (account) => account.type === methodToPaymentType(method),
+  const updateLine = (id: string, change: Partial<MoneyLine>) =>
+    setLines((current) =>
+      current.map((line) => (line.id === id ? { ...line, ...change } : line)),
     );
 
-    if (matchingAccount) {
-      setPaymentAccountId(matchingAccount.id);
-    }
-  };
-
-  const addLine = () =>
-    setLines((currentLines) => [...currentLines, createDraftLine()]);
-
-  const clearLines = () => setLines([createDraftLine()]);
-
-  const removeLine = (lineId: string) => {
-    setLines((currentLines) =>
-      currentLines.length === 1
-        ? [createDraftLine()]
-        : currentLines.filter((line) => line.id !== lineId),
-    );
-  };
-
-  const resetForm = () => {
+  const reset = () => {
     setPartyName("");
     setSelectedPartyId("");
-    setMovementNo(defaultMovementNo(type));
-    setPaymentDate(dateValue());
+    setPanelOpen(false);
+    setMovementNo(newMovementNo(type));
+    setPaymentDate(todayValue());
     setReferenceNo("");
-    setPaymentAccountId(paymentAccounts[0]?.id ?? "");
-    setPaymentMethod(PAYMENT_METHODS[0] ?? "Cash");
     setNotes("");
-    setLines([createDraftLine()]);
+    setLines([newLine()]);
+    payment.reset();
   };
 
-  const handleDialogOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setMessage(null);
-      resetForm();
+  const save = async (closeAfterSave: boolean) => {
+    const { account } = payment;
+
+    if (!account) {
+      return form.fail("Choose an account.", "money-movement-account");
     }
-
-    onOpenChange(nextOpen);
-  };
-
-  const invalidateFinanceQueries = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: orpc.finance.getPaymentAccounts.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: orpc.finance.getChartOfAccounts.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: orpc.balanceSheet.getBalanceSheet.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: orpc.profitLoss.getMonthlyPnL.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: orpc.finance.getGeneralLedger.key(),
-      }),
-    ]);
-  };
-
-  const saveMovement = async (closeAfterSave: boolean) => {
-    if (!selectedPaymentAccount) {
-      setMessage({ text: `Select a ${accountLabel}.`, tone: "error" });
-      return;
+    for (const line of lines) {
+      if (isBadAmount(line.amount)) {
+        return form.fail("Enter a number.", `${line.id}-amount`);
+      }
+      if (toAmount(line.amount) > 0 && !line.accountId) {
+        return form.fail("Choose an account.", `${line.id}-account`);
+      }
     }
 
     const movementLines = lines
-      .map((line) => {
-        const account =
-          accountOptions.find((option) => option.id === line.accountId) ??
-          accountOptions.find(
-            (option) =>
-              option.name.trim().toLowerCase() ===
-              line.accountName.trim().toLowerCase(),
-          );
-
-        return {
-          account,
-          amount: toAmount(line.amount),
-          description: line.description.trim(),
-        };
-      })
-      .filter((line) => line.account && line.amount > 0);
+      .filter((line) => toAmount(line.amount) > 0)
+      .map((line) => ({
+        accountId: line.accountId,
+        accountName: line.accountName,
+        amount: toAmount(line.amount),
+        description: line.description.trim() || line.accountName,
+      }));
 
     if (movementLines.length === 0) {
-      setMessage({ text: "Enter at least one account amount.", tone: "error" });
-      return;
+      return form.fail("Enter the amount.", `${lines[0]?.id}-amount`);
     }
-
-    if (type === "money_out" && selectedPaymentAccount.balance < total) {
-      setMessage({
-        text: `Insufficient ${selectedPaymentAccount.name} balance. Available ${money(
-          selectedPaymentAccount.balance,
-        )}.`,
-        tone: "error",
-      });
-      return;
-    }
-
-    const selectedPaymentMethod =
-      selectedPaymentAccount.type ?? methodToPaymentType(paymentMethod);
+    const shortfall =
+      type === "money_out" ? balanceProblem(account, total) : null;
+    if (shortfall) return form.fail(shortfall, "money-movement-account");
 
     try {
-      const result = await createMovementMutation.mutateAsync({
-        lines: movementLines.map((line) => ({
-          accountId: line.account?.id,
-          accountName: line.account?.name ?? "",
-          amount: line.amount,
-          description: line.description || line.account?.name,
-        })),
+      await createMovement.mutateAsync({
+        lines: movementLines,
         movementNo: movementNo.trim() || undefined,
         notes: notes.trim() || undefined,
-        partyName: partyName.trim() || undefined,
-        paymentAccountId: selectedPaymentAccount.id,
+        partyName: partyName || undefined,
+        paymentAccountId: account.id,
         paymentDate,
-        paymentMethod: selectedPaymentMethod,
+        paymentMethod: payment.kind,
         referenceNo: referenceNo.trim() || undefined,
         type,
       });
-
-      await invalidateFinanceQueries();
-      resetForm();
-
-      if (closeAfterSave) {
-        setMessage(null);
-        onOpenChange(false);
-        return;
-      }
-
-      setMessage({ text: result.message, tone: "success" });
     } catch (error) {
-      setMessage({
-        text:
-          error instanceof Error
-            ? error.message
-            : `${title} could not be saved.`,
-        tone: "error",
-      });
+      return form.failFrom(
+        error,
+        `${text.title} could not be saved. Try again.`,
+      );
     }
+    refresh();
+
+    if (closeAfterSave) {
+      toast.success(`${text.title} saved.`);
+      onOpenChange(false);
+      return;
+    }
+    reset();
+    form.succeed(`${text.title} saved.`);
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-      <DialogContent className="h-dvh max-h-dvh w-screen max-w-none grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none bg-white p-0 sm:max-w-none">
-        <DialogHeader className="border-slate-200 border-b px-4 py-4 sm:px-6 sm:py-5">
-          <DialogTitle className="text-xl font-bold text-slate-900">
-            {title}
-          </DialogTitle>
-        </DialogHeader>
-
-        <div
-          className={cn(
-            "relative grid min-h-0 grid-cols-1 transition-[padding-right] duration-200",
-            selectedParty && partyFinancialSummary && "lg:pr-[420px]",
-          )}
-        >
-          <div className="min-w-0 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_170px]">
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                <FieldBlock id="money-movement-party" label={partyLabel}>
-                  <PartyNameInput
-                    id="money-movement-party"
-                    onSelect={(option) => {
-                      setPartyName(option.name);
-                      setSelectedPartyId(option.id);
-                    }}
-                    onValueChange={(value) => {
-                      setPartyName(value);
-                      setSelectedPartyId("");
-                    }}
-                    options={partyOptions}
-                    placeholder={partyPlaceholder}
-                    value={partyName}
-                  />
-                </FieldBlock>
-
-                <FieldBlock id="money-movement-no" label={`${title} No`}>
-                  <Input
-                    className="h-10"
-                    id="money-movement-no"
-                    onChange={(event) => setMovementNo(event.target.value)}
-                    placeholder={
-                      type === "money_in" ? "MIN-2026-001" : "MOUT-2026-001"
-                    }
-                    value={movementNo}
-                  />
-                </FieldBlock>
-
-                <FieldBlock id="money-movement-date" label={dateLabel}>
-                  <div className="relative">
-                    <Input
-                      className="h-10"
-                      id="money-movement-date"
-                      onChange={(event) => setPaymentDate(event.target.value)}
-                      type="date"
-                      value={paymentDate}
-                    />
-                    <CalendarIcon className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
-                  </div>
-                </FieldBlock>
-
-                <FieldBlock id="money-movement-reference" label="Reference No">
-                  <Input
-                    className="h-10"
-                    id="money-movement-reference"
-                    onChange={(event) => setReferenceNo(event.target.value)}
-                    placeholder="REF-001"
-                    value={referenceNo}
-                  />
-                </FieldBlock>
-
-                <FieldBlock label="Payment Method">
-                  <Select
-                    onValueChange={(value) =>
-                      changePaymentMethod(value as PaymentMethodLabel)
-                    }
-                    value={paymentMethod}
-                  >
-                    <SelectTrigger className="!h-10 min-h-10 w-full bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PAYMENT_METHODS.map((method) => (
-                        <SelectItem key={method} value={method}>
-                          {method}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FieldBlock>
-
-                <FieldBlock
-                  hint={
-                    <span className="font-medium text-slate-600 text-sm">
-                      Balance {money(selectedPaymentAccount?.balance ?? 0)}
-                    </span>
-                  }
-                  label={accountLabel}
-                >
-                  <Select
-                    onValueChange={setPaymentAccountId}
-                    value={paymentAccountId}
-                  >
-                    <SelectTrigger className="!h-10 min-h-10 w-full border-emerald-500 bg-white">
-                      <SelectValue placeholder="Select cash/bank" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {paymentAccounts.map((account) => (
-                        <SelectItem key={account.id} value={account.id}>
-                          {account.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FieldBlock>
-              </div>
-
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-right">
-                <div className="font-semibold text-slate-500 text-xs uppercase">
-                  Amount
-                </div>
-                <div className="mt-1 font-bold text-2xl text-slate-900 tabular-nums">
-                  {money(total)}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 overflow-x-auto rounded-lg border border-slate-200">
-              <div className="min-w-[820px]">
-                <div className="grid grid-cols-[56px_minmax(240px,1fr)_minmax(260px,1.1fr)_minmax(160px,0.7fr)_52px] border-slate-200 border-b bg-slate-50 px-4 py-3 font-semibold text-slate-700 text-xs uppercase">
-                  <div>#</div>
-                  <div>Account Name*</div>
-                  <div>Description</div>
-                  <div className="text-right">Amount</div>
-                  <div />
-                </div>
-                {lines.map((line, index) => (
-                  <div
-                    className="grid grid-cols-[56px_minmax(240px,1fr)_minmax(260px,1.1fr)_minmax(160px,0.7fr)_52px] items-center gap-2 border-slate-200 border-b px-4 py-3 last:border-b-0"
-                    key={line.id}
-                  >
-                    <div className="font-medium text-slate-500">
-                      {index + 1}
-                    </div>
-                    <AccountNameInput
-                      onSelect={(account) => selectAccount(line.id, account)}
-                      onValueChange={(value) => {
-                        updateLine(line.id, "accountName", value);
-                        updateLine(line.id, "accountId", "");
-                      }}
-                      options={accountOptions}
-                      value={line.accountName}
-                    />
-                    <Input
-                      className="h-10 w-full"
-                      onChange={(event) =>
-                        updateLine(line.id, "description", event.target.value)
-                      }
-                      placeholder="Description"
-                      value={line.description}
-                    />
-                    <Input
-                      className="h-10 w-full text-right tabular-nums"
-                      inputMode="decimal"
-                      onChange={(event) =>
-                        updateLine(line.id, "amount", event.target.value)
-                      }
-                      placeholder="0.00"
-                      value={line.amount}
-                    />
-                    <Button
-                      aria-label={`Remove ${title} line ${index + 1}`}
-                      className="text-slate-400 hover:text-red-600"
-                      onClick={() => removeLine(line.id)}
-                      size="icon-sm"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <Trash2Icon className="size-4" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              <Button onClick={addLine} type="button" variant="outline">
-                <PlusIcon data-icon="inline-start" />
-                Add Row
-              </Button>
-              <Button onClick={clearLines} type="button" variant="outline">
-                Clear
-              </Button>
-            </div>
-
-            {message ? (
-              <div
-                className={cn(
-                  "mt-4 rounded-lg px-4 py-3 font-medium text-sm",
-                  message.tone === "error"
-                    ? "bg-red-50 text-red-700"
-                    : "bg-emerald-50 text-emerald-700",
-                )}
-              >
-                {message.text}
-              </div>
-            ) : null}
-
-            <div className="mt-6 grid gap-6 border-slate-200 border-t pt-5 lg:grid-cols-[minmax(0,1fr)_280px]">
-              <div className="grid gap-2">
-                <Label htmlFor="money-movement-notes">Notes</Label>
-                <Textarea
-                  className="min-h-28"
-                  id="money-movement-notes"
-                  onChange={(event) => setNotes(event.target.value)}
-                  placeholder={`Short note for this ${title.toLowerCase()}`}
-                  value={notes}
-                />
-              </div>
-
-              <div className="grid content-start gap-2">
-                <Label>Attachments</Label>
-                <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white p-5 text-center text-slate-500">
-                  <PaperclipIcon className="mb-2 size-5 text-blue-600" />
-                  <button
-                    className="font-semibold text-blue-700 hover:text-blue-800"
-                    type="button"
-                  >
-                    Add attachment
-                  </button>
-                  <p className="mt-1 text-xs">Max file size: 20 MB</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap justify-end gap-2 border-slate-200 border-t bg-white px-4 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-              <Button type="button" variant="ghost">
-                <PrinterIcon data-icon="inline-start" />
-                Print
-              </Button>
-              <Button type="button" variant="ghost">
-                <RepeatIcon data-icon="inline-start" />
-                Make recurring
-              </Button>
-              <Button
-                disabled={createMovementMutation.isPending}
-                onClick={() => saveMovement(false)}
-                type="button"
-                variant="outline"
-              >
-                <SaveIcon data-icon="inline-start" />
-                Save
-              </Button>
-              <Button
-                disabled={createMovementMutation.isPending}
-                onClick={() => saveMovement(true)}
-                type="button"
-              >
-                Save & Close
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        {selectedParty && partyFinancialSummary ? (
+    <DaybookWindow
+      aside={
+        panelOpen && selectedParty && partyFinancialSummary ? (
           <PartyFinancialPanel
-            onBack={() => setSelectedPartyId("")}
+            onClose={() => setPanelOpen(false)}
             party={selectedParty}
             summary={partyFinancialSummary}
           />
-        ) : null}
-      </DialogContent>
-    </Dialog>
+        ) : null
+      }
+      description={text.description}
+      message={form.message}
+      onEdit={form.clear}
+      onOpenChange={onOpenChange}
+      onSave={save}
+      open={open}
+      saving={createMovement.isPending}
+      title={text.title}
+      width="full"
+    >
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_200px]">
+        <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <SearchField
+            hint={
+              selectedParty && !panelOpen ? (
+                <Button
+                  className="h-auto p-0 max-md:min-h-6"
+                  onClick={() => setPanelOpen(true)}
+                  type="button"
+                  variant="link"
+                >
+                  See dues and advances
+                </Button>
+              ) : undefined
+            }
+            id="money-movement-party"
+            label={text.party}
+            noun="name"
+            onPick={(option) => {
+              setPartyName(option.name);
+              setSelectedPartyId(option.id);
+              // Beside the form on desktop. On a phone it would cover the
+              // form, so there it opens from the link under the field.
+              setPanelOpen(window.matchMedia("(min-width: 1024px)").matches);
+            }}
+            onTyped={(name) => {
+              setPartyName(name);
+              setSelectedPartyId("");
+              setPanelOpen(false);
+            }}
+            options={partySearchOptions}
+            value={partyName}
+          />
+          <TextField
+            id="money-movement-no"
+            label={`${text.title} No`}
+            onChange={setMovementNo}
+            value={movementNo}
+          />
+          <DateField
+            id="money-movement-date"
+            label={text.date}
+            onChange={setPaymentDate}
+            value={paymentDate}
+          />
+          <TextField
+            id="money-movement-reference"
+            label="Reference No"
+            onChange={setReferenceNo}
+            value={referenceNo}
+          />
+          <PaymentMethodField choice={payment} id="money-movement-method" />
+          <PaymentAccountField
+            choice={payment}
+            error={form.errorOf("money-movement-account")}
+            id="money-movement-account"
+            label={text.account}
+          />
+        </div>
+        <AmountTotal value={total} />
+      </div>
+
+      <LineTable
+        columns={[
+          { label: "Account Name", required: true },
+          { label: "Description" },
+          { align: "right", label: "Amount", required: true },
+        ]}
+        onAdd={() => setLines((current) => [...current, newLine()])}
+        onClear={() => setLines([newLine()])}
+      >
+        {lines.map((line, index) => (
+          <LineRow
+            key={line.id}
+            number={index + 1}
+            onRemove={() =>
+              setLines((current) =>
+                current.length === 1
+                  ? [newLine()]
+                  : current.filter((item) => item.id !== line.id),
+              )
+            }
+          >
+            <LineSearch
+              error={
+                line.accountId ? undefined : form.errorOf(`${line.id}-account`)
+              }
+              id={`${line.id}-account`}
+              label="Account Name"
+              loading={accountsLoading}
+              noun="account"
+              onPick={(option) =>
+                updateLine(line.id, {
+                  accountId: option.id,
+                  accountName: option.name,
+                })
+              }
+              options={accountOptions}
+              required
+              value={line.accountName}
+            />
+            <LineText
+              id={`${line.id}-description`}
+              label="Description"
+              onChange={(description) => updateLine(line.id, { description })}
+              placeholder="Optional"
+              value={line.description}
+            />
+            <LineAmount
+              error={form.errorOf(`${line.id}-amount`)}
+              id={`${line.id}-amount`}
+              label="Amount"
+              onChange={(amount) => updateLine(line.id, { amount })}
+              required
+              value={line.amount}
+            />
+          </LineRow>
+        ))}
+      </LineTable>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <NotesField
+          id="money-movement-notes"
+          onChange={setNotes}
+          value={notes}
+        />
+        <AttachmentsField />
+      </div>
+    </DaybookWindow>
   );
 }
 
+/** What this person owes or paid ahead, beside the entry. */
 function PartyFinancialPanel({
-  onBack,
+  onClose,
   party,
   summary,
 }: {
-  onBack: () => void;
+  onClose: () => void;
   party: DaybookBillPayeeOption;
   summary: PartyFinancialSummary;
 }) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const isSupplier = party.partyType === "supplier";
+  const balances = [
+    { label: "Previous Bills", value: summary.previousBill },
+    { label: "Supplier Advance", value: summary.supplierAdvance },
+    { label: "Customer Advance", value: summary.customerAdvance },
+  ];
+
+  // On a phone the panel lies over the form, so the keyboard goes with it.
+  useEffect(() => {
+    if (!window.matchMedia("(min-width: 1024px)").matches) {
+      closeButton.current?.focus();
+    }
+  }, []);
+
   return (
-    <aside className="absolute inset-y-0 right-0 z-30 flex min-h-0 w-full max-w-[420px] flex-col border-slate-200 border-l bg-white shadow-2xl animate-in slide-in-from-right-full duration-200">
-      <div className="flex items-center gap-3 border-slate-200 border-b px-4 py-4 sm:px-5">
+    <aside
+      aria-label={`Dues and advances of ${party.name}`}
+      className="flex min-h-0 flex-col border-l bg-popover max-lg:absolute max-lg:inset-0 max-lg:border-l-0 lg:w-[420px]"
+    >
+      <div className="flex items-center gap-3 border-b p-4">
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-semibold text-base">{party.name}</h3>
+          <p className="truncate text-muted-foreground text-sm">
+            {isSupplier ? "Supplier" : "Customer"}
+            {/^(supplier|customer)( due)?$/i.test(party.subtitle)
+              ? null
+              : ` · ${party.subtitle}`}
+          </p>
+        </div>
         <Button
-          aria-label="Back to money entry"
-          onClick={onBack}
-          size="icon-sm"
+          aria-label="Close dues and advances"
+          className="max-md:size-10"
+          onClick={onClose}
+          ref={closeButton}
+          size="icon"
           type="button"
           variant="ghost"
         >
-          <ArrowLeftIcon />
+          <XIcon />
         </Button>
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
-          <UserRoundIcon className="size-5" />
-        </div>
-        <div className="min-w-0">
-          <h3 className="truncate font-bold text-base text-slate-950">
-            {party.name}
-          </h3>
-          <p className="truncate text-slate-500 text-sm">
-            {party.partyType === "supplier" ? "Supplier" : "Customer"}
-            {party.subtitle ? ` - ${party.subtitle}` : ""}
-          </p>
-        </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1">
-          <div className="flex items-center justify-between gap-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <FileTextIcon className="size-5 shrink-0 text-amber-700" />
-              <span className="font-medium text-slate-700 text-sm">
-                Previous Bills
-              </span>
+      <div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto p-4">
+        <dl className="divide-y text-sm">
+          {balances.map((balance) => (
+            <div
+              className="flex items-center justify-between gap-4 py-2.5"
+              key={balance.label}
+            >
+              <dt className="text-muted-foreground">{balance.label}</dt>
+              <dd
+                className={cn(
+                  "font-semibold tabular-nums",
+                  balance.label === "Previous Bills" &&
+                    balance.value > 0 &&
+                    "text-amber-700",
+                )}
+              >
+                {taka(balance.value)}
+              </dd>
             </div>
-            <span className="shrink-0 font-bold text-amber-800 tabular-nums">
-              {money(summary.previousBill)}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <LandmarkIcon className="size-5 shrink-0 text-blue-700" />
-              <span className="font-medium text-slate-700 text-sm">
-                Supplier Advance
-              </span>
-            </div>
-            <span className="shrink-0 font-bold text-blue-800 tabular-nums">
-              {money(summary.supplierAdvance)}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <WalletCardsIcon className="size-5 shrink-0 text-emerald-700" />
-              <span className="font-medium text-slate-700 text-sm">
-                Customer Advance
-              </span>
-            </div>
-            <span className="shrink-0 font-bold text-emerald-800 tabular-nums">
-              {money(summary.customerAdvance)}
-            </span>
-          </div>
-        </div>
+          ))}
+        </dl>
 
-        <div className="mt-6">
-          <div className="flex items-center justify-between gap-3 border-slate-200 border-b pb-3">
-            <h4 className="font-semibold text-slate-950">Recent Activity</h4>
-            <span className="text-slate-500 text-xs">
-              {summary.activities.length} records
-            </span>
-          </div>
-
+        <section>
+          <h4 className="font-semibold text-sm">Recent Activity</h4>
           {summary.activities.length > 0 ? (
-            <div>
+            <ul className="mt-1 divide-y text-sm">
               {summary.activities.map((activity) => (
-                <div
-                  className="flex items-start gap-3 border-slate-100 border-b py-4 last:border-b-0"
-                  key={activity.id}
-                >
-                  <div
-                    className={cn(
-                      "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg",
-                      activity.type === "bill"
-                        ? "bg-amber-50 text-amber-700"
-                        : "bg-blue-50 text-blue-700",
-                    )}
-                  >
-                    {activity.type === "bill" ? (
-                      <FileTextIcon className="size-4" />
-                    ) : (
-                      <WalletCardsIcon className="size-4" />
-                    )}
+                <li className="grid gap-0.5 py-3" key={activity.id}>
+                  <div className="flex justify-between gap-3">
+                    <span className="truncate font-medium">
+                      {activity.label}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums">
+                      {taka(activity.amount)}
+                    </span>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-3">
-                      <span className="truncate font-medium text-slate-900 text-sm">
-                        {activity.label}
-                      </span>
-                      <span className="shrink-0 font-semibold text-slate-950 text-sm tabular-nums">
-                        {money(activity.amount)}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-center justify-between gap-3 text-slate-500 text-xs">
-                      <span className="truncate">
-                        {activity.reference || "No reference"}
-                      </span>
-                      <span className="shrink-0">
-                        {formatPartyActivityDate(activity.date)}
-                      </span>
-                    </div>
+                  <div className="flex justify-between gap-3 text-muted-foreground text-xs">
+                    <span className="truncate">
+                      {activity.reference || "No reference"}
+                    </span>
+                    <span className="shrink-0">
+                      {formatPartyActivityDate(activity.date)}
+                    </span>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <div className="py-10 text-center">
-              <FileTextIcon className="mx-auto size-7 text-slate-300" />
-              <p className="mt-3 font-medium text-slate-700 text-sm">
-                No saved activity yet
-              </p>
-              <p className="mt-1 text-slate-500 text-xs">
-                Available balances are shown above.
-              </p>
-            </div>
+            <p className="mt-1 text-muted-foreground text-sm">
+              Nothing recorded yet.
+            </p>
           )}
-        </div>
+        </section>
       </div>
     </aside>
   );
@@ -1114,109 +681,4 @@ function formatPartyActivityDate(value: string) {
     month: "short",
     year: "numeric",
   }).format(date);
-}
-
-function FieldBlock({
-  children,
-  hint,
-  id,
-  label,
-}: {
-  children: ReactNode;
-  hint?: ReactNode;
-  id?: string;
-  label: string;
-}) {
-  return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <div className="grid gap-1">
-        {children}
-        <span className="h-5 text-sm">{hint ?? "\u00a0"}</span>
-      </div>
-    </div>
-  );
-}
-
-function AccountNameInput({
-  onSelect,
-  onValueChange,
-  options,
-  value,
-}: {
-  onSelect: (account: AccountOption) => void;
-  onValueChange: (value: string) => void;
-  options: AccountOption[];
-  value: string;
-}) {
-  const [focused, setFocused] = useState(false);
-  const filteredOptions = useMemo(() => {
-    const query = value.trim().toLowerCase();
-
-    return options
-      .filter((account) => {
-        if (!query) {
-          return true;
-        }
-
-        return `${account.name} ${account.categoryName} ${account.accountType}`
-          .toLowerCase()
-          .includes(query);
-      })
-      .toSorted((first, second) => {
-        if (!query) {
-          return first.name.localeCompare(second.name);
-        }
-
-        const firstStartsWithQuery = first.name.toLowerCase().startsWith(query);
-        const secondStartsWithQuery = second.name
-          .toLowerCase()
-          .startsWith(query);
-
-        if (firstStartsWithQuery !== secondStartsWithQuery) {
-          return firstStartsWithQuery ? -1 : 1;
-        }
-
-        return first.name.localeCompare(second.name);
-      });
-  }, [options, value]);
-
-  return (
-    <div className="relative">
-      <Input
-        autoComplete="off"
-        className="h-10 w-full"
-        onBlur={() => window.setTimeout(() => setFocused(false), 120)}
-        onChange={(event) => {
-          onValueChange(event.target.value);
-          setFocused(true);
-        }}
-        onFocus={() => setFocused(true)}
-        placeholder="Select account"
-        value={value}
-      />
-      {focused && filteredOptions.length > 0 ? (
-        <div className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-          {filteredOptions.map((account) => (
-            <button
-              className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100"
-              key={account.id}
-              onClick={() => {
-                onSelect(account);
-                setFocused(false);
-              }}
-              onMouseDown={(event) => event.preventDefault()}
-              type="button"
-            >
-              <span className="min-w-0">
-                <span className="block truncate font-medium text-slate-900">
-                  {account.name}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
 }

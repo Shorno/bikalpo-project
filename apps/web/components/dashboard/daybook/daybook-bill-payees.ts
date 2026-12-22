@@ -2,6 +2,8 @@ import type {
   DaybookBillEntry,
   DaybookBillPartyType,
 } from "@/components/dashboard/daybook/daybook-bill-ledger";
+import type { SearchOption } from "@/components/dashboard/daybook/daybook-form";
+import { taka } from "@/components/dashboard/daybook/daybook-notifications";
 import type { DaybookProductPurchaseEntry } from "@/components/dashboard/daybook/daybook-product-purchase-ledger";
 import type { DaybookProductSaleEntry } from "@/components/dashboard/daybook/daybook-product-sale-ledger";
 
@@ -22,12 +24,7 @@ export type ExternalBillPayee = {
   phone?: string | null;
 };
 
-const DEFAULT_CUSTOMERS = [
-  "XYZ Customer",
-  "Rahim Store",
-  "Karim Traders",
-  "Walk-in Customer",
-] as const;
+const WALK_IN_CUSTOMER = "Walk-in Customer";
 
 function normalizeName(name: string) {
   return name.trim().toLowerCase().replace(/\s+/g, " ");
@@ -73,15 +70,13 @@ function addPayeeOption(
 
 export function buildDefaultBillPayeeOptions(partyType: DaybookBillPartyType) {
   const options = new Map<string, DaybookBillPayeeOption>();
-  // Suppliers are only the business's own: no sample names (client 2026-12-21).
-  const names = partyType === "supplier" ? [] : DEFAULT_CUSTOMERS;
-
-  for (const name of names) {
+  // Only the business's own names: no sample ones (client 2026-12-21).
+  if (partyType === "customer") {
     addPayeeOption(options, {
-      name,
+      name: WALK_IN_CUSTOMER,
       partyType,
       source: partyType,
-      subtitle: partyType === "supplier" ? "Supplier" : "Customer",
+      subtitle: "Customer",
     });
   }
 
@@ -159,45 +154,35 @@ export function buildDaybookBillPayeeOptions(input: {
   return Array.from(options.values());
 }
 
-export function filterDaybookBillPayees(
+/** Suppliers or customers as rows of a search list, the most owed first. */
+export function toPayeeSearchOptions(
   options: DaybookBillPayeeOption[],
-  searchTerm: string,
-) {
-  const query = normalizeName(searchTerm);
-
+): SearchOption[] {
   return options
-    .map((option) => {
-      const name = normalizeName(option.name);
-      const startsWithQuery = query.length === 0 || name.startsWith(query);
-      const includesQuery = query.length === 0 || name.includes(query);
-
-      if (!includesQuery) {
-        return null;
-      }
-
-      return {
-        option,
-        rank: startsWithQuery ? 0 : 1,
-      };
-    })
-    .filter(
-      (item): item is { option: DaybookBillPayeeOption; rank: number } =>
-        item !== null,
+    .toSorted(
+      (first, second) =>
+        second.previousBillAmount - first.previousBillAmount ||
+        first.name.localeCompare(second.name),
     )
-    .toSorted((first, second) => {
-      if (first.rank !== second.rank) {
-        return first.rank - second.rank;
-      }
+    .map((option) => ({
+      // "Supplier" under a supplier says nothing; a phone or company does.
+      detail:
+        /^(supplier|customer)( due)?$/i.test(option.subtitle) ||
+        normalizeName(option.subtitle) === normalizeName(option.name)
+          ? undefined
+          : option.subtitle,
+      id: option.id,
+      name: option.name,
+      note:
+        option.previousBillAmount > 0
+          ? `Due ${taka(option.previousBillAmount)}`
+          : undefined,
+    }));
+}
 
-      if (
-        first.option.previousBillAmount !== second.option.previousBillAmount
-      ) {
-        return (
-          second.option.previousBillAmount - first.option.previousBillAmount
-        );
-      }
-
-      return first.option.name.localeCompare(second.option.name);
-    })
-    .map((item) => item.option);
+export function findPayee(options: DaybookBillPayeeOption[], name: string) {
+  const wanted = normalizeName(name);
+  return wanted
+    ? options.find((option) => normalizeName(option.name) === wanted)
+    : undefined;
 }

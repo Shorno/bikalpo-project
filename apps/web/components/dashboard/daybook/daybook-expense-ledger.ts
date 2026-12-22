@@ -9,13 +9,6 @@ export type DaybookExpenseScope = "retailer" | "warehouse";
 
 export type DaybookPaymentAccountType = "bank" | "cash";
 
-export type DaybookPaymentAccount = {
-  balance: number;
-  id: string;
-  name: string;
-  type: DaybookPaymentAccountType;
-};
-
 export type DaybookExpenseLine = {
   amount: number;
   category: string;
@@ -40,21 +33,6 @@ export type DaybookExpenseEntry = {
   total: number;
   lines: DaybookExpenseLine[];
 };
-
-export const DAYBOOK_PAYMENT_ACCOUNTS: DaybookPaymentAccount[] = [
-  {
-    balance: 90_000,
-    id: "cash-on-hand",
-    name: "Cash on Hand",
-    type: "cash",
-  },
-  {
-    balance: 0,
-    id: "bank-account",
-    name: "Bank Account",
-    type: "bank",
-  },
-];
 
 export const DAYBOOK_EXPENSE_CATEGORIES = [
   "Bills / Utilities",

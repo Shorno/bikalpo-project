@@ -86,16 +86,6 @@ export function addDaybookCustomerAdvance(
   ]);
 }
 
-export function markDaybookCustomerAdvanceSynced(id: string) {
-  saveDaybookCustomerAdvances(
-    loadDaybookCustomerAdvances().map((advance) =>
-      advance.id === id
-        ? normalizeCustomerAdvance({ ...advance, isSynced: true })
-        : advance,
-    ),
-  );
-}
-
 export function createDaybookCustomerAdvanceId(prefix: string) {
   return createDaybookExpenseId(prefix);
 }
