@@ -57,6 +57,7 @@ import { devOtpRouter } from "./dev-otp";
 import { employeeRouter } from "./employee";
 import { emptyPackManagementRouter } from "./empty-pack-management";
 import { expenseRouter } from "./expense";
+import { daybookRouter } from "./daybook";
 import { financeRouter } from "./finance";
 import { inventoryRouter } from "./inventory";
 import { landingRouter } from "./landing";
@@ -180,6 +181,7 @@ export const appRouter = {
   devOtp: devOtpRouter,
   payee: payeeRouter,
   expense: expenseRouter,
+  daybook: daybookRouter,
   finance: financeRouter,
   supplierPayment: supplierPaymentRouter,
   balanceSheet: balanceSheetRouter,

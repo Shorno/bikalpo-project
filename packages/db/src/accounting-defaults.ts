@@ -239,6 +239,13 @@ export const DEFAULT_FINANCE_CATEGORY_SEEDS: DefaultFinanceCategorySeed[] = [
     name: "Operating Expenses",
     sortOrder: 580,
   },
+  {
+    accountType: "expense",
+    code: "expense-other",
+    description: "Expenses that fit no other group, such as cash differences.",
+    name: "Other Expenses",
+    sortOrder: 590,
+  },
 ];
 
 export const DEFAULT_FINANCE_ACCOUNT_SEEDS: DefaultFinanceAccountSeed[] = [
@@ -663,6 +670,8 @@ export const DEFAULT_FINANCE_ACCOUNT_SEEDS: DefaultFinanceAccountSeed[] = [
       ["6702-computer-repair", "Computer Repair", "expense-maintenance"],
       ["6703-vehicle-repair", "Vehicle Repair", "expense-maintenance"],
       ["6704-building-repair", "Building Repair", "expense-maintenance"],
+      // Daybook Close Day posts the cash difference here (client 2026-12-22).
+      ["6801-discrepancy", "Discrepancy", "expense-other"],
     ] as const
   ).map(([code, name, categoryCode], index) => ({
     accountType: "expense" as const,

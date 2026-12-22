@@ -317,7 +317,7 @@ export default function CreateCartonPage() {
         </div>
       </div>
 
-      <div className="xl:hidden fixed bottom-0 inset-x-0 z-10 bg-background/95 backdrop-blur-sm border-t px-6 py-4">
+      <div className="xl:hidden fixed bottom-(--phone-bar,0px) inset-x-0 z-10 bg-background/95 backdrop-blur-sm border-t px-6 py-4">
         <div className="flex items-center gap-3 max-w-none">
           <Link
             href="/warehouse/dashboard/carton-tracking"

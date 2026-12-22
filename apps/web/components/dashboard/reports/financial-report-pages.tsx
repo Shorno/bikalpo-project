@@ -1980,7 +1980,7 @@ function EntryFullScreenEditor({
         </div>
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap justify-end gap-2 border-t bg-white px-4 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+      <div className="sticky bottom-(--phone-bar,0px) z-10 -mx-4 mt-6 flex flex-wrap justify-end gap-2 border-t bg-white px-4 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
         <Button onClick={onBack} type="button" variant="ghost">
           <ArrowLeftIcon />
           Back to Details

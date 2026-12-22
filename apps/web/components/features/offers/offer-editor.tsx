@@ -144,7 +144,7 @@ export function OfferEditor({
         )}
       </section>
 
-      <div className="sticky bottom-0 z-10 -mx-1 rounded-xl border bg-background/95 px-5 py-3 shadow-sm backdrop-blur">
+      <div className="sticky bottom-(--phone-bar,0px) z-10 -mx-1 rounded-xl border bg-background/95 px-5 py-3 shadow-sm backdrop-blur">
         <div className="mx-auto flex max-w-3xl flex-wrap justify-end gap-2">
           <Button
             type="button"

@@ -19,6 +19,7 @@ export * from "./core-product";
 export * from "./customer-assignment";
 export * from "./customer-home-tab";
 export * from "./damage-entry";
+export * from "./day-close";
 export * from "./delivery";
 export * from "./delivery-area";
 export * from "./delivery-kpi";

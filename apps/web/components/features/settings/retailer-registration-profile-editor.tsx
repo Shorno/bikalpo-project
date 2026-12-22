@@ -823,7 +823,7 @@ export function RetailerRegistrationProfileEditor() {
         sectionId="banking-information"
       />
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white px-4 py-3 md:pl-[calc(var(--sidebar-width)+1rem)]">
+      <div className="fixed inset-x-0 bottom-(--phone-bar,0px) z-30 border-t border-gray-200 bg-white px-4 py-3 md:pl-[calc(var(--sidebar-width)+1rem)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
           <p
             className="hidden text-sm text-gray-500 sm:block"

@@ -49,6 +49,8 @@ Items 15–23 built 2026-12-22, before/after in [changes-2026-12-22-part-2](chan
 
 ## C. Large pieces (plan separately)
 
+Items 24–26 built 2026-12-22, before/after in [changes-2026-12-22-daybook](changes-2026-12-22-daybook/README.md). Migration 0123 (Close Day) is applied. EN/BN is left out until item 27.
+
 | # | What | Notes |
 |---|------|-------|
 | 24 | **Daybook with real data** | Today the page is mostly fixed demo numbers ("Ratul Store", 45,000) plus entries kept in the browser. Notifications must list every outside action (order, cancel, return). Transactions must list every financial entry |
