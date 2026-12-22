@@ -210,6 +210,13 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
       <div className="overflow-hidden rounded-lg border">
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
           {isMobile ? (
+            <colgroup>
+              <col className="w-[48%]" />
+              <col className="w-[18%]" />
+              <col className="w-[34%]" />
+            </colgroup>
+          ) : null}
+          {isMobile ? (
             <TableHeader>
               <TableRow className="bg-muted/40">
                 <TableHead>Product</TableHead>
@@ -258,14 +265,16 @@ export function SellerBuyerReturnForm({ returnId }: { returnId: number }) {
                   </>
                 ) : (
                   <>
-                    <TableCell>
+                    <TableCell className="whitespace-normal align-top">
                       <p className="font-medium">{line.productName}</p>
-                      <p className="text-muted-foreground">
+                      <p className="tabular-nums text-muted-foreground">
                         {line.productCode ?? "—"}
                       </p>
                     </TableCell>
-                    <TableCell>{line.variantLabel}</TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="whitespace-normal align-top">
+                      {line.variantLabel}
+                    </TableCell>
+                    <TableCell className="text-right align-top">
                       <Input
                         className="ml-auto h-9 w-16 text-right"
                         value={lines[line.orderItemId] ?? ""}

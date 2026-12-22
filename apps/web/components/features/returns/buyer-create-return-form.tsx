@@ -647,6 +647,13 @@ export function BuyerCreateReturnForm({
           <div className="overflow-hidden rounded-lg border">
             <Table className={isMobile ? "table-fixed text-xs" : undefined}>
               {isMobile ? (
+                <colgroup>
+                  <col className="w-[48%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[34%]" />
+                </colgroup>
+              ) : null}
+              {isMobile ? (
                 <TableHeader>
                   <TableRow className="bg-muted/40">
                     <TableHead>Product</TableHead>
@@ -689,13 +696,13 @@ export function BuyerCreateReturnForm({
                   <TableRow key={line.orderItemId}>
                     {isMobile ? (
                       <>
-                        <TableCell className="align-top">
+                        <TableCell className="whitespace-normal align-top">
                           <p className="font-medium">{line.productName}</p>
-                          <p className="text-muted-foreground">
+                          <p className="tabular-nums text-muted-foreground">
                             {line.productCode ?? "—"}
                           </p>
                         </TableCell>
-                        <TableCell className="align-top">
+                        <TableCell className="whitespace-normal align-top">
                           {line.variantLabel}
                         </TableCell>
                         <TableCell className="align-top text-right">
