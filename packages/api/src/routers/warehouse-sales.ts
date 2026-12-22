@@ -9,22 +9,20 @@ import {
 	warehouseDueCollection,
 	warehousePosPayment,
 	warehousePosSale,
-	warehousePosSaleItem,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { warehouseProcedure } from "../index";
 import {
-	saleCustomerCode,
-	saleLocation,
-	salePaymentLabel,
-} from "../services/sale-info";
-import {
-	orderLineProductCode,
-	orderLineSaleType,
-	orderLineSize,
-} from "./helpers/product-codes";
+	formatMethod,
+	getOrderSourceLabel,
+	getSaleDetail,
+	getSaleStatus,
+	orderInvoicePaid,
+	toMoney,
+	toNumber,
+} from "../services/sale-detail";
 
 const saleTypeInput = z
 	.enum(["all", "pos", "order", "salesman", "pre_order"])
@@ -80,30 +78,6 @@ type NormalizedSaleRow = {
 	itemCount: number;
 	firstItemName: string | null;
 };
-
-function toNumber(value: string | number | null | undefined) {
-	if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-	if (!value) return 0;
-	const parsed = Number(value);
-	return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function toMoney(value: string | number | null | undefined) {
-	return toNumber(value).toFixed(2);
-}
-
-function formatMethod(method: string | null | undefined) {
-	if (!method) return "Not recorded";
-	const normalized = method.replace(/_/g, " ");
-	if (normalized === "cash on delivery") return "Cash";
-	if (normalized === "bank transfer") return "Bank";
-	if (normalized === "bkash") return "bKash";
-	if (normalized === "nagad") return "Nagad";
-	if (normalized === "due") return "Due";
-	if (normalized === "cash") return "Cash";
-	if (normalized === "bank") return "Bank";
-	return normalized.replace(/\b\w/g, (char) => char.toUpperCase());
-}
 
 function normalizePaymentMethod(
 	method: string | null | undefined,
@@ -162,34 +136,10 @@ function getDateRange(input: {
 	return { start, end };
 }
 
-function getOrderSourceLabel(source: string) {
-	if (source === "direct") return "Order";
-	if (source === "estimate") return "Order";
-	if (source === "salesman") return "Salesman";
-	if (source === "pre_order") return "Pre-order";
-	return "Order";
-}
-
 function getOrderSaleType(source: string): Exclude<SaleType, "all" | "pos"> {
 	if (source === "salesman") return "salesman";
 	if (source === "pre_order") return "pre_order";
 	return "order";
-}
-
-function getSaleStatus(
-	status: string,
-	due: number,
-): {
-	status: SaleStatus;
-	label: string;
-} {
-	if (status === "cancelled") {
-		return { status: "cancelled", label: "Cancelled" };
-	}
-	if (due > 0) {
-		return { status: "due", label: "Due" };
-	}
-	return { status: "completed", label: "Completed" };
 }
 
 function passesSearch(row: NormalizedSaleRow, search?: string) {
@@ -520,15 +470,14 @@ export const warehouseSalesRouter = {
 			const orderInvoiceRows: NormalizedSaleRow[] = invoiceRows.map((row) => {
 				const total = toNumber(row.grandTotal);
 				const paymentRows = invoicePaymentsById.get(row.id) ?? [];
-				let paid = paymentRows.reduce(
-					(sumValue, payment) => sumValue + payment.amount,
-					0,
+				const paid = orderInvoicePaid(
+					total,
+					row.paymentStatus,
+					paymentRows.reduce(
+						(sumValue, payment) => sumValue + payment.amount,
+						dueCollectionsByInvoice.get(row.id) ?? 0,
+					),
 				);
-				// Add due-collection amounts
-				paid += dueCollectionsByInvoice.get(row.id) ?? 0;
-				if (paid <= 0 && ["collected", "settled"].includes(row.paymentStatus)) {
-					paid = total;
-				}
 				const due = Math.max(0, total - paid);
 				const status = getSaleStatus(row.orderStatus, due);
 				const source = getOrderSaleType(row.orderSource);
@@ -636,311 +585,9 @@ export const warehouseSalesRouter = {
 				id: z.number().int().positive(),
 			}),
 		)
-		.handler(async ({ context, input }) => {
-			const warehouseId = context.session.user.id;
-
-			if (input.kind === "pos") {
-				const sale = await db.query.warehousePosSale.findFirst({
-					where: and(
-						eq(warehousePosSale.id, input.id),
-						eq(warehousePosSale.warehouseId, warehouseId),
-					),
-					with: {
-						items: {
-							orderBy: [warehousePosSaleItem.id],
-						},
-						payments: {
-							orderBy: [desc(warehousePosPayment.paidAt)],
-						},
-						customer: {
-							columns: {
-								id: true,
-								isDefault: true,
-								linkedUserId: true,
-								address: true,
-							},
-						},
-					},
-				});
-
-				if (!sale) {
-					throw new ORPCError("NOT_FOUND", { message: "Sale not found" });
-				}
-
-				const due = toNumber(sale.due);
-				const status = getSaleStatus(sale.status, due);
-
-				return {
-					kind: "pos" as const,
-					basic: {
-						invoiceNumber: sale.invoiceNo,
-						customerName: sale.customerName,
-						customerCode: await saleCustomerCode({
-							posCustomer: sale.customer,
-						}),
-						phone: sale.customerPhone,
-						location: saleLocation([
-							sale.customerAddress ?? sale.customer?.address,
-						]),
-						// A POS sale has no order: the Reference typed at the till.
-						reference:
-							sale.payments.find((payment) => payment.transactionRef)
-								?.transactionRef ?? null,
-						payment: salePaymentLabel(
-							toNumber(sale.total),
-							toNumber(sale.paid),
-							formatMethod(sale.paymentMethod),
-						),
-						salesType: "POS",
-						salesman: null,
-						date: sale.createdAt,
-					},
-					items: sale.items.map((item) => ({
-						product: item.productName,
-						variant: item.variantLabel,
-						quantity: `${toNumber(item.quantity).toLocaleString("en-BD")} ${item.unitLabel}`,
-						price: toMoney(item.unitPrice),
-						total: toMoney(item.lineTotal),
-					})),
-					payment: {
-						subtotal: toMoney(sale.subtotal),
-						discount: toMoney(sale.discount),
-						vat: "0.00",
-						delivery: "0.00",
-						other: "0.00",
-						total: toMoney(sale.total),
-						paid: toMoney(sale.paid),
-						due: toMoney(sale.due),
-					},
-					paymentHistory: sale.payments.map((payment) => ({
-						date: payment.paidAt,
-						method: formatMethod(payment.paymentMethod),
-						amount: toMoney(payment.amount),
-						reference: payment.transactionRef,
-					})),
-					source: {
-						source: "POS",
-						sourceId: `POS-${sale.id}`,
-						orderId: null,
-						estimateRef: null,
-					},
-					status: status.label,
-					statusKey: status.status,
-				};
-			}
-
-			const invoiceData = await db.query.invoice.findFirst({
-				where: eq(invoice.id, input.id),
-				with: {
-					items: {
-						orderBy: [invoiceItem.id],
-						// The variant size, Product Code and New/Exchange, as the PO
-						// detail shows them (client mobile document 2026-12-18).
-						with: {
-							orderItem: {
-								columns: {
-									productSize: true,
-									quantityUnit: true,
-									cylinderSaleMode: true,
-								},
-							},
-							product: {
-								columns: { id: true },
-								with: {
-									coreProduct: { columns: { catalogCode: true } },
-									variantPrices: {
-										columns: {
-											variantOptionId: true,
-											brandId: true,
-											saleTypePrices: true,
-										},
-									},
-								},
-							},
-							variant: {
-								columns: {
-									unitLabel: true,
-									brandId: true,
-									exchangeEnabled: true,
-									sourceVariantOptionId: true,
-								},
-								with: { sourceVariantOption: true },
-							},
-						},
-					},
-					order: true,
-					customer: {
-						columns: {
-							id: true,
-							name: true,
-							phoneNumber: true,
-							shopName: true,
-						},
-					},
-				},
-			});
-
-			if (
-				!invoiceData ||
-				!invoiceData.order ||
-				invoiceData.order.warehouseId !== warehouseId
-			) {
-				throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
-			}
-
-			const orderData = invoiceData.order;
-
-			const [payments, estimateData, dueCollections] = await Promise.all([
-				db
-					.select({
-						method: deliveryGroupInvoice.paymentMethod,
-						amount: deliveryGroupInvoice.amountCollected,
-						transactionId: deliveryGroupInvoice.transactionId,
-						paidAt: deliveryGroupInvoice.deliveredAt,
-						createdAt: deliveryGroupInvoice.createdAt,
-					})
-					.from(deliveryGroupInvoice)
-					.where(eq(deliveryGroupInvoice.invoiceId, invoiceData.id)),
-				db
-					.select({
-						estimateNumber: estimate.estimateNumber,
-						salesmanName: user.name,
-					})
-					.from(estimate)
-					.leftJoin(user, eq(estimate.salesmanId, user.id))
-					.where(eq(estimate.convertedOrderId, invoiceData.orderId))
-					.limit(1),
-				db
-					.select({
-						amount: warehouseDueCollection.amount,
-						paymentMethod: warehouseDueCollection.paymentMethod,
-						transactionRef: warehouseDueCollection.transactionRef,
-						collectedAt: warehouseDueCollection.collectedAt,
-					})
-					.from(warehouseDueCollection)
-					.where(eq(warehouseDueCollection.invoiceId, invoiceData.id)),
-			]);
-
-			const paymentHistory = payments
-				.filter((payment) => toNumber(payment.amount) > 0)
-				.map((payment) => ({
-					date: payment.paidAt ?? payment.createdAt,
-					method: formatMethod(payment.method),
-					amount: toMoney(payment.amount),
-					reference: payment.transactionId,
-				}));
-
-			// Merge due-collection records into payment history
-			for (const collection of dueCollections) {
-				if (toNumber(collection.amount) > 0) {
-					paymentHistory.push({
-						date: collection.collectedAt,
-						method: formatMethod(collection.paymentMethod),
-						amount: toMoney(collection.amount),
-						reference: collection.transactionRef,
-					});
-				}
-			}
-
-			const total = toNumber(invoiceData.grandTotal);
-			let paid = paymentHistory.reduce(
-				(sumValue, payment) => sumValue + toNumber(payment.amount),
-				0,
-			);
-
-			if (
-				paid <= 0 &&
-				["collected", "settled"].includes(invoiceData.paymentStatus)
-			) {
-				paid = total;
-				paymentHistory.push({
-					date:
-						invoiceData.deliveredAt ??
-						invoiceData.updatedAt ??
-						invoiceData.createdAt,
-					method: formatMethod(orderData.paymentMethod),
-					amount: toMoney(total),
-					reference: null,
-				});
-			}
-
-			const due = Math.max(0, total - paid);
-			const status = getSaleStatus(orderData.status, due);
-			const estimateInfo = estimateData[0];
-
-			return {
-				kind: "invoice" as const,
-				basic: {
-					invoiceNumber: invoiceData.invoiceNumber,
-					customerName:
-						invoiceData.customer?.shopName ||
-						invoiceData.customer?.name ||
-						orderData.shippingName,
-					customerCode: await saleCustomerCode({
-						userId: invoiceData.customer?.id ?? orderData.userId,
-					}),
-					phone: invoiceData.customer?.phoneNumber || orderData.shippingPhone,
-					location: saleLocation([
-						orderData.shippingArea,
-						orderData.shippingCity,
-					]),
-					reference: orderData.orderNumber,
-					payment: salePaymentLabel(
-						total,
-						paid,
-						paymentHistory[0]?.method ?? null,
-					),
-					salesType: getOrderSourceLabel(orderData.orderSource),
-					salesman: estimateInfo?.salesmanName ?? null,
-					date: invoiceData.createdAt,
-				},
-				items: invoiceData.items.map((item) => ({
-					product: item.productName,
-					saleType: orderLineSaleType({
-						cylinderSaleMode: item.orderItem?.cylinderSaleMode,
-						product: item.product,
-						variant: item.variant,
-					}),
-					productCode: orderLineProductCode({
-						cylinderSaleMode: item.orderItem?.cylinderSaleMode,
-						product: item.product,
-						variant: item.variant,
-					}),
-					unit: item.orderItem?.quantityUnit ?? null,
-					variant:
-						orderLineSize({
-							productSize: item.orderItem?.productSize,
-							variant: item.variant,
-						}) ?? "N/A",
-					quantity: item.quantity.toLocaleString("en-BD"),
-					price: toMoney(item.unitPrice),
-					total: toMoney(item.lineTotal),
-				})),
-				payment: {
-					subtotal: toMoney(invoiceData.subtotal),
-					discount: toMoney(invoiceData.discountAmount),
-					// Subtotal → Total as on the PO detail (client 2026-12-18).
-					vat: toMoney(invoiceData.taxAmount),
-					delivery: toMoney(
-						toNumber(invoiceData.deliveryCharge) +
-							toNumber(invoiceData.shippingCharge),
-					),
-					other: toMoney(invoiceData.otherCharge),
-					total: toMoney(invoiceData.grandTotal),
-					paid: toMoney(paid),
-					due: toMoney(due),
-				},
-				paymentHistory,
-				source: {
-					source: getOrderSourceLabel(orderData.orderSource),
-					sourceId: orderData.orderNumber,
-					orderId: orderData.orderNumber,
-					estimateRef: estimateInfo?.estimateNumber ?? null,
-				},
-				status: status.label,
-				statusKey: status.status,
-			};
-		}),
+		.handler(({ context, input }) =>
+			getSaleDetail({ kind: "warehouse", id: context.session.user.id }, input),
+		),
 
 	collectDue: warehouseProcedure
 		.route({

@@ -49,6 +49,11 @@ import { ensurePosPaymentAccount } from "../services/owner-finance-accounts";
 import { getProductDeliveryCost } from "../services/product-delivery-cost";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
 import {
+  getSaleDetail,
+  invoiceCollectedAmounts,
+  orderInvoicePaid,
+} from "../services/sale-detail";
+import {
   saleCustomerCode,
   saleLocation,
   salePaymentLabel,
@@ -1022,6 +1027,27 @@ export const retailerPosRouter = {
       };
     }),
 
+  // The Sales View: the wholesaler's detail, for the shop's own POS sales and
+  // delivered online orders (user 2026-12-23).
+  getSaleDetail: shopPermissionProcedure("shop_sales", "view")
+    .route({
+      method: "GET",
+      path: "/retailer-pos/sales/{kind}/{id}",
+      tags: ["Retailer POS"],
+    })
+    .input(
+      z.object({
+        kind: z.enum(["pos", "invoice"]),
+        id: z.number().int().positive(),
+      }),
+    )
+    .handler(({ context, input }) =>
+      getSaleDetail(
+        { kind: "shop", id: shopTenantId(context.session.user) },
+        input,
+      ),
+    ),
+
   listSales: shopPermissionProcedure("shop_sales", "view")
     .route({
       method: "GET",
@@ -1095,6 +1121,7 @@ export const retailerPosRouter = {
               .innerJoin(order, eq(invoice.orderId, order.id))
               .where(and(...onlineConditions));
       const onlineIds = onlineRows.map((row) => row.id);
+      const onlineCollected = await invoiceCollectedAmounts(onlineIds);
       const onlineItems =
         onlineIds.length === 0
           ? []
@@ -1132,25 +1159,34 @@ export const retailerPosRouter = {
           sourceLabel: "Counter Sale",
           sourceRef: null,
         })),
-        ...onlineRows.map((row) => ({
-          key: `online:${row.id}`,
-          kind: "online" as const,
-          id: row.id,
-          invoiceNo: row.invoiceNo,
-          date: row.createdAt,
-          customerName: row.customerName,
-          customerPhone: row.customerPhone,
-          itemCount: onlineItemCount.get(row.id) ?? 0,
-          total: numeric(row.total),
-          paid: row.paymentStatus === "unpaid" ? 0 : numeric(row.total),
-          due: row.paymentStatus === "unpaid" ? numeric(row.total) : 0,
-          paymentMethod: row.paymentMethod,
-          paymentLabel: paymentLabel(row.paymentMethod),
-          status: row.paymentStatus === "unpaid" ? "due" : "completed",
-          source: "online" as const,
-          sourceLabel: "Online Order",
-          sourceRef: row.orderNumber,
-        })),
+        ...onlineRows.map((row) => {
+          const total = numeric(row.total);
+          const paid = orderInvoicePaid(
+            total,
+            row.paymentStatus,
+            onlineCollected.get(row.id) ?? 0,
+          );
+          const due = Math.max(0, total - paid);
+          return {
+            key: `online:${row.id}`,
+            kind: "online" as const,
+            id: row.id,
+            invoiceNo: row.invoiceNo,
+            date: row.createdAt,
+            customerName: row.customerName,
+            customerPhone: row.customerPhone,
+            itemCount: onlineItemCount.get(row.id) ?? 0,
+            total,
+            paid,
+            due,
+            paymentMethod: row.paymentMethod,
+            paymentLabel: paymentLabel(row.paymentMethod),
+            status: due > 0 ? "due" : "completed",
+            source: "online" as const,
+            sourceLabel: "Online Order",
+            sourceRef: row.orderNumber,
+          };
+        }),
       ]
         .filter((row) => {
           if (filter.status !== "all" && row.status !== filter.status)
@@ -1188,6 +1224,8 @@ export const retailerPosRouter = {
       const limit = filter.limit ?? 20;
       return {
         rows: rows.slice((page - 1) * limit, page * limit),
+        // Every row of the filters, for Export Report.
+        exportRows: rows,
         pagination: {
           page,
           limit,

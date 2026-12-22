@@ -97,7 +97,7 @@ export default function ReceivablePage() {
         queryKey: orpc.retailerPos.listSales.key(),
       });
       queryClient.invalidateQueries({
-        queryKey: orpc.retailerPos.getSale.key(),
+        queryKey: orpc.retailerPos.getSaleDetail.key(),
       });
     },
     onError: (error) => toast.error(error.message),
