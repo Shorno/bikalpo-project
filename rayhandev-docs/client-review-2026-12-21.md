@@ -71,7 +71,7 @@ Items 24–26 built 2026-12-22, before/after in [changes-2026-12-22-daybook](cha
 - Item 10 reverses the client's own rules document (return by invoice, by order, or with no reference) and the order and no-reference returns built on 2026-12-21.
 
 ## Needed from the client or Shorno
-1. **Two return pictures** from WhatsApp (one with the tick and cross, one of the screen to remove). For item 10.
+1. ~~Two return pictures from WhatsApp.~~ Received 2026-12-22: no "Return from" box, and no blank page before an invoice is picked. Both done.
 2. **Rony's screenshot after placing an order** from W: a different screen opened for them. We send the retailer to Purchase Orders. Not on the list until we see it.
 3. The **"doc" Rony mentioned for R Order List and Sales columns**. Without it, use the W columns.
 4. **Google Maps key** with billing. For item 28.

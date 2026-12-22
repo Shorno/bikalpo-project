@@ -135,6 +135,20 @@ How it works:
 |---|---|
 | ![](images/10-create-return-before.jpg) | ![](images/10-create-return-after.jpg) |
 
+**No blank page (Rony's two marked pictures, evening of 22 December).** Before an invoice is picked, the page was empty below the Invoice box. Now the whole form shows from the start: items, note, attachment, subtotal and buttons. Confirm or Save Draft without an invoice says "Choose an invoice first".
+
+| Before | After |
+|---|---|
+| ![](images/10-create-return-after.jpg) | ![](images/10-create-return-blank-after.jpg) |
+
+Phone, after:
+
+<img src="images/10-create-return-blank-phone-after.jpg" alt="Create Return on a phone" width="300" />
+
+**Fully returned invoices are hidden.** An invoice where everything already went back used to stay in the list and showed "Ordered 0". It is now left out. In the test shop the list went from 15 invoices to 12.
+
+![](images/10-create-return-invoice-list-after.jpg)
+
 ## 11. Wholesaler's store: no stock numbers
 
 - **Before:** every product showed "N in stock" with a coloured dot.

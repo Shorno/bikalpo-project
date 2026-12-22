@@ -27,7 +27,8 @@ import {
 } from "../routers/helpers/product-codes";
 import {
   allocateReturnSettlement,
-  computeLineReturnableQty,
+  computeInvoiceLineLeft,
+  invoiceIdsLeftToReturn,
 } from "./buyer-return-qty";
 import { BUYER_CANCELLED_NOTE, returnNumber } from "./owner-returns";
 import { appendPurchaseInventoryMovement } from "./purchase-history";
@@ -207,12 +208,12 @@ async function buyerOrderIdsFrom(buyerId: string, supplierId: string) {
 }
 
 /**
- * Units already in this buyer's returns to one supplier (open or
- * collected), per order line and per invoice line.
+ * Units already in this buyer's returns (open or collected), per order line
+ * and per invoice line. All suppliers when none is given.
  */
 async function returnedQty(
   buyerId: string,
-  supplierId: string,
+  supplierId?: string,
   skipReturnId?: number,
 ) {
   const rows = await db
@@ -222,7 +223,7 @@ async function returnedQty(
     .where(
       and(
         eq(order.userId, buyerId),
-        eq(order.warehouseId, supplierId),
+        supplierId ? eq(order.warehouseId, supplierId) : undefined,
         eq(order.orderType, "b2b"),
         eq(orderReturn.requestedByBuyer, true),
         inArray(orderReturn.status, [...OPEN_STATUSES, "collected"]),
@@ -328,18 +329,16 @@ async function invoiceCatalog(
   const returned = await returnedQty(buyerId, supplierId, skipReturnId);
   const lines = row.items.map((line) => {
     const meta = describeLine(line);
-    const onInvoice = computeLineReturnableQty({
-      invoiceLineQty: meta.qty,
-      alreadyInReturns:
-        returned.byInvoiceItem.get(`${row.id}:${meta.orderItemId}`) ?? 0,
-    });
-    // An order return may already have taken some of this line.
-    const onOrder = Math.max(
-      0,
-      (delivered.get(meta.orderItemId) ?? 0) -
-        (returned.byItem.get(meta.orderItemId) ?? 0),
+    return toLine(
+      meta,
+      computeInvoiceLineLeft({
+        invoiceLineQty: meta.qty,
+        returnedOnInvoice:
+          returned.byInvoiceItem.get(`${row.id}:${meta.orderItemId}`) ?? 0,
+        deliveredOnOrder: delivered.get(meta.orderItemId) ?? 0,
+        returnedOnOrder: returned.byItem.get(meta.orderItemId) ?? 0,
+      }),
     );
-    return toLine(meta, Math.min(onInvoice, onOrder));
   });
   return {
     kind: "invoice",
@@ -603,7 +602,10 @@ function sameSource(a: ReturnSource, b: ReturnSource) {
   return false;
 }
 
-/** Delivered invoices, orders and suppliers a buyer can return against. */
+/**
+ * Delivered invoices, orders and suppliers a buyer can return against.
+ * Invoices with nothing left to return are left out.
+ */
 export async function listBuyerReturnSources(buyerId: string) {
   const orders = await db.query.order.findMany({
     where: and(
@@ -621,7 +623,7 @@ export async function listBuyerReturnSources(buyerId: string) {
     limit: 300,
   });
   const orderIds = orders.map((row) => row.id);
-  const invoiceRows = orderIds.length
+  const deliveredRows = orderIds.length
     ? await db.query.invoice.findMany({
         where: and(
           inArray(invoice.orderId, orderIds),
@@ -634,9 +636,15 @@ export async function listBuyerReturnSources(buyerId: string) {
           grandTotal: true,
           createdAt: true,
         },
+        with: { items: { columns: { orderItemId: true, quantity: true } } },
         orderBy: [desc(invoice.createdAt)],
       })
     : [];
+  const leftToReturn = invoiceIdsLeftToReturn({
+    invoices: deliveredRows,
+    ...(await returnedQty(buyerId)),
+  });
+  const invoiceRows = deliveredRows.filter((row) => leftToReturn.has(row.id));
   const supplierIds = [
     ...new Set(
       orders

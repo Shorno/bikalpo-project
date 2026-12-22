@@ -7,8 +7,8 @@ import {
   ChevronsUpDown,
   FileUp,
   Loader2,
-  X,
   Trash2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,6 +24,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -440,6 +441,18 @@ export function BuyerCreateReturnForm({
     };
   };
 
+  /** The payload, or null after telling that the invoice is missing. */
+  const requirePayload = () => {
+    const payload = buildPayload();
+    if (!payload) {
+      toast.error(
+        pickedId ? "The products are still loading" : "Choose an invoice first",
+      );
+      if (!pickedId) document.getElementById("return-source")?.focus();
+    }
+    return payload;
+  };
+
   const invalidate = async () => {
     await queryClient.invalidateQueries({
       queryKey: orpc.shopOwner.getOwnerReturns.key(),
@@ -478,7 +491,9 @@ export function BuyerCreateReturnForm({
       orpc.shopOwner.cancelBuyerReturnRequest.call({ returnId: returnId! }),
     onSuccess: async () => {
       toast.success(
-        existing.data?.status === "draft" ? "Draft deleted" : "Return cancelled",
+        existing.data?.status === "draft"
+          ? "Draft deleted"
+          : "Return cancelled",
       );
       await invalidate();
       router.push("/dashboard/purchase-returns");
@@ -547,12 +562,15 @@ export function BuyerCreateReturnForm({
           </div>
           <div className="space-y-2">
             <Label htmlFor="return-date">Date</Label>
-            <Input
+            <DatePicker
+              className="h-8"
+              closeOnSelect
+              disabled={locked}
+              displayFormat="dd/MM/yyyy"
               id="return-date"
-              type="date"
+              label="Date"
+              onChange={(value) => value && setReturnDate(value)}
               value={returnDate}
-              onChange={(event) => setReturnDate(event.target.value)}
-              readOnly={locked}
             />
           </div>
           <div className="space-y-2">
@@ -579,7 +597,7 @@ export function BuyerCreateReturnForm({
               <SelectTrigger id="return-reason" className="w-full">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent surface="plain">
                 {REASONS.map((row) => (
                   <SelectItem key={row.value} value={row.value}>
                     {row.label}
@@ -621,7 +639,9 @@ export function BuyerCreateReturnForm({
         </div>
       ) : null}
 
-      {catalog ? (
+      {/* The whole form shows from the start, never a blank page before an
+          invoice is picked (client's marked pictures, 2026-12-22). */}
+      {catalog || returnId == null ? (
         <>
           <h2 className="text-sm font-semibold">Item Entry</h2>
           <div className="overflow-hidden rounded-lg border">
@@ -646,7 +666,26 @@ export function BuyerCreateReturnForm({
                 </TableHeader>
               )}
               <TableBody>
-                {catalog.lines.map((line) => (
+                {!catalog ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell
+                      className={cn(
+                        "h-16 whitespace-normal text-center text-sm",
+                        catalogQuery.isError
+                          ? "text-destructive"
+                          : "text-muted-foreground",
+                      )}
+                      colSpan={isMobile ? 3 : 5}
+                    >
+                      {catalogQuery.isError
+                        ? catalogQuery.error.message
+                        : pickedId
+                          ? "Loading products…"
+                          : "Pick an invoice to see its products"}
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+                {catalog?.lines.map((line) => (
                   <TableRow key={line.orderItemId}>
                     {isMobile ? (
                       <>
@@ -710,8 +749,9 @@ export function BuyerCreateReturnForm({
           </div>
 
           <div className="space-y-2">
-            <Label>Note (50 characters)</Label>
+            <Label htmlFor="return-note">Note (50 characters)</Label>
             <Textarea
+              id="return-note"
               value={notes}
               onChange={(event) => setNotes(event.target.value.slice(0, 50))}
               maxLength={50}
@@ -779,7 +819,7 @@ export function BuyerCreateReturnForm({
                   variant="secondary"
                   disabled={pending}
                   onClick={() => {
-                    const payload = buildPayload();
+                    const payload = requirePayload();
                     if (payload) saveDraft.mutate(payload);
                   }}
                 >
@@ -791,12 +831,14 @@ export function BuyerCreateReturnForm({
                 <Button
                   disabled={pending}
                   onClick={() => {
+                    const payload = requirePayload();
+                    if (!payload) return;
                     if (!returnRef.trim()) {
                       toast.error("Enter a Return Ref");
+                      document.getElementById("return-ref")?.focus();
                       return;
                     }
-                    const payload = buildPayload();
-                    if (payload) submit.mutate(payload);
+                    submit.mutate(payload);
                   }}
                 >
                   {submit.isPending ? (
@@ -816,15 +858,11 @@ export function BuyerCreateReturnForm({
             ) : null}
           </footer>
         </>
-      ) : catalogQuery.isError ? (
-        <p className="text-sm text-destructive">{catalogQuery.error.message}</p>
-      ) : pickedId ? (
+      ) : existing.isError ? (
+        <p className="text-sm text-destructive">{existing.error.message}</p>
+      ) : (
         <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : returnId == null ? (
-        <p className="text-sm text-muted-foreground">
-          Choose an invoice to start a return.
-        </p>
-      ) : null}
+      )}
     </div>
   );
 }

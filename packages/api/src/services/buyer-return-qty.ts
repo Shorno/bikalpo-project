@@ -11,6 +11,66 @@ export function computeLineReturnableQty(input: {
   return Math.max(0, input.invoiceLineQty - input.alreadyInReturns);
 }
 
+/**
+ * One invoice line, also capped by its order line: a return made from the
+ * order may already have taken some of these units.
+ */
+export function computeInvoiceLineLeft(input: {
+  invoiceLineQty: number;
+  returnedOnInvoice: number;
+  deliveredOnOrder: number;
+  returnedOnOrder: number;
+}) {
+  return Math.min(
+    computeLineReturnableQty({
+      invoiceLineQty: input.invoiceLineQty,
+      alreadyInReturns: input.returnedOnInvoice,
+    }),
+    computeLineReturnableQty({
+      invoiceLineQty: input.deliveredOnOrder,
+      alreadyInReturns: input.returnedOnOrder,
+    }),
+  );
+}
+
+/** Delivered invoices that still have at least one unit to return. */
+export function invoiceIdsLeftToReturn(input: {
+  /** Every delivered invoice of the orders involved. */
+  invoices: Array<{
+    id: number;
+    items: Array<{ orderItemId: number | null; quantity: number }>;
+  }>;
+  /** Units in returns per order line. */
+  byItem: Map<number, number>;
+  /** Units in returns per "invoiceId:orderItemId". */
+  byInvoiceItem: Map<string, number>;
+}) {
+  const delivered = new Map<number, number>();
+  for (const { items } of input.invoices) {
+    for (const { orderItemId, quantity } of items) {
+      if (orderItemId == null) continue;
+      delivered.set(orderItemId, (delivered.get(orderItemId) ?? 0) + quantity);
+    }
+  }
+  return new Set(
+    input.invoices
+      .filter((inv) =>
+        inv.items.some(
+          ({ orderItemId, quantity }) =>
+            orderItemId != null &&
+            computeInvoiceLineLeft({
+              invoiceLineQty: quantity,
+              returnedOnInvoice:
+                input.byInvoiceItem.get(`${inv.id}:${orderItemId}`) ?? 0,
+              deliveredOnOrder: delivered.get(orderItemId) ?? 0,
+              returnedOnOrder: input.byItem.get(orderItemId) ?? 0,
+            }) > 0,
+        ),
+      )
+      .map((inv) => inv.id),
+  );
+}
+
 function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
 }
