@@ -20,6 +20,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { BackLink } from "@/components/navigation/back-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,7 +51,6 @@ import {
 import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
 import { client } from "@/utils/orpc";
-import { BackLink } from "@/components/navigation/back-link";
 
 interface OrderDetailClientProps {
   orderNumber: string;
@@ -422,8 +422,18 @@ export function OrderDetailClient({
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     {item.productSize ? `${item.productSize} · ` : ""}
-                    {money.format(Number(item.unitPrice))} × {item.quantity}
+                    {money.format(Number(item.unitPrice))} ×{" "}
+                    {item.modifiedQty ?? item.quantity}
                   </p>
+                  {/* The shop accepted less than was ordered. */}
+                  {item.modifiedQty != null &&
+                  item.modifiedQty !== item.quantity ? (
+                    <p className="mt-1 text-xs font-medium text-amber-700">
+                      {item.modifiedQty === 0
+                        ? `Not available (you ordered ${item.quantity})`
+                        : `You ordered ${item.quantity}`}
+                    </p>
+                  ) : null}
                 </div>
                 <p className="shrink-0 font-semibold tabular-nums text-slate-900">
                   {money.format(Number(item.totalPrice))}
@@ -453,6 +463,18 @@ export function OrderDetailClient({
                 <PriceRow
                   label="Discount"
                   value={`−${money.format(Number(order.discount))}`}
+                />
+              )}
+              {Number(order.taxAmount) > 0 && (
+                <PriceRow
+                  label="VAT"
+                  value={money.format(Number(order.taxAmount))}
+                />
+              )}
+              {Number(order.otherCharge) > 0 && (
+                <PriceRow
+                  label="Other charge"
+                  value={money.format(Number(order.otherCharge))}
                 />
               )}
               <Separator />
@@ -523,6 +545,17 @@ export function OrderDetailClient({
               <h2 className="font-semibold text-slate-950">Your note</h2>
               <p className="mt-2 text-sm leading-6 text-slate-600">
                 {order.customerNote}
+              </p>
+            </div>
+          )}
+          {/* What the shop wrote when it accepted or rejected the order. */}
+          {order.adminNote && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+              <h2 className="font-semibold text-slate-950">
+                Note from the shop
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                {order.adminNote}
               </p>
             </div>
           )}

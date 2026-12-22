@@ -74,7 +74,8 @@ export function getSaleStatus(
 }
 
 /** The product and variant parts a line's Product ID, Type and size need. */
-const lineCodeColumns = {
+/** What an order or invoice line needs for its Product Code, Type and size. */
+export const lineCodeColumns = {
   product: {
     columns: { id: true },
     with: {

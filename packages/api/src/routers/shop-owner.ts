@@ -135,6 +135,8 @@ import {
   recordPurchaseSubmission,
 } from "../services/purchase-history";
 import { recordPurchaseSettlement } from "../services/purchase-payment";
+import { reviewRetailerOrder } from "../services/retailer-order-review";
+import { lineCodeColumns } from "../services/sale-detail";
 import {
   batchFieldErrors,
   type CleanBatchFields,
@@ -146,7 +148,6 @@ import {
   EXPIRY_ALERT_DAY_OPTIONS,
 } from "./helpers/expiry-batches";
 import { loadBatchStock } from "./helpers/batch-stock";
-import { buyerPaymentReference } from "./helpers/buyer-payment-reference";
 import { loadExpiryStock } from "./helpers/expiry-stock";
 import {
   checkoutPaymentMethodSchema,
@@ -193,8 +194,14 @@ import {
   listPurchaseOrders,
   purchaseOrderSummary,
   purchaseOverview,
+  stageCondition,
 } from "./helpers/purchase-order-board";
 import {
+  buildOrderPricingSummary,
+  orderChargeEntriesSchema,
+} from "./helpers/order-pricing-summary";
+import {
+  proofSchema,
   purchaseOrderNotesInput,
   savePurchaseOrderNotes,
 } from "./helpers/purchase-order-notes";
@@ -7507,7 +7514,8 @@ const incomingOrderQueries = {
             "cancelled",
           ])
           .default("all"),
-        // The same filters as the wholesaler's Orders (client 2026-12-21).
+        // The same filters as Purchase Orders (client 2026-12-23).
+        stage: z.enum(PURCHASE_ORDER_LIST_STATUSES).optional(),
         search: z.string().trim().max(100).optional(),
         since: z.string().datetime().optional(),
         customer: z.string().optional(),
@@ -7538,6 +7546,7 @@ const incomingOrderQueries = {
       } else if (input.status !== "all") {
         conditions.push(eq(order.status, input.status));
       }
+      if (input.stage) conditions.push(stageCondition(input.stage));
 
       if (input.since) {
         conditions.push(gte(order.createdAt, new Date(input.since)));
@@ -7552,6 +7561,20 @@ const incomingOrderQueries = {
           ilike(order.shippingName, term),
           ilike(order.shippingPhone, term),
           ilike(user.name, term),
+          inArray(
+            order.id,
+            db
+              .select({ id: orderItem.orderId })
+              .from(orderItem)
+              .where(ilike(orderItem.productName, term)),
+          ),
+          inArray(
+            order.id,
+            db
+              .select({ id: invoice.orderId })
+              .from(invoice)
+              .where(ilike(invoice.invoiceNumber, term)),
+          ),
         );
         if (match) conditions.push(match);
       }
@@ -7720,14 +7743,20 @@ const incomingOrderQueries = {
           eq(order.shopId, shopId),
           eq(order.orderType, "b2c"),
         ),
-        with: { items: true },
+        with: {
+          items: { orderBy: [orderItem.id], with: lineCodeColumns },
+        },
       });
       if (!detail) {
         throw new ORPCError("NOT_FOUND", {
           message: "Order not found",
         });
       }
-      const [customer, shopProfile, orderInvoices] = await Promise.all([
+      const variantIds = detail.items
+        .map((item) => item.variantId)
+        .filter((id): id is number => id !== null);
+      const [customer, shopProfile, orderInvoices, stockRows] =
+        await Promise.all([
         db.query.user.findFirst({
           where: eq(user.id, detail.userId),
           columns: {
@@ -7751,8 +7780,51 @@ const incomingOrderQueries = {
           with: { items: true, deliveryman: true },
           orderBy: [desc(invoice.createdAt)],
         }),
+        variantIds.length > 0
+          ? db
+              .select({
+                variantId: inventory.variantId,
+                availableQty: inventory.availableQty,
+              })
+              .from(inventory)
+              .where(
+                and(
+                  eq(inventory.ownerType, "shop"),
+                  eq(inventory.ownerId, shopId),
+                  inArray(inventory.variantId, variantIds),
+                ),
+              )
+          : [],
       ]);
-      const paymentReference = await buyerPaymentReference(detail.id);
+      const stockByVariant = new Map(
+        stockRows.map((row) => [row.variantId, Number(row.availableQty)]),
+      );
+      const items = detail.items.map((line) => {
+        const { product: _product, variant, ...item } = line;
+        return {
+          ...item,
+          productCode: orderLineProductCode(line),
+          saleType: orderLineSaleType(line),
+          variantSize: orderLineSize({ productSize: item.productSize, variant }),
+          approvedQty: item.modifiedQty ?? item.quantity,
+          stock: {
+            // This order's own units are set aside already, so while it
+            // waits they count as stock it can be given.
+            availableQty:
+              (item.variantId
+                ? (stockByVariant.get(item.variantId) ?? 0)
+                : 0) +
+              (detail.status === "pending"
+                ? Number(item.inventoryQty ?? item.quantity)
+                : 0),
+          },
+        };
+      });
+      const purchase = await purchaseOrderSummary(
+        detail,
+        [...orderInvoices].reverse(),
+        { receiveByShipment: false },
+      );
       const invoiceIds = orderInvoices.map((entry) => entry.id);
       const links =
         invoiceIds.length > 0
@@ -7771,17 +7843,84 @@ const incomingOrderQueries = {
               phone: shopProfile.phoneNumber,
             }
           : null,
+        /** Status, payment and invoice list, as on the wholesaler's order. */
+        purchase,
         order: {
           ...detail,
+          items,
           status: getRetailerDispatchQueueStatus(detail.status),
           customer,
-          /** The transaction ID the consumer typed at checkout. */
-          paymentReference,
+          /** What the % / ৳ charge form starts from. */
+          chargeEntries: buildOrderPricingSummary({
+            orderData: detail,
+            approvedSubtotal: Number(detail.subtotal),
+          }).chargeEntries,
           invoices: orderInvoices,
           deliveryLinks: links,
         },
       };
     }),
+
+  /** Accept a consumer's order, whole or with smaller quantities. */
+  acceptIncomingOrder: permission("shop_incoming_orders", "approve")
+    .route({
+      method: "POST",
+      path: "/shop-owner/incoming-orders/{orderId}/accept",
+      tags: ["Shop Owner"],
+      summary: "Accept an incoming B2C consumer order, with approved quantities",
+    })
+    .input(
+      z.object({
+        orderId: z.number(),
+        items: z
+          .array(
+            z.object({
+              itemId: z.number(),
+              approvedQty: z.number().int().min(0),
+            }),
+          )
+          .optional(),
+        approvalNote: z.string().trim().max(1000).optional(),
+        /** Discount, VAT, Delivery and Other Charge, each as % or amount. */
+        charges: orderChargeEntriesSchema.optional(),
+      }),
+    )
+    .handler(({ context, input }) =>
+      db.transaction((tx) =>
+        reviewRetailerOrder(tx, {
+          shopId: shopTenantId(context.session.user),
+          orderId: input.orderId,
+          decision: "accept",
+          items: input.items,
+          note: input.approvalNote,
+          charges: input.charges,
+        }),
+      ),
+    ),
+
+  rejectIncomingOrder: permission("shop_incoming_orders", "update")
+    .route({
+      method: "POST",
+      path: "/shop-owner/incoming-orders/{orderId}/reject",
+      tags: ["Shop Owner"],
+      summary: "Reject an incoming B2C consumer order",
+    })
+    .input(
+      z.object({
+        orderId: z.number(),
+        approvalNote: z.string().trim().max(1000).optional(),
+      }),
+    )
+    .handler(({ context, input }) =>
+      db.transaction((tx) =>
+        reviewRetailerOrder(tx, {
+          shopId: shopTenantId(context.session.user),
+          orderId: input.orderId,
+          decision: "reject",
+          note: input.approvalNote,
+        }),
+      ),
+    ),
 
   /** Canonical operational approval. Consumer tracking still projects this as Store confirmed. */
   approveIncomingOrder: permission("shop_incoming_orders", "approve")
@@ -7896,6 +8035,8 @@ const incomingOrderQueries = {
         fulfillmentMode: z
           .enum(["delivery", "self_pickup"])
           .default("delivery"),
+        note: z.string().trim().max(1000).optional(),
+        proofs: z.array(proofSchema).max(5).optional(),
       }),
     )
     .handler(async ({ context, input }) => {
@@ -7903,6 +8044,8 @@ const incomingOrderQueries = {
         shopId: shopTenantId(context.session.user),
         orderId: input.orderId,
         fulfillmentMode: input.fulfillmentMode,
+        note: input.note,
+        proofs: input.proofs,
       });
     }),
 

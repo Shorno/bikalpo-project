@@ -16,7 +16,12 @@ export type RetailerOrderStockLine = {
   productName: string;
   quantity: number;
   inventoryQty?: string | null;
+  /** What the seller approved, when it is not the ordered quantity. */
+  modifiedQty?: number | null;
 };
+
+/** A line the seller approved none of gave its stock back on approval. */
+const holdsStock = (line: RetailerOrderStockLine) => line.modifiedQty !== 0;
 
 export type RetailerOrderStockMutation = {
   shopId: string;
@@ -161,7 +166,7 @@ export async function releaseRetailerOrderStock(
   shopId: string,
   lines: RetailerOrderStockLine[],
 ) {
-  for (const line of lines) {
+  for (const line of lines.filter(holdsStock)) {
     const mutation = toMutation(shopId, line);
     if (!mutation || !(await writer.release(mutation))) {
       throw new RetailerOrderStockError("release", line);
@@ -174,7 +179,7 @@ export async function consumeRetailerOrderStock(
   shopId: string,
   lines: RetailerOrderStockLine[],
 ) {
-  for (const line of lines) {
+  for (const line of lines.filter(holdsStock)) {
     const mutation = toMutation(shopId, line);
     if (!mutation || !(await writer.consume(mutation))) {
       throw new RetailerOrderStockError("consume", line);

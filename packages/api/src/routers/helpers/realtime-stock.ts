@@ -185,7 +185,7 @@ export async function loadSoldQuantities(
     db
       .select({
         variantId: orderItem.variantId,
-        quantity: sql<string>`sum(${orderItem.quantity})`,
+        quantity: sql<string>`sum(coalesce(${orderItem.modifiedQty}, ${orderItem.quantity}))`,
       })
       .from(orderItem)
       .innerJoin(order, eq(orderItem.orderId, order.id))

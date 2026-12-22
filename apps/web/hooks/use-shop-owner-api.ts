@@ -824,6 +824,7 @@ export function useUpdateRegistrationProfile() {
 
 /** Incoming B2C consumer orders for this shop */
 export function useIncomingOrders(params?: {
+  stage?: PurchaseOrderStage;
   status?:
     | "all"
     | "pending"
@@ -844,6 +845,7 @@ export function useIncomingOrders(params?: {
     orpc.shopOwner.getIncomingOrders.queryOptions({
       input: {
         status: params?.status ?? "all",
+        stage: params?.stage,
         search: params?.search,
         since: params?.since,
         customer: params?.customer,
@@ -883,19 +885,20 @@ export function useConfirmIncomingOrder() {
   );
 }
 
-export function useApproveIncomingOrder() {
+/** Accept, whole or with smaller quantities, as the wholesaler does. */
+export function useAcceptIncomingOrder() {
   const queryClient = useQueryClient();
   return useMutation(
-    orpc.shopOwner.approveIncomingOrder.mutationOptions({
+    orpc.shopOwner.acceptIncomingOrder.mutationOptions({
       onSuccess: () => invalidateIncomingOrderQueries(queryClient),
     }),
   );
 }
 
-export function useCancelIncomingOrder() {
+export function useRejectIncomingOrder() {
   const queryClient = useQueryClient();
   return useMutation(
-    orpc.shopOwner.cancelIncomingOrder.mutationOptions({
+    orpc.shopOwner.rejectIncomingOrder.mutationOptions({
       onSuccess: () => invalidateIncomingOrderQueries(queryClient),
     }),
   );

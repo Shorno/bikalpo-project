@@ -103,15 +103,11 @@ const shopOwnerNavGroups: NavGroup[] = [
         ],
       },
       {
-        // The day's work (client's sidebar list, 2026-12-19): the orders
-        // the shop's customers placed.
+        // The day's work (client's sidebar list, 2026-12-19).
         title: "Daily Operation",
         url: `${D}/daybook`,
         icon: CalendarDaysIcon,
-        items: [
-          { title: "Daybook", url: `${D}/daybook` },
-          { title: "Order List", url: `${D}/incoming-orders` },
-        ],
+        items: [{ title: "Daybook", url: `${D}/daybook` }],
       },
       {
         // Client's sidebar list (2026-12-23), as on the wholesaler.
@@ -119,6 +115,8 @@ const shopOwnerNavGroups: NavGroup[] = [
         url: `${D}/sales`,
         icon: FileTextIcon,
         items: [
+          // Its customers' orders (client 2026-12-23).
+          { title: "Orders", url: `${D}/incoming-orders` },
           { title: "Sales", url: `${D}/sales` },
           // Invoices its consumers returned (client 2026-12-18).
           { title: "Sales Return", url: `${D}/sales-returns` },

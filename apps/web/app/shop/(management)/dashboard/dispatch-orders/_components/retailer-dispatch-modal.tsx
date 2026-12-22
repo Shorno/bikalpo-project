@@ -23,7 +23,6 @@ import {
   useCancelIncomingInvoice,
   useCompleteIncomingInvoice,
   useConfigureIncomingOrderFulfillment,
-  useCreateIncomingOrderInvoice,
   useVerifyIncomingSelfPickup,
 } from "@/hooks/use-shop-owner-api";
 import { cn } from "@/lib/utils";
@@ -45,7 +44,7 @@ type RetailDispatchOrder = {
   } | null;
 };
 
-/** "next" = make the invoice, or complete it; "cancel" = Cancel Invoice. */
+/** "next" = choose its mode, or complete it; "cancel" = Cancel Invoice. */
 export type RetailInvoiceAction = "next" | "cancel";
 
 type FormProps = {
@@ -57,9 +56,9 @@ type FormProps = {
 };
 
 /**
- * Everything the retailer does to a consumer order's one invoice, opened from
- * the order (client 2026-12-21): create it for Delivery or Self Pickup, Order
- * Complete (with the pickup code for a pickup), and Cancel Invoice.
+ * What the retailer does to a consumer order's one invoice once it is made,
+ * opened from the order: Order Complete (with the pickup code for a pickup)
+ * and Cancel Invoice. An older invoice first gets Delivery or Self Pickup.
  */
 export function RetailerDispatchModal({
   action,
@@ -85,7 +84,6 @@ function DispatchForm({
   pickupLocation,
   onClose,
 }: FormProps) {
-  const createInvoice = useCreateIncomingOrderInvoice();
   const configureInvoice = useConfigureIncomingOrderFulfillment();
   const verifyPickup = useVerifyIncomingSelfPickup();
   const completeInvoice = useCompleteIncomingInvoice();
@@ -128,12 +126,11 @@ function DispatchForm({
   const handoffBalance = calculateHandoffBalance(exchangeLines, acceptedById);
 
   const isPending =
-    createInvoice.isPending ||
     configureInvoice.isPending ||
     verifyPickup.isPending ||
     completeInvoice.isPending ||
     cancelInvoice.isPending;
-  const choosing = step === "create" || step === "choose_mode";
+  const choosing = step === "choose_mode";
   const handingOver = step === "pickup" || step === "complete";
   const pickupChosen = fulfillmentMode === "self_pickup";
   const invoiceName = invoice?.invoiceNumber ?? "invoice";
@@ -149,13 +146,6 @@ function DispatchForm({
   });
 
   const handleSubmit = () => {
-    if (step === "create") {
-      createInvoice.mutate(
-        { orderId: order.id, fulfillmentMode },
-        outcome(pickupChosen ? "Pickup invoice created" : "Invoice created"),
-      );
-      return;
-    }
     if (!invoice) return;
     if (step === "choose_mode") {
       configureInvoice.mutate(
@@ -211,9 +201,7 @@ function DispatchForm({
             ? `Cancel ${invoiceName}?`
             : handingOver
               ? `Complete ${invoiceName}`
-              : step === "choose_mode"
-                ? "Choose delivery or pickup"
-                : "Create invoice"}
+              : "Choose delivery or pickup"}
         </DialogTitle>
         <DialogDescription>
           {step === "cancel"
@@ -222,7 +210,7 @@ function DispatchForm({
               ? "Hand over the products first, then enter the consumer's pickup code. This records the payment and marks the order received."
               : step === "complete"
                 ? "Hand it over yourself, without a delivery man. This records the payment and marks the order delivered and received."
-                : "One invoice covers the whole order. Choose how the consumer will receive it."}
+                : "Choose how the consumer will receive it."}
         </DialogDescription>
       </DialogHeader>
 
@@ -330,13 +318,9 @@ function DispatchForm({
             ? "Cancel Invoice"
             : handingOver
               ? "Order Complete"
-              : step === "choose_mode"
-                ? pickupChosen
-                  ? "Set Self Pickup"
-                  : "Send to Delivery"
-                : pickupChosen
-                  ? "Create Pickup Invoice"
-                  : "Create Delivery Invoice"}
+              : pickupChosen
+                ? "Set Self Pickup"
+                : "Send to Delivery"}
         </Button>
       </DialogFooter>
     </>

@@ -1,13 +1,15 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { consumerOrderStatus } from "@/components/features/fulfillment/consumer-order-status";
-import { FulfillmentStatus } from "@/components/features/fulfillment/fulfillment-desk";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
+import {
+  PURCHASE_ORDER_STATUSES,
+  type PurchaseOrderStatus,
+} from "@/components/features/purchases/purchase-order-types";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -27,21 +29,7 @@ const ALL = "all";
 const PAGE_SIZE = 30;
 const COLUMNS = 5;
 
-type StatusFilter = NonNullable<
-  NonNullable<Parameters<typeof useIncomingOrders>[0]>["status"]
->;
-
-const STATUSES: Array<{ id: StatusFilter; name: string }> = [
-  { id: "pending", name: "Pending Approval" },
-  { id: "ready_for_dispatch", name: "Ready to Invoice" },
-  { id: "invoiced", name: "Invoiced" },
-  { id: "processing", name: "Out for Delivery" },
-  { id: "delivered", name: "Delivered" },
-  { id: "returned", name: "Returned" },
-  { id: "cancelled", name: "Cancelled" },
-];
-
-// The same Date Range options as the wholesaler's Orders.
+// The same Date Range options as Purchase Orders.
 const DATE_RANGES = [
   { id: "today", name: "Today" },
   { id: "7d", name: "Last 7 days" },
@@ -73,10 +61,10 @@ const shortOrderId = (orderNumber: string) =>
   orderNumber.replace(/^[A-Z]+-/, "");
 
 /**
- * The retailer's Orders list, laid out like the wholesaler's (client
- * 2026-12-21): no KPI cards, the same filters and footer, 30 rows a page. No
- * Type column: every order here is a direct consumer order. A row click opens
- * the order, where its invoice is made (client 2026-12-21).
+ * The retailer's one Orders page (client 2026-12-23): Order ID · Customer ·
+ * Items · Amount · View, with the Purchase Orders filters. The status is a
+ * filter and shows on the order. View, or the row, opens the order, where it
+ * is accepted, changed or rejected and its invoice is made.
  */
 export default function IncomingOrdersPage() {
   const router = useRouter();
@@ -89,7 +77,7 @@ export default function IncomingOrdersPage() {
   const debouncedSearch = useDebounce(search.trim(), 300);
 
   const query = useIncomingOrders({
-    status: status as StatusFilter,
+    stage: status === ALL ? undefined : (status as PurchaseOrderStatus),
     search: debouncedSearch || undefined,
     since: rangeStart(range)?.toISOString(),
     customer: customer === ALL ? undefined : customer,
@@ -113,7 +101,7 @@ export default function IncomingOrdersPage() {
       <CatalogFilterPanel
         search={search}
         onSearchChange={filterChange(setSearch)}
-        searchPlaceholder="Search by order ID, customer or phone"
+        searchPlaceholder="Search by order ID, invoice, customer or product"
         hasFilters={hasFilters}
         onClear={() => {
           setSearch("");
@@ -134,7 +122,10 @@ export default function IncomingOrdersPage() {
           compact={isMobile}
           label="Status"
           value={status}
-          options={STATUSES}
+          options={PURCHASE_ORDER_STATUSES.map((item) => ({
+            id: item.value,
+            name: item.label,
+          }))}
           onValueChange={filterChange(setStatus)}
         />
         <FilterSelect
@@ -156,23 +147,23 @@ export default function IncomingOrdersPage() {
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
           {isMobile ? (
             <colgroup>
+              <col className="w-[31%]" />
               <col className="w-[27%]" />
-              <col className="w-[25%]" />
-              <col className="w-[9%]" />
-              <col className="w-[17%]" />
-              <col className="w-[22%]" />
+              <col className="w-[12%]" />
+              <col className="w-[18%]" />
+              <col className="w-[12%]" />
             </colgroup>
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               <TableHead className={cellPad}>Order ID</TableHead>
               <TableHead className={cellPad}>Customer</TableHead>
-              <TableHead className={cn("text-right", cellPad)}>Qty</TableHead>
+              <TableHead className={cn("text-right", cellPad)}>Items</TableHead>
               <TableHead className={cn("text-right", cellPad)}>
                 Amount
               </TableHead>
               <TableHead className={cn("text-right", cellPad)}>
-                Status
+                {isMobile ? <span className="sr-only">Action</span> : "Action"}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -250,10 +241,7 @@ export default function IncomingOrdersPage() {
                     <TableCell
                       className={cn("text-right tabular-nums", cellPad)}
                     >
-                      {order.items.reduce(
-                        (sum, item) => sum + Number(item.quantity || 0),
-                        0,
-                      )}
+                      {order.items.length}
                     </TableCell>
                     <TableCell
                       className={cn(
@@ -266,13 +254,20 @@ export default function IncomingOrdersPage() {
                         : `৳ ${amount(order.total)}`}
                     </TableCell>
                     <TableCell className={cn("text-right", cellPad)}>
-                      <FulfillmentStatus
-                        status={consumerOrderStatus(
-                          order.status,
-                          order.fulfillment,
-                        )}
-                        compact={isMobile}
-                      />
+                      <Button
+                        asChild
+                        variant="outline"
+                        size={isMobile ? "icon" : "sm"}
+                        className={isMobile ? "size-7" : undefined}
+                      >
+                        <Link
+                          href={href}
+                          aria-label={`View ${order.orderNumber}`}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          {isMobile ? <Eye className="size-3.5" /> : "View"}
+                        </Link>
+                      </Button>
                     </TableCell>
                   </TableRow>
                 );

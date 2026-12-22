@@ -9,9 +9,6 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  FileText,
-  FileUp,
-  ImageIcon,
   Loader2,
   Package,
   Save,
@@ -23,6 +20,12 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import {
+  DeliveryModeBar,
+  type DeliveryOption,
+} from "@/components/features/orders/delivery-mode-bar";
+import { InvoiceNotePanel } from "@/components/features/orders/invoice-note-panel";
+import { OrderChargesEditor } from "@/components/features/orders/order-charges-editor";
 import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
 import {
   Amount,
@@ -51,21 +54,15 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { fileToDataUrl } from "@/lib/cloudinary";
 import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
-import { client, orpc } from "@/utils/orpc";
+import { orpc } from "@/utils/orpc";
 import { ORDER_TYPE_LABELS } from "../../order-management/_components/order-columns";
-import { OrderChargesEditor } from "../../order-management/[id]/_components/order-charges-editor";
 
 const LIST_HREF = "/warehouse/dashboard/invoicing";
 const formatMoney = (value: number) =>
   `৳${(Number.isFinite(value) ? value : 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-const MAX_PROOFS = 5;
-const MAX_BYTES = 10 * 1024 * 1024;
 
-/** Self Pickup · Internal Delivery · 3rd Party Delivery (client mockup). */
-type DeliveryOption = "self_pickup" | "internal_delivery" | "third_party";
 type Detail = Awaited<ReturnType<typeof orpc.warehouse.getOrderDetail.call>>;
 type Item = Detail["order"]["items"][number];
 type Invoicing = NonNullable<Detail["invoicing"]>;
@@ -180,7 +177,6 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     number: string;
     mode: string;
   } | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const draftLoaded = useRef(false);
 
   const detail = useQuery({
@@ -495,38 +491,6 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       proofs: proofs.length > 0 ? proofs : undefined,
       charges: chargeEntries ?? undefined,
     });
-  };
-
-  const upload = async (file?: File) => {
-    if (!file) return;
-    if (file.size > MAX_BYTES) {
-      toast.error("The file must be 10 MB or smaller");
-      return;
-    }
-    setUploading(true);
-    try {
-      const result = await client.cloudinary.uploadDocument({
-        file: await fileToDataUrl(file),
-        folder: "invoice-proofs",
-      });
-      if (!result.success || !result.kind) throw new Error(result.error);
-      const kind = result.kind;
-      setProofs((current) => [
-        ...current,
-        {
-          url: result.url,
-          name: file.name,
-          kind,
-          size: result.size,
-          uploadedAt: new Date().toISOString(),
-        },
-      ]);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Upload failed");
-    } finally {
-      setUploading(false);
-      if (fileInput.current) fileInput.current.value = "";
-    }
   };
 
   /** The Invoice box: what a blank box will invoice, as faded text. */
@@ -885,88 +849,14 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
 
       {canInvoice && shown ? (
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_20rem]">
-          <Panel title="Note">
-            <div className="space-y-4 text-sm">
-              <Textarea
-                value={note}
-                maxLength={1000}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="Write complete reason…"
-                aria-label="Note"
-                className="min-h-20 resize-y"
-              />
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Upload Proof:
-                </p>
-                {proofs.length > 0 ? (
-                  <ul className="divide-y rounded-md border">
-                    {proofs.map((proof) => (
-                      <li
-                        key={proof.url}
-                        className="flex items-center gap-2 px-3 py-2"
-                      >
-                        {proof.kind === "pdf" ? (
-                          <FileText className="size-4 shrink-0 text-red-600" />
-                        ) : (
-                          <ImageIcon className="size-4 shrink-0 text-sky-600" />
-                        )}
-                        <a
-                          href={proof.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="min-w-0 flex-1 truncate font-medium hover:underline"
-                        >
-                          {proof.name}
-                        </a>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7 shrink-0"
-                          disabled={busy}
-                          aria-label={`Remove ${proof.name}`}
-                          onClick={() =>
-                            setProofs((current) =>
-                              current.filter((row) => row.url !== proof.url),
-                            )
-                          }
-                        >
-                          <X className="size-3.5" />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {proofs.length < MAX_PROOFS ? (
-                  <>
-                    <input
-                      ref={fileInput}
-                      type="file"
-                      accept="application/pdf,image/jpeg,image/png,image/webp"
-                      className="hidden"
-                      onChange={(event) => void upload(event.target.files?.[0])}
-                    />
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => fileInput.current?.click()}
-                      className="flex w-full flex-col items-center justify-center rounded-md border border-dashed px-3 py-4 text-center transition-colors hover:bg-muted/40 disabled:opacity-60"
-                    >
-                      {uploading ? (
-                        <Loader2 className="mb-1 size-5 animate-spin text-muted-foreground" />
-                      ) : (
-                        <FileUp className="mb-1 size-5 text-muted-foreground" />
-                      )}
-                      <span className="font-medium">Upload Photo / File</span>
-                      <span className="text-xs text-muted-foreground">
-                        PDF, JPG, PNG or WebP, up to 10 MB
-                      </span>
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          </Panel>
+          <InvoiceNotePanel
+            note={note}
+            onNoteChange={setNote}
+            proofs={proofs}
+            onProofsChange={setProofs}
+            onUploadingChange={setUploading}
+            disabled={busy}
+          />
           <Panel title="Payment Summary">
             <dl className="space-y-1 text-sm">
               <Amount label="Grand Total" value={shown.grandTotal} />
@@ -1136,9 +1026,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>
-              Cancel {cancelTarget?.invoiceNumber}?
-            </DialogTitle>
+            <DialogTitle>Cancel {cancelTarget?.invoiceNumber}?</DialogTitle>
             <DialogDescription>
               Only this invoice is cancelled. Its stock goes back to your
               warehouse and its quantities won't be invoiced again.
@@ -1276,82 +1164,5 @@ function Notice({
       <Icon className="mt-0.5 size-4 shrink-0" />
       <span>{children}</span>
     </section>
-  );
-}
-
-/**
- * Self Pickup · Internal Delivery · 3rd Party Delivery, in one row, with the
- * full labels on a phone too (client mobile document 2026-12-18): smaller
- * text there, and a label may take two lines rather than leave the row.
- */
-function DeliveryModeBar({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: DeliveryOption;
-  onChange: (value: DeliveryOption) => void;
-  disabled?: boolean;
-}) {
-  const isMobile = useIsMobile();
-  const options: {
-    value: DeliveryOption;
-    label: string;
-    soon?: boolean;
-  }[] = [
-    { value: "self_pickup", label: "Self Pickup" },
-    { value: "internal_delivery", label: "Internal Delivery" },
-    { value: "third_party", label: "3rd Party Delivery", soon: true },
-  ];
-  return (
-    <div
-      role="radiogroup"
-      aria-label="Delivery mode"
-      className={cn(
-        "flex flex-nowrap items-center",
-        isMobile ? "justify-between gap-2" : "gap-x-6",
-      )}
-    >
-      {options.map((option) => {
-        const selected = value === option.value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            disabled={disabled || option.soon}
-            title={option.soon ? `${option.label}: coming soon` : option.label}
-            aria-label={option.label}
-            onClick={() => onChange(option.value)}
-            className={cn(
-              "flex items-center font-medium disabled:cursor-not-allowed disabled:opacity-50",
-              isMobile
-                ? "min-w-0 gap-1.5 text-left text-xs leading-tight"
-                : "shrink-0 gap-2 whitespace-nowrap text-sm",
-            )}
-          >
-            <span
-              className={cn(
-                "flex size-4 shrink-0 items-center justify-center rounded-full border-2",
-                selected
-                  ? "border-violet-600 bg-violet-600"
-                  : "border-muted-foreground/40",
-              )}
-            >
-              {selected ? (
-                <span className="size-1.5 rounded-full bg-white" />
-              ) : null}
-            </span>
-            {option.label}
-            {option.soon && !isMobile ? (
-              <span className="text-xs font-normal text-muted-foreground">
-                (coming soon)
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
   );
 }

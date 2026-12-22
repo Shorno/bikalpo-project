@@ -69,7 +69,8 @@ export function purchaseOrderInvoices<I extends InvoiceLike>(
 // which would point these subqueries at their own table.
 const movingInvoice = sql`exists (select 1 from "invoice" as po_inv where po_inv."order_id" = "order"."id" and po_inv."delivery_status" in ('out_for_delivery', 'delivered'))`;
 
-function stageCondition(stage: PurchaseOrderListStatus): SQL {
+/** Also the retailer's own Orders filter (2026-12-23). */
+export function stageCondition(stage: PurchaseOrderListStatus): SQL {
   const invoiced = inArray(order.status, [
     ...PURCHASE_ORDER_STAGE_STATUSES.invoiced,
   ]);

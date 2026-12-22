@@ -227,7 +227,7 @@ export function OrderConfirmationClient({
                       )}
                     </p>
                     <p className="text-xs text-gray-500">
-                      Qty: {item.quantity}
+                      Qty: {item.modifiedQty ?? item.quantity}
                     </p>
                   </div>
                   <p className="text-sm font-semibold text-gray-900 shrink-0">
