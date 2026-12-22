@@ -28,6 +28,10 @@ export default function WarehouseSalesPage() {
           totalPages: data.pagination.totalPages,
         };
       }}
+      overviewKey={(period) => ["warehouseSales", "overview", period]}
+      loadOverview={(period) =>
+        orpc.warehouseSales.getSalesOverview.call({ period })
+      }
       detailKey={(sale) => ["warehouseSales", "detail", sale]}
       loadDetail={(sale) => orpc.warehouseSales.getSaleDetail.call(sale)}
     />

@@ -19,6 +19,10 @@ import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-pre
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import {
+  type OverviewPeriod,
+  PerformanceOverview,
+} from "@/components/features/purchases/performance-overview";
+import {
   Amount,
   Panel,
 } from "@/components/features/purchases/purchase-order-detail-view";
@@ -87,6 +91,10 @@ export type SaleDetail = Awaited<
   ReturnType<typeof orpc.warehouseSales.getSaleDetail.call>
 >;
 
+type SalesOverview = Awaited<
+  ReturnType<typeof orpc.warehouseSales.getSalesOverview.call>
+>;
+
 type SalesPageProps = {
   posHref: string;
   typeOptions: Array<{ id: string; name: string }>;
@@ -94,6 +102,8 @@ type SalesPageProps = {
   exportName: string;
   listKey: (input: SalesListInput) => QueryKey;
   loadList: (input: SalesListInput) => Promise<SalesListResult>;
+  overviewKey: (period: OverviewPeriod) => QueryKey;
+  loadOverview: (period: OverviewPeriod) => Promise<SalesOverview>;
   detailKey: (sale: SaleRef) => QueryKey;
   loadDetail: (sale: SaleRef) => Promise<SaleDetail>;
 };
@@ -123,6 +133,8 @@ export function SalesPage({
   exportName,
   listKey,
   loadList,
+  overviewKey,
+  loadOverview,
   detailKey,
   loadDetail,
 }: SalesPageProps) {
@@ -134,6 +146,8 @@ export function SalesPage({
   const [saleType, setSaleType] = useState("all");
   const [status, setStatus] = useState<SaleStatusFilter>("all");
   const [selectedSale, setSelectedSale] = useState<SaleRef | null>(null);
+  // Yearly (the last 12 months) first, as on Purchase Orders.
+  const [period, setPeriod] = useState<OverviewPeriod>("year");
   // Reports link here with ?invoice=<number>: find that sale and open it.
   const [linkedInvoice, setLinkedInvoice] = useState("");
 
@@ -172,6 +186,12 @@ export function SalesPage({
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: listKey(queryInput),
     queryFn: () => loadList(queryInput),
+  });
+
+  const overview = useQuery({
+    queryKey: overviewKey(period),
+    queryFn: () => loadOverview(period),
+    placeholderData: (previous) => previous,
   });
 
   const detailQuery = useQuery({
@@ -304,6 +324,24 @@ export function SalesPage({
           onValueChange={filterChange(setSaleType)}
         />
       </CatalogFilterPanel>
+
+      {/* As on Purchase Orders: on a phone it makes room for the results. */}
+      {isMobile && search.trim() ? null : (
+        <PerformanceOverview
+          subject="Sales"
+          data={
+            overview.data && {
+              ...overview.data.kpi,
+              value: overview.data.kpi.totalSalesValue,
+              orders: overview.data.kpi.salesOrders,
+              trend: overview.data.trend,
+            }
+          }
+          isError={overview.isError}
+          period={period}
+          onPeriodChange={setPeriod}
+        />
+      )}
 
       <section
         aria-label="Sales list"

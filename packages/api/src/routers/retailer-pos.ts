@@ -58,6 +58,7 @@ import {
   saleLocation,
   salePaymentLabel,
 } from "../services/sale-info";
+import { salesOverview } from "../services/sales-overview";
 import {
   postRetailerPosSaleAccounting,
   voidRetailerPosSaleAccounting,
@@ -1244,6 +1245,22 @@ export const retailerPosRouter = {
         },
       };
     }),
+
+  /** The Overview card above the Sales list (client 2026-12-23). */
+  getSalesOverview: shopPermissionProcedure("shop_sales", "view")
+    .route({
+      method: "GET",
+      path: "/retailer-pos/sales-overview",
+      tags: ["Retailer POS"],
+      summary: "Sales KPIs and trend for this month or the last 12 months",
+    })
+    .input(z.object({ period: z.enum(["month", "year"]).default("month") }))
+    .handler(({ context, input }) =>
+      salesOverview(
+        { kind: "shop", id: shopTenantId(context.session.user) },
+        input.period,
+      ),
+    ),
 
   listReceivables: shopPermissionProcedure("shop_receivables", "view")
     .route({

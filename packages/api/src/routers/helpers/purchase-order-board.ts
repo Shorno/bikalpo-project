@@ -26,6 +26,11 @@ import {
 } from "drizzle-orm";
 import { buyerPaymentReference } from "./buyer-payment-reference";
 import {
+  type OverviewPeriod,
+  overviewFigures,
+  overviewPeriods,
+} from "./performance-overview";
+import {
   CLOSED_PURCHASE_ORDER_STATUSES,
   isPurchaseOrderEdited,
   isPurchaseOrderPartiallyInvoiced,
@@ -303,66 +308,12 @@ export async function listPurchaseOrders(
   };
 }
 
-export type PurchaseOverviewPeriod = "month" | "year";
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-/** Start of this period and of the one before, and the chart's buckets. */
-export function overviewPeriods(period: PurchaseOverviewPeriod, now: Date) {
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  if (period === "year") {
-    // The last 12 months, this one included, not the calendar year
-    // (client 2026-12-08). The previous period is the 12 months before.
-    return {
-      start: new Date(year, month - 11, 1),
-      previousStart: new Date(year, month - 23, 1),
-      buckets: Array.from({ length: 12 }, (_, index) => {
-        const start = new Date(year, month - 11 + index, 1);
-        return {
-          label: `${MONTHS[start.getMonth()]} '${String(start.getFullYear()).slice(-2)}`,
-          start,
-          end: new Date(year, month - 10 + index, 1),
-        };
-      }),
-    };
-  }
-  const monthLabel = MONTHS[month];
-  return {
-    start: new Date(year, month, 1),
-    previousStart: new Date(year, month - 1, 1),
-    buckets: Array.from({ length: now.getDate() }, (_, index) => ({
-      label: `${monthLabel}-${String(index + 1).padStart(2, "0")}`,
-      start: new Date(year, month, index + 1),
-      end: new Date(year, month, index + 2),
-    })),
-  };
-}
-
-function percentChange(current: number, previous: number) {
-  if (previous <= 0) return null;
-  return Math.round(((current - previous) / previous) * 1000) / 10;
-}
-
 export async function purchaseOverview(
   buyer: PurchaseOrderBuyer,
-  period: PurchaseOverviewPeriod,
+  period: OverviewPeriod,
   now = new Date(),
 ) {
-  const { start, previousStart, buckets } = overviewPeriods(period, now);
+  const periods = overviewPeriods(period, now);
   const open = openPurchaseOrders(buyer);
   const notDelivered = notInArray(order.status, [
     ...CLOSED_PURCHASE_ORDER_STATUSES,
@@ -375,7 +326,7 @@ export async function purchaseOverview(
 
   const [orders, [pending], [lastOrder]] = await Promise.all([
     db.query.order.findMany({
-      where: and(open, gte(order.createdAt, previousStart)),
+      where: and(open, gte(order.createdAt, periods.previousStart)),
       columns: {
         id: true,
         status: true,
@@ -429,14 +380,7 @@ export async function purchaseOverview(
       delivered: purchaseOrderStage(row.status, orderInvoices) === "delivered",
     };
   });
-  const current = rows.filter((row) => row.createdAt >= start);
-  const previous = rows.filter((row) => row.createdAt < start);
-  const sum = (
-    list: typeof rows,
-    pick: (row: (typeof rows)[number]) => number,
-  ) => list.reduce((total, row) => total + pick(row), 0);
-
-  const due = sum(current, (row) => row.due);
+  const figures = overviewFigures(rows, periods);
   const lastOrderInvoices = lastOrder
     ? await db
         .select({ deliveryStatus: invoice.deliveryStatus })
@@ -447,28 +391,14 @@ export async function purchaseOverview(
   return {
     period,
     kpi: {
-      totalPurchaseValue: sum(current, (row) => row.total),
-      due,
-      dueChangePercent: percentChange(
-        due,
-        sum(previous, (row) => row.due),
-      ),
-      purchaseOrders: current.length,
+      totalPurchaseValue: figures.value,
+      due: figures.due,
+      dueChangePercent: figures.dueChangePercent,
+      purchaseOrders: figures.count,
       pendingOrders: pending?.orders ?? 0,
       advance: Number(pending?.advance) || 0,
     },
-    trend: buckets.map((bucket) => {
-      const inBucket = current.filter(
-        (row) => row.createdAt >= bucket.start && row.createdAt < bucket.end,
-      );
-      const open = inBucket.filter((row) => !row.delivered);
-      return {
-        date: bucket.label,
-        value: sum(inBucket, (row) => row.total),
-        pending: sum(open, (row) => row.total),
-        pendingOrders: open.length,
-      };
-    }),
+    trend: figures.trend,
     lastOrder: lastOrder
       ? {
           id: lastOrder.id,

@@ -85,6 +85,12 @@ export default function RetailerSalesPage() {
           totalPages: data.pagination.pages,
         };
       }}
+      overviewKey={(period) =>
+        orpc.retailerPos.getSalesOverview.queryKey({ input: { period } })
+      }
+      loadOverview={(period) =>
+        orpc.retailerPos.getSalesOverview.call({ period })
+      }
       detailKey={(sale) =>
         orpc.retailerPos.getSaleDetail.queryKey({ input: sale })
       }

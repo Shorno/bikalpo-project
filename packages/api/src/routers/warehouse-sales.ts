@@ -23,6 +23,7 @@ import {
 	toMoney,
 	toNumber,
 } from "../services/sale-detail";
+import { salesOverview } from "../services/sales-overview";
 
 const saleTypeInput = z
 	.enum(["all", "pos", "order", "salesman", "pre_order"])
@@ -571,6 +572,22 @@ export const warehouseSalesRouter = {
 				},
 			};
 		}),
+
+	/** The Overview card above the list (client 2026-12-23). */
+	getSalesOverview: warehouseProcedure
+		.route({
+			method: "GET",
+			path: "/warehouse/sales-overview",
+			tags: ["Warehouse Sales"],
+			summary: "Sales KPIs and trend for this month or the last 12 months",
+		})
+		.input(z.object({ period: z.enum(["month", "year"]).default("month") }))
+		.handler(({ context, input }) =>
+			salesOverview(
+				{ kind: "warehouse", id: context.session.user.id },
+				input.period,
+			),
+		),
 
 	getSaleDetail: warehouseProcedure
 		.route({

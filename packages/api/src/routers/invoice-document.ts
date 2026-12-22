@@ -207,10 +207,10 @@ export const invoiceDocumentRouter = {
 
       const note = (record.customerNotes ?? order.customerNote ?? "").trim();
       const due = toNumber(record.dueAmount);
-      const discount =
-        toNumber(record.discountAmount) +
-        toNumber(record.couponDiscount) +
-        toNumber(record.rewardDiscount);
+      // discountAmount is the whole discount: offer, coupon and reward are
+      // already inside it, so each part is taken out of it, never added.
+      const productDiscount = toNumber(record.productDiscount);
+      const otherDiscount = toNumber(record.discountAmount) - productDiscount;
 
       return {
         invoiceNumber: record.invoiceNumber,
@@ -261,8 +261,8 @@ export const invoiceDocumentRouter = {
         }),
         totals: {
           subtotal: toNumber(record.subtotal),
-          productDiscount: toNumber(record.productDiscount),
-          otherDiscount: discount,
+          productDiscount,
+          otherDiscount,
           tax: toNumber(record.taxAmount),
           deliveryCharge: toNumber(record.deliveryCharge),
           shippingCharge: toNumber(record.shippingCharge),
