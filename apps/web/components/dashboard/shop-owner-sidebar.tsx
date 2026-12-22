@@ -20,7 +20,6 @@ import {
   PackageSearchIcon,
   PlusCircleIcon,
   ReceiptIcon,
-  RotateCcwIcon,
   SettingsIcon,
   ShoppingCartIcon,
   SmartphoneIcon,
@@ -115,6 +114,17 @@ const shopOwnerNavGroups: NavGroup[] = [
         ],
       },
       {
+        // Client's sidebar list (2026-12-23), as on the wholesaler.
+        title: "Sales Management",
+        url: `${D}/sales`,
+        icon: FileTextIcon,
+        items: [
+          { title: "Sales", url: `${D}/sales` },
+          // Invoices its consumers returned (client 2026-12-18).
+          { title: "Sales Return", url: `${D}/sales-returns` },
+        ],
+      },
+      {
         // The people the shop deals with (client layout, 2026-12-13).
         title: "Contacts",
         url: `${D}/customers`,
@@ -181,14 +191,10 @@ const shopOwnerNavGroups: NavGroup[] = [
     ],
   },
   {
+    // Sales and Returns moved up to Sales Management (client 2026-12-23).
+    // POS opens from the Daybook's Quick Entry (client 2026-12-21).
     label: "Sales",
-    items: [
-      // POS opens from the Daybook's Quick Entry (client 2026-12-21).
-      { title: "Sales", url: `${D}/sales`, icon: ShoppingCartIcon },
-      // Invoices its consumers returned (client 2026-12-18).
-      { title: "Returns", url: `${D}/sales-returns`, icon: RotateCcwIcon },
-      { title: "EMI Management", url: `${D}/emi`, icon: ReceiptIcon },
-    ],
+    items: [{ title: "EMI Management", url: `${D}/emi`, icon: ReceiptIcon }],
   },
   {
     label: "Finance & Accounts",
