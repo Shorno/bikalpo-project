@@ -7055,31 +7055,6 @@ const openOrderEndpoints = {
         });
       }
 
-      const activeRequest = await db.query.order.findFirst({
-        where: and(
-          eq(order.userId, userId),
-          eq(order.isOpenOrder, true),
-          inArray(order.status, ["matching_shop", "negotiating"]),
-        ),
-        columns: { id: true },
-      });
-      if (activeRequest) {
-        await reconcileOpenOrder(activeRequest.id);
-        const stillActive = await db.query.order.findFirst({
-          where: and(
-            eq(order.id, activeRequest.id),
-            inArray(order.status, ["matching_shop", "negotiating"]),
-          ),
-          columns: { id: true },
-        });
-        if (stillActive) {
-          throw new ORPCError("CONFLICT", {
-            message:
-              "Finish or cancel your active open order before starting another.",
-          });
-        }
-      }
-
       const userCart = await db.query.cart.findFirst({
         where: eq(cart.userId, userId),
         with: {
@@ -7270,20 +7245,6 @@ const openOrderEndpoints = {
             .set({ mode: null, directShopId: null })
             .where(eq(cart.id, userCart.id));
           return request;
-        })
-        .catch((error: unknown) => {
-          const databaseError = error as { code?: string; constraint?: string };
-          if (
-            databaseError.code === "23505" &&
-            databaseError.constraint ===
-              "order_one_active_open_request_per_user_idx"
-          ) {
-            throw new ORPCError("CONFLICT", {
-              message:
-                "Finish or cancel your active open order before starting another.",
-            });
-          }
-          throw error;
         });
 
       for (const seller of sellers) {
@@ -7311,7 +7272,8 @@ const openOrderEndpoints = {
     })
     .handler(async ({ context }) => {
       const userId = context.session.user.id;
-      const activeRequest = await db.query.order.findFirst({
+      // A consumer may have several requests live at once.
+      const activeRequests = await db.query.order.findMany({
         where: and(
           eq(order.userId, userId),
           eq(order.isOpenOrder, true),
@@ -7320,7 +7282,7 @@ const openOrderEndpoints = {
         columns: { id: true },
       });
 
-      if (activeRequest) {
+      for (const activeRequest of activeRequests) {
         const transition = await reconcileOpenOrder(activeRequest.id);
         if (transition !== "unchanged") {
           const event =

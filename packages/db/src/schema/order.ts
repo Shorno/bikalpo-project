@@ -296,11 +296,6 @@ export const order = pgTable(
             table.broadcastExpiresAt,
             table.selectionExpiresAt,
         ),
-        uniqueIndex("order_one_active_open_request_per_user_idx")
-            .on(table.userId)
-            .where(
-                sql`${table.isOpenOrder} = true AND ${table.status} IN ('matching_shop', 'negotiating')`,
-            ),
         uniqueIndex("order_checkout_idempotency_unique")
             .on(table.checkoutIdempotencyKey)
             .where(sql`${table.checkoutIdempotencyKey} IS NOT NULL`),
