@@ -5730,17 +5730,6 @@ const mutations = {
         }
       }
 
-      // Check for active order
-      const activeOrder = await db.query.order.findFirst({
-        where: sql`${order.userId} = ${userId} AND ${order.status} NOT IN ('delivered', 'cancelled', 'returned')`,
-      });
-      if (activeOrder) {
-        throw new ORPCError("BAD_REQUEST", {
-          message:
-            "You already have an active order. Please wait until it's delivered or cancelled.",
-        });
-      }
-
       // Get cart
       const userCart = await db.query.cart.findFirst({
         where: eq(cart.userId, userId),
@@ -6129,19 +6118,11 @@ const mutations = {
       const result = await db.transaction(async (tx) => {
         await lockCustomerCart(tx, userId);
 
-        // Re-check state under the same lock used by every cart mutation. This
+        // Re-check the cart under the same lock used by every cart mutation. This
         // prevents a late addition from being omitted and then cleared, and
-        // prevents two concurrent placement requests from creating duplicates.
-        const lockedActiveOrder = await tx.query.order.findFirst({
-          where: sql`${order.userId} = ${userId} AND ${order.status} NOT IN ('delivered', 'cancelled', 'returned')`,
-          columns: { id: true },
-        });
-        if (lockedActiveOrder) {
-          throw new ORPCError("BAD_REQUEST", {
-            message:
-              "You already have an active order. Please wait until it's delivered or cancelled.",
-          });
-        }
+        // prevents two concurrent placement requests from creating duplicates:
+        // the first one empties the cart, so the second no longer matches.
+        // Buyers may have any number of unfinished orders at once.
         await assertCustomerCartSnapshot(tx, userCart.id, userCart.items);
 
         // Auto-tag order type based on user role
@@ -6772,18 +6753,6 @@ const mutations = {
       if (originalOrder.status !== "delivered") {
         throw new ORPCError("BAD_REQUEST", {
           message: "Only delivered orders can be reordered",
-        });
-      }
-
-      // Check for active order
-      const activeOrder = await db.query.order.findFirst({
-        where: sql`${order.userId} = ${userId} AND ${order.status} NOT IN ('delivered', 'cancelled', 'returned')`,
-      });
-
-      if (activeOrder) {
-        throw new ORPCError("BAD_REQUEST", {
-          message:
-            "You already have an active order. Please wait until it's delivered or cancelled.",
         });
       }
 

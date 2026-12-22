@@ -138,6 +138,8 @@ export default function CustomerCheckoutPage() {
           },
         },
       });
+      // The next order needs its own key, or it would return this one.
+      idempotencyKey.current = null;
       if (result.order?.orderNumber) {
         toast.success("Order placed successfully!");
         actions.onClear();
