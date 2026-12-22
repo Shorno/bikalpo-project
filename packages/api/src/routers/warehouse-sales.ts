@@ -14,12 +14,12 @@ import { ORPCError } from "@orpc/server";
 import { and, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { warehouseProcedure } from "../index";
+import { invoiceBalances } from "../services/invoice-balance";
 import {
 	formatMethod,
 	getOrderSourceLabel,
 	getSaleDetail,
 	getSaleStatus,
-	orderInvoicePaid,
 	toMoney,
 	toNumber,
 } from "../services/sale-detail";
@@ -341,7 +341,7 @@ export const warehouseSalesRouter = {
 			const invoiceIds = invoiceRows.map((row) => row.id);
 			const orderIds = invoiceRows.map((row) => row.orderId);
 
-			const [invoiceItems, invoicePayments, estimateRows, dueCollectionRows] = await Promise.all([
+			const [invoiceItems, invoicePayments, estimateRows, balances] = await Promise.all([
 				invoiceIds.length
 					? db
 							.select({
@@ -376,15 +376,7 @@ export const warehouseSalesRouter = {
 							.leftJoin(user, eq(estimate.salesmanId, user.id))
 							.where(inArray(estimate.convertedOrderId, orderIds))
 					: Promise.resolve([]),
-				invoiceIds.length
-					? db
-							.select({
-								invoiceId: warehouseDueCollection.invoiceId,
-								amount: warehouseDueCollection.amount,
-							})
-							.from(warehouseDueCollection)
-							.where(inArray(warehouseDueCollection.invoiceId, invoiceIds))
-					: Promise.resolve([]),
+				invoiceBalances(orderIds),
 			]);
 
 			const itemCounts = new Map<number, number>();
@@ -411,18 +403,6 @@ export const warehouseSalesRouter = {
 					reference: payment.transactionId,
 				});
 				invoicePaymentsById.set(payment.invoiceId, rows);
-			}
-
-			// Aggregate due-collection amounts per invoice
-			const dueCollectionsByInvoice = new Map<number, number>();
-			for (const dc of dueCollectionRows) {
-				const amount = toNumber(dc.amount);
-				if (amount > 0) {
-					dueCollectionsByInvoice.set(
-						dc.invoiceId,
-						(dueCollectionsByInvoice.get(dc.invoiceId) ?? 0) + amount,
-					);
-				}
 			}
 
 			const estimateByOrderId = new Map(
@@ -471,19 +451,17 @@ export const warehouseSalesRouter = {
 			const orderInvoiceRows: NormalizedSaleRow[] = invoiceRows.map((row) => {
 				const total = toNumber(row.grandTotal);
 				const paymentRows = invoicePaymentsById.get(row.id) ?? [];
-				const paid = orderInvoicePaid(
-					total,
-					row.paymentStatus,
-					paymentRows.reduce(
-						(sumValue, payment) => sumValue + payment.amount,
-						dueCollectionsByInvoice.get(row.id) ?? 0,
-					),
-				);
-				const due = Math.max(0, total - paid);
+				const balance = balances.get(row.id);
+				const paid = balance?.paid ?? 0;
+				const due =
+					row.orderStatus === "cancelled" ? 0 : (balance?.due ?? 0);
 				const status = getSaleStatus(row.orderStatus, due);
 				const source = getOrderSaleType(row.orderSource);
 				const estimateInfo = estimateByOrderId.get(row.orderId);
-				const method = paymentRows[0]?.method ?? row.orderPaymentMethod;
+				const method =
+					balance?.payments[0]?.method ??
+					paymentRows[0]?.method ??
+					row.orderPaymentMethod;
 
 				return {
 					key: `invoice-${row.id}`,

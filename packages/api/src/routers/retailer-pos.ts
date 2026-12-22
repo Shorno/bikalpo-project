@@ -48,11 +48,8 @@ import {
 import { ensurePosPaymentAccount } from "../services/owner-finance-accounts";
 import { getProductDeliveryCost } from "../services/product-delivery-cost";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
-import {
-  getSaleDetail,
-  invoiceCollectedAmounts,
-  orderInvoicePaid,
-} from "../services/sale-detail";
+import { invoiceBalances } from "../services/invoice-balance";
+import { getSaleDetail } from "../services/sale-detail";
 import {
   saleCustomerCode,
   saleLocation,
@@ -1109,12 +1106,12 @@ export const retailerPosRouter = {
           : await db
               .select({
                 id: invoice.id,
+                orderId: invoice.orderId,
                 invoiceNo: invoice.invoiceNumber,
                 createdAt: invoice.createdAt,
                 customerName: order.shippingName,
                 customerPhone: order.shippingPhone,
                 total: invoice.grandTotal,
-                paymentStatus: invoice.paymentStatus,
                 paymentMethod: order.paymentMethod,
                 orderNumber: order.orderNumber,
               })
@@ -1122,7 +1119,9 @@ export const retailerPosRouter = {
               .innerJoin(order, eq(invoice.orderId, order.id))
               .where(and(...onlineConditions));
       const onlineIds = onlineRows.map((row) => row.id);
-      const onlineCollected = await invoiceCollectedAmounts(onlineIds);
+      const onlineBalances = await invoiceBalances(
+        onlineRows.map((row) => row.orderId),
+      );
       const onlineItems =
         onlineIds.length === 0
           ? []
@@ -1162,12 +1161,9 @@ export const retailerPosRouter = {
         })),
         ...onlineRows.map((row) => {
           const total = numeric(row.total);
-          const paid = orderInvoicePaid(
-            total,
-            row.paymentStatus,
-            onlineCollected.get(row.id) ?? 0,
-          );
-          const due = Math.max(0, total - paid);
+          const balance = onlineBalances.get(row.id);
+          const paid = balance?.paid ?? 0;
+          const due = balance?.due ?? 0;
           return {
             key: `online:${row.id}`,
             kind: "online" as const,

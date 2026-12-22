@@ -837,6 +837,9 @@ function SalesDetailPanel({
             <Panel title="Payment Summary">
               <dl className="space-y-1 text-sm">
                 <Amount label="Grand Total" value={num(payment.total)} />
+                {num(payment.returned) > 0 ? (
+                  <Amount label="Returned" value={-num(payment.returned)} />
+                ) : null}
                 <Amount label="Paid Amount" value={num(payment.paid)} />
                 <Amount
                   label="Balance Amount"

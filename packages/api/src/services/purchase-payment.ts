@@ -2,6 +2,7 @@ import { ensureDefaultFinancePaymentAccounts } from "@bikalpo-project/db/account
 import { order, payment } from "@bikalpo-project/db/schema";
 import { eq } from "drizzle-orm";
 import { localDateString } from "../utils/date";
+import { applyOrderPaymentToInvoices } from "./order-invoice-payment";
 import { postPurchaseJournal } from "./purchase-accounting";
 import { appendOrderPurchaseEvent } from "./purchase-history";
 import { money } from "./purchase-lifecycle";
@@ -93,6 +94,12 @@ export async function recordPurchaseSettlement(
       updatedAt: input.completedAt,
     })
     .where(eq(order.id, input.orderId));
+  await applyOrderPaymentToInvoices(tx, {
+    orderId: input.orderId,
+    warehouseId: purchaseOrder.warehouseId,
+    amount,
+    paidAt: input.completedAt,
+  });
 
   await appendOrderPurchaseEvent(tx, {
     actorId: input.actorId,

@@ -33,6 +33,7 @@ const purchasePermission = (action: "view" | "update" | "approve" | "delete") =>
     "purchase",
   );
 
+import { applyOrderPaymentToInvoices } from "../services/order-invoice-payment";
 import { postPurchaseJournal } from "../services/purchase-accounting";
 import { appendOrderPurchaseEvent } from "../services/purchase-history";
 import {
@@ -592,6 +593,12 @@ export const purchaseLifecycleRouter = {
             paymentStatus: aggregateStatus,
           })
           .where(eq(order.id, input.orderId));
+        await applyOrderPaymentToInvoices(tx, {
+          orderId: input.orderId,
+          warehouseId: orderData.warehouseId,
+          amount: input.amount,
+          paidAt: completedAt,
+        });
 
         await appendOrderPurchaseEvent(tx, {
           actorId: ownerId,

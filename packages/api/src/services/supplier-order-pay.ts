@@ -75,18 +75,8 @@ function owedTotal(item: { total: string; returned: string | null }) {
   return Math.max(0, Number(item.total) - Number(item.returned ?? 0));
 }
 
-/**
- * Each order's invoices, oldest first, with what is still due on each: the
- * order's recorded allocations first, then its other payments oldest first
- * (the rule Payment History uses, so both always agree).
- */
-export async function orderInvoiceDues(
-  tx: any,
-  orderIds: number[],
-): Promise<Map<number, OrderInvoiceDue[]>> {
-  const result = new Map<number, OrderInvoiceDue[]>();
-  if (orderIds.length === 0) return result;
-
+/** The orders' invoices, oldest first, and their completed payments. */
+export async function loadOrderPayments(tx: any, orderIds: number[]) {
   const invoices: Array<{
     id: number;
     orderId: number | null;
@@ -94,6 +84,7 @@ export async function orderInvoiceDues(
     createdAt: Date;
     total: string;
     returned: string | null;
+    due: string;
   }> = await tx
     .select({
       id: invoice.id,
@@ -102,16 +93,18 @@ export async function orderInvoiceDues(
       createdAt: invoice.createdAt,
       total: invoice.grandTotal,
       returned: invoice.returnAmount,
+      due: invoice.dueAmount,
     })
     .from(invoice)
     .where(inArray(invoice.orderId, orderIds))
     .orderBy(invoice.createdAt, invoice.id);
-  if (invoices.length === 0) return result;
 
   const payments: Array<{
     id: number;
     orderId: number | null;
     amount: string;
+    method: string;
+    reference: string | null;
     createdAt: Date;
     completedAt: Date | null;
   }> = await tx
@@ -119,6 +112,8 @@ export async function orderInvoiceDues(
       id: payment.id,
       orderId: payment.orderId,
       amount: payment.amount,
+      method: payment.paymentMethod,
+      reference: payment.referenceNo,
       createdAt: payment.createdAt,
       completedAt: payment.completedAt,
     })
@@ -160,6 +155,40 @@ export async function orderInvoiceDues(
     allocationsByPayment.set(item.paymentId, list);
   }
 
+  return {
+    invoices,
+    payments: payments.map((item) => ({
+      id: item.id,
+      orderId: item.orderId,
+      amount: Number(item.amount),
+      method: item.method,
+      reference: item.reference,
+      date: item.completedAt ?? item.createdAt,
+    })),
+    allocationsByPayment,
+  };
+}
+
+/**
+ * Each order's invoices, oldest first, with what is still due on each: the
+ * order's recorded allocations first, then its other payments oldest first
+ * (the rule Payment History uses, so both always agree).
+ */
+export async function orderInvoiceDues(
+  tx: any,
+  orderIds: number[],
+): Promise<Map<number, OrderInvoiceDue[]>> {
+  if (orderIds.length === 0) return new Map();
+  return invoiceDuesOf(await loadOrderPayments(tx, orderIds));
+}
+
+/** orderInvoiceDues on orders already loaded. */
+export function invoiceDuesOf({
+  invoices,
+  payments,
+  allocationsByPayment,
+}: Awaited<ReturnType<typeof loadOrderPayments>>) {
+  const result = new Map<number, OrderInvoiceDue[]>();
   const splitInvoices = new Map<number, SplitInvoice[]>();
   for (const item of invoices) {
     if (item.orderId == null) continue;
@@ -168,12 +197,7 @@ export async function orderInvoiceDues(
     splitInvoices.set(item.orderId, list);
   }
   const open = openInvoiceBalances(
-    payments.map((item) => ({
-      id: item.id,
-      orderId: item.orderId,
-      amount: Number(item.amount),
-      date: item.completedAt ?? item.createdAt,
-    })),
+    payments,
     splitInvoices,
     allocationsByPayment,
   );

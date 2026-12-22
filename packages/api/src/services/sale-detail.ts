@@ -11,12 +11,13 @@ import {
   warehousePosSaleItem,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, inArray, sum } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   orderLineProductCode,
   orderLineSaleType,
   orderLineSize,
 } from "../routers/helpers/product-codes";
+import { invoiceBalances } from "./invoice-balance";
 import { saleCustomerCode, saleLocation, salePaymentLabel } from "./sale-info";
 
 /**
@@ -70,52 +71,6 @@ export function getSaleStatus(
     return { status: "cancelled", label: "Cancelled" };
   if (due > 0) return { status: "due", label: "Due" };
   return { status: "completed", label: "Completed" };
-}
-
-/**
- * What an order invoice was paid: the amounts collected on it, or all of it
- * when it was marked collected without an amount.
- */
-export function orderInvoicePaid(
-  total: number,
-  paymentStatus: string,
-  collected: number,
-) {
-  if (collected <= 0 && ["collected", "settled"].includes(paymentStatus)) {
-    return total;
-  }
-  return collected;
-}
-
-/** Money collected per invoice, by the rider or as a due collection. */
-export async function invoiceCollectedAmounts(invoiceIds: number[]) {
-  const collected = new Map<number, number>();
-  if (invoiceIds.length === 0) return collected;
-  const [deliveries, dues] = await Promise.all([
-    db
-      .select({
-        invoiceId: deliveryGroupInvoice.invoiceId,
-        amount: sum(deliveryGroupInvoice.amountCollected),
-      })
-      .from(deliveryGroupInvoice)
-      .where(inArray(deliveryGroupInvoice.invoiceId, invoiceIds))
-      .groupBy(deliveryGroupInvoice.invoiceId),
-    db
-      .select({
-        invoiceId: warehouseDueCollection.invoiceId,
-        amount: sum(warehouseDueCollection.amount),
-      })
-      .from(warehouseDueCollection)
-      .where(inArray(warehouseDueCollection.invoiceId, invoiceIds))
-      .groupBy(warehouseDueCollection.invoiceId),
-  ]);
-  for (const row of [...deliveries, ...dues]) {
-    collected.set(
-      row.invoiceId,
-      (collected.get(row.invoiceId) ?? 0) + toNumber(row.amount),
-    );
-  }
-  return collected;
 }
 
 /** The product and variant parts a line's Product ID, Type and size need. */
@@ -239,6 +194,7 @@ async function posSaleDetail(owner: SaleOwner, saleId: number) {
       delivery: toMoney(sale.deliveryCharge),
       other: "0.00",
       total: toMoney(sale.total),
+      returned: "0.00",
       paid: toMoney(sale.paid),
       due: toMoney(due),
     },
@@ -307,7 +263,8 @@ async function orderInvoiceDetail(
     throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
   }
 
-  const [payments, estimateData, dueCollections] = await Promise.all([
+  const [balances, payments, estimateData, dueCollections] = await Promise.all([
+    invoiceBalances([invoiceData.orderId]),
     db
       .select({
         method: deliveryGroupInvoice.paymentMethod,
@@ -338,7 +295,13 @@ async function orderInvoiceDetail(
       .where(eq(warehouseDueCollection.invoiceId, invoiceData.id)),
   ]);
 
+  const balance = balances.get(invoiceData.id);
   const paymentHistory: PaymentHistoryRow[] = [
+    ...(balance?.payments ?? []).map((payment) => ({
+      ...payment,
+      method: formatMethod(payment.method),
+      amount: toMoney(payment.amount),
+    })),
     ...payments.map((payment) => ({
       date: payment.paidAt ?? payment.createdAt,
       method: formatMethod(payment.method),
@@ -353,25 +316,22 @@ async function orderInvoiceDetail(
     })),
   ].filter((payment) => toNumber(payment.amount) > 0);
 
-  const total = toNumber(invoiceData.grandTotal);
-  const collected = paymentHistory.reduce(
-    (running, payment) => running + toNumber(payment.amount),
-    0,
-  );
-  const paid = orderInvoicePaid(total, invoiceData.paymentStatus, collected);
-  if (collected <= 0 && paid > 0) {
+  const cancelled = orderData.status === "cancelled";
+  const paid = balance?.paid ?? 0;
+  const due = cancelled ? 0 : (balance?.due ?? 0);
+  // An older invoice was paid before payments were recorded one by one.
+  if (paymentHistory.length === 0 && paid > 0) {
     paymentHistory.push({
       date:
         invoiceData.deliveredAt ??
         invoiceData.updatedAt ??
         invoiceData.createdAt,
       method: formatMethod(orderData.paymentMethod),
-      amount: toMoney(total),
+      amount: toMoney(paid),
       reference: null,
     });
   }
 
-  const due = Math.max(0, total - paid);
   const status = getSaleStatus(orderData.status, due);
   const estimateInfo = estimateData[0];
   const customer = invoiceData.customer;
@@ -398,7 +358,15 @@ async function orderInvoiceDetail(
       phone: buyer.phone,
       location: saleLocation([orderData.shippingArea, orderData.shippingCity]),
       reference: orderData.orderNumber,
-      payment: salePaymentLabel(total, paid, paymentHistory[0]?.method ?? null),
+      payment:
+        paid > 0 || due > 0
+          ? salePaymentLabel(
+              paid + due,
+              paid,
+              paymentHistory[0]?.method ?? null,
+            )
+          : // Returned or cancelled before anything was paid.
+            "Nothing due",
       salesType: getOrderSourceLabel(orderData.orderSource),
       salesman: estimateInfo?.salesmanName ?? null,
       date: invoiceData.createdAt,
@@ -435,6 +403,7 @@ async function orderInvoiceDetail(
       ),
       other: toMoney(invoiceData.otherCharge),
       total: toMoney(invoiceData.grandTotal),
+      returned: toMoney(balance?.returned),
       paid: toMoney(paid),
       due: toMoney(due),
     },

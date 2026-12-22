@@ -1,16 +1,6 @@
 import { db } from "@bikalpo-project/db";
 import { invoice, order, warehousePosSale } from "@bikalpo-project/db/schema";
-import {
-  and,
-  count,
-  eq,
-  gte,
-  inArray,
-  ne,
-  notInArray,
-  sql,
-  sum,
-} from "drizzle-orm";
+import { and, count, eq, gte, inArray, ne, notInArray, sql } from "drizzle-orm";
 import {
   type OverviewPeriod,
   overviewFigures,
@@ -20,6 +10,7 @@ import {
   CLOSED_PURCHASE_ORDER_STATUSES,
   PURCHASE_ORDER_STAGE_STATUSES,
 } from "../routers/helpers/purchase-order-stage";
+import { invoiceBalances } from "./invoice-balance";
 import type { SaleOwner } from "./sale-detail";
 
 /**
@@ -87,20 +78,22 @@ export async function salesOverview(
   ]);
 
   const orderIds = orders.map((row) => row.id);
-  const invoices =
+  const [invoices, balances] = await Promise.all([
     orderIds.length > 0
-      ? await db
-          .select({
-            orderId: invoice.orderId,
-            due: sum(invoice.dueAmount),
-          })
+      ? db
+          .select({ id: invoice.id, orderId: invoice.orderId })
           .from(invoice)
           .where(inArray(invoice.orderId, orderIds))
-          .groupBy(invoice.orderId)
-      : [];
-  const dueByOrder = new Map(
-    invoices.map((row) => [row.orderId, Number(row.due) || 0]),
-  );
+      : [],
+    invoiceBalances(orderIds),
+  ]);
+  const dueByOrder = new Map<number, number>();
+  for (const row of invoices) {
+    dueByOrder.set(
+      row.orderId,
+      (dueByOrder.get(row.orderId) ?? 0) + (balances.get(row.id)?.due ?? 0),
+    );
+  }
 
   const {
     value,
