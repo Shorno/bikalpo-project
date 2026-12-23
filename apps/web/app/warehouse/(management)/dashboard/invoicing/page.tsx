@@ -243,7 +243,7 @@ export default function InvoicingPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight">Invoicing</h1>
         </div>
@@ -259,8 +259,10 @@ export default function InvoicingPage() {
       </div>
 
       <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-4 py-3">
-          <div className="relative flex-1 sm:max-w-xs">
+        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-4 py-3 max-md:px-3">
+          {/* Phone: search on its own row, both filters share the next one
+              (client 2026-12-23). */}
+          <div className="relative w-full md:max-w-xs md:flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={search}
@@ -270,17 +272,17 @@ export default function InvoicingPage() {
             />
           </div>
           <Select
-            value={invoiceFilter}
+            value={dateRange}
             onValueChange={(v) => {
-              setInvoiceFilter(v as InvoiceFilter);
+              setDateRange(v as DateFilter);
               setPage(1);
             }}
           >
-            <SelectTrigger className="h-9 w-[160px]">
+            <SelectTrigger className="h-9 w-[130px] max-md:w-auto max-md:min-w-0 max-md:flex-1">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {invoiceFilterOptions.map((o) => (
+              {dateOptions.map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
@@ -288,17 +290,17 @@ export default function InvoicingPage() {
             </SelectContent>
           </Select>
           <Select
-            value={dateRange}
+            value={invoiceFilter}
             onValueChange={(v) => {
-              setDateRange(v as DateFilter);
+              setInvoiceFilter(v as InvoiceFilter);
               setPage(1);
             }}
           >
-            <SelectTrigger className="h-9 w-[130px]">
+            <SelectTrigger className="h-9 w-[160px] max-md:w-auto max-md:min-w-0 max-md:flex-[1.4]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {dateOptions.map((o) => (
+              {invoiceFilterOptions.map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
@@ -377,11 +379,10 @@ export default function InvoicingPage() {
           <Table className={isMobile ? "table-fixed text-xs" : undefined}>
             {isMobile ? (
               <colgroup>
-                <col className="w-[38%]" />
+                <col className="w-[41%]" />
+                <col className="w-[24%]" />
+                <col className="w-[15%]" />
                 <col className="w-[20%]" />
-                <col className="w-[12%]" />
-                <col className="w-[15%]" />
-                <col className="w-[15%]" />
               </colgroup>
             ) : null}
             <TableHeader>
@@ -395,7 +396,9 @@ export default function InvoicingPage() {
                       key={header.id}
                       className={cn(
                         "text-xs font-semibold uppercase",
-                        isMobile ? "px-1.5 text-[10px]" : "px-4 tracking-wider",
+                        isMobile
+                          ? "px-1.5 text-[10px] first:pl-3 last:pr-3"
+                          : "px-4 tracking-wider",
                       )}
                     >
                       {header.isPlaceholder
@@ -428,7 +431,11 @@ export default function InvoicingPage() {
                   {row.getVisibleCells().map((cell) => (
                     <TableCell
                       key={cell.id}
-                      className={isMobile ? "px-1.5 py-2.5" : "px-4 py-3"}
+                      className={
+                        isMobile
+                          ? "px-1.5 py-2.5 first:pl-3 last:pr-3"
+                          : "px-4 py-3"
+                      }
                     >
                       {flexRender(
                         cell.column.columnDef.cell,

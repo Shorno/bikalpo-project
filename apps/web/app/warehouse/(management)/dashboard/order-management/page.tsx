@@ -22,11 +22,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
-import {
-  ORDER_TYPE_LABELS,
-  type OrderRow,
-  OrderStatusBadge,
-} from "./_components/order-columns";
+import { type OrderRow, OrderStatusBadge } from "./_components/order-columns";
 
 const ALL = "all";
 // 30 rows a page, like Purchase Orders (client 2026-12-12).
@@ -107,8 +103,9 @@ function shortOrderId(orderNumber: string) {
 /**
  * The wholesaler's Orders list (client review 2026-12-12): the Purchase
  * Orders filter, the order-type tabs and 30 rows a page. Columns per the
- * client's table (2026-12-15): Order ID, Customer, Type, Qty, Amount, Status,
- * one value per cell; a row click opens the order.
+ * client's table (2026-12-15): Order ID, Customer, Qty, Amount, Status, one
+ * value per cell; a row click opens the order. Type was dropped (client
+ * 2026-12-23): the tabs already split the list by it.
  */
 export default function WarehouseOrderManagementPage() {
   const router = useRouter();
@@ -157,11 +154,11 @@ export default function WarehouseOrderManagementPage() {
     set(value);
     setPage(1);
   };
-  // Six columns fit a phone only with tighter cell padding.
+  // Five columns fit a phone only with tighter cell padding.
   const cellPad = isMobile ? "px-1.5" : undefined;
   const detailHref = (id: number) =>
     `/warehouse/dashboard/order-management/${id}`;
-  const columns = 6;
+  const columns = 5;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -263,19 +260,17 @@ export default function WarehouseOrderManagementPage() {
         <Table className={isMobile ? "table-fixed text-xs" : undefined}>
           {isMobile ? (
             <colgroup>
-              <col className="w-[24%]" />
-              <col className="w-[24%]" />
-              <col className="w-[17%]" />
-              <col className="w-[9%]" />
-              <col className="w-[16%]" />
+              <col className="w-[31%]" />
+              <col className="w-[28%]" />
               <col className="w-[10%]" />
+              <col className="w-[19%]" />
+              <col className="w-[12%]" />
             </colgroup>
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               <TableHead className={cellPad}>Order ID</TableHead>
               <TableHead className={cellPad}>Customer</TableHead>
-              <TableHead className={cellPad}>Type</TableHead>
               <TableHead className={cn("text-right", cellPad)}>Qty</TableHead>
               <TableHead className={cn("text-right", cellPad)}>
                 Amount
@@ -328,7 +323,6 @@ export default function WarehouseOrderManagementPage() {
             ) : (
               orders.map((order) => {
                 const href = detailHref(order.id);
-                const type = ORDER_TYPE_LABELS[order.type] ?? "Direct";
                 return (
                   <TableRow
                     key={order.id}
@@ -359,16 +353,6 @@ export default function WarehouseOrderManagementPage() {
                       >
                         {order.customerName}
                       </p>
-                    </TableCell>
-                    <TableCell
-                      className={cn(
-                        "text-muted-foreground",
-                        cellPad,
-                        isMobile && "truncate",
-                      )}
-                      title={type}
-                    >
-                      {type}
                     </TableCell>
                     <TableCell
                       className={cn("text-right tabular-nums", cellPad)}

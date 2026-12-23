@@ -7,6 +7,7 @@ import {
   Clock,
   Eye,
   FileText,
+  type LucideIcon,
   PackageCheck,
   Paperclip,
   Plus,
@@ -256,11 +257,11 @@ export function OwnerReturnsPage({
         >
           {isMobile ? (
             <colgroup>
-              <col className="w-[28%]" />
-              <col className="w-[20%]" />
-              <col className="w-[14%]" />
+              <col className="w-[29%]" />
+              <col className="w-[25%]" />
               <col className="w-[16%]" />
-              <col className="w-[22%]" />
+              <col className="w-[18%]" />
+              <col className="w-[12%]" />
             </colgroup>
           ) : null}
           <TableHeader>
@@ -352,10 +353,10 @@ export function OwnerReturnsPage({
                     })}
                   </TableCell>
                   {isMobile ? (
-                    // Phone: the status as plain text; tapping the row opens
-                    // the View (client 2026-12-21).
-                    <TableCell className="text-center text-[11px] leading-tight whitespace-normal break-words">
-                      <StatusText
+                    // Phone: the status as an icon, like the order lists
+                    // (2026-12-23); tapping the row opens the View.
+                    <TableCell className="text-center">
+                      <StatusIcon
                         status={row.status}
                         requestedByBuyer={row.requestedByBuyer}
                       />
@@ -740,6 +741,63 @@ function StatusText({
   return (
     <span className={cn("font-medium text-foreground", className)}>
       {statusLabel(status, requestedByBuyer)}
+    </span>
+  );
+}
+
+// The order lists' icon box, one look per label the list can show.
+const STATUS_ICON: Record<string, { icon: LucideIcon; className: string }> = {
+  Draft: { icon: FileText, className: "border-zinc-200 bg-zinc-50 text-zinc-600" },
+  Pending: {
+    icon: Clock,
+    className: "border-amber-200 bg-amber-50 text-amber-700",
+  },
+  Approved: {
+    icon: CheckCircle2,
+    className: "border-blue-200 bg-blue-50 text-blue-700",
+  },
+  Collected: {
+    icon: PackageCheck,
+    className: "border-violet-200 bg-violet-50 text-violet-700",
+  },
+  Completed: {
+    icon: CheckCircle2,
+    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  },
+  Rejected: {
+    icon: XCircle,
+    className: "border-red-200 bg-red-50 text-red-700",
+  },
+  Cancelled: {
+    icon: XCircle,
+    className: "border-zinc-200 bg-zinc-50 text-zinc-600",
+  },
+  "Cancel Order": {
+    icon: Ban,
+    className: "border-red-200 bg-red-50 text-red-700",
+  },
+};
+
+/** The status as an icon for the phone list; screen readers get the label. */
+function StatusIcon({
+  status,
+  requestedByBuyer,
+}: {
+  status: string;
+  requestedByBuyer: boolean;
+}) {
+  const label = statusLabel(status, requestedByBuyer);
+  const { icon: Icon, className } = STATUS_ICON[label] ?? STATUS_ICON.Pending;
+  return (
+    <span
+      title={label}
+      className={cn(
+        "inline-flex size-7 items-center justify-center rounded-md border",
+        className,
+      )}
+    >
+      <Icon aria-hidden="true" className="size-3.5" />
+      <span className="sr-only">{label}</span>
     </span>
   );
 }
