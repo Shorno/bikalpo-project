@@ -165,8 +165,11 @@ import {
   getRetailerCartDecision,
   isSameCustomerCartSnapshot,
   type RetailerCartInventorySnapshot,
+  type RetailerOrderRules,
   resolveCustomerCartSource,
   retailerCylinderExchangeAvailable,
+  retailerOrderQuantity,
+  retailerOrderRules,
 } from "./helpers/retailer-cart-inventory";
 import {
   createRetailerOrderStockWriter,
@@ -452,7 +455,22 @@ async function getRetailerCartInventorySnapshots(
   return snapshots;
 }
 
-type CartSizeOption = { variantId: number; label: string };
+/**
+ * A line keeps its place when its quantity, size or type changes; only a newly
+ * added product goes on top (user 2026-12-23). Without an order Postgres moves
+ * an updated row.
+ */
+const NEWEST_CART_LINE_FIRST = desc(cartItem.id);
+
+type CartSizeOption = {
+  variantId: number;
+  label: string;
+  /** The New price; Exchange takes the credit off it. */
+  price: number;
+  exchangeEnabled: boolean;
+  exchangeCreditAmount: number;
+  orderRules: RetailerOrderRules | null;
+};
 
 /**
  * The sizes a cart line can switch to, keyed "shopId:productId" ("open" for
@@ -484,7 +502,14 @@ async function getCartSizeOptions(
           }))
       : [],
   );
-  const snapshots = await getRetailerCartInventorySnapshots(retailerKeys);
+  const [snapshots, referencePrices] = await Promise.all([
+    getRetailerCartInventorySnapshots(retailerKeys),
+    getReferenceVariantPricesByProduct(
+      items.some((item) => !item.shopId) ? variants : [],
+    ),
+  ]);
+  const snapshotOf = (shopId: string, productId: number, variantId: number) =>
+    snapshots.get(getRetailerCartInventoryKey({ shopId, productId, variantId }));
   for (const item of items) {
     const key = `${item.shopId ?? "open"}:${item.productId}`;
     if (options.has(key)) continue;
@@ -500,20 +525,32 @@ async function getCartSizeOptions(
             });
           }
           return isSellableRetailerInventory(
-            snapshots.get(
-              getRetailerCartInventoryKey({
-                shopId: item.shopId,
-                productId: item.productId,
-                variantId: variant.id,
-              }),
-            ),
+            snapshotOf(item.shopId, item.productId, variant.id),
             { shopId: item.shopId, productId: item.productId },
           );
         })
-        .map((variant) => ({
-          variantId: variant.id,
-          label: orderLineSize({ variant }) ?? variant.unitLabel,
-        })),
+        .map((variant) => {
+          const snapshot = item.shopId
+            ? snapshotOf(item.shopId, item.productId, variant.id)
+            : undefined;
+          const exchangeEnabled = item.shopId
+            ? retailerCylinderExchangeAvailable(snapshot)
+            : Boolean(variant.exchangeEnabled);
+          return {
+            variantId: variant.id,
+            label: orderLineSize({ variant }) ?? variant.unitLabel,
+            price: Number(
+              item.shopId
+                ? snapshot?.retailPrice
+                : getCanonicalReferenceVariantPrice(variant, referencePrices),
+            ),
+            exchangeEnabled,
+            exchangeCreditAmount: exchangeEnabled
+              ? Number(variant.exchangeCreditAmount ?? 0)
+              : 0,
+            orderRules: snapshot ? retailerOrderRules(snapshot) : null,
+          };
+        }),
     );
   }
   return options;
@@ -528,6 +565,336 @@ async function getRetailerCartInventorySnapshot(
     database,
   );
   return snapshots.get(getRetailerCartInventoryKey(requestedItem)) ?? null;
+}
+
+/** The buyer's cart as the shared cart line shows it, newest line first. */
+async function loadCustomerCart(userId: string) {
+  const userCart = await db.query.cart.findFirst({
+    where: eq(cart.userId, userId),
+    with: {
+      items: {
+        orderBy: NEWEST_CART_LINE_FIRST,
+        with: {
+          product: {
+            columns: {
+              id: true,
+              name: true,
+              slug: true,
+              image: true,
+              size: true,
+              price: true,
+              inStock: true,
+            },
+            with: {
+              category: { columns: { slug: true } },
+              coreProduct: { columns: { catalogCode: true } },
+            },
+          },
+          variant: {
+            with: { sourceVariantOption: true },
+            columns: {
+              id: true,
+              unitLabel: true,
+              price: true,
+              weightKg: true,
+              sku: true,
+              exchangeEnabled: true,
+              exchangeCreditAmount: true,
+              productId: true,
+              sourceVariantOptionId: true,
+              sourceVariantPriceId: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!userCart) {
+    return {
+      mode: null,
+      directShopId: null,
+      items: [],
+      totalItems: 0,
+      totalPrice: 0,
+    };
+  }
+
+  // Resolve shop names for B2C items
+  const shopIds = [
+    ...new Set(
+      userCart.items
+        .map((i) => i.shopId)
+        .filter((id): id is string => !!id),
+    ),
+  ];
+  const shopMap = new Map<
+    string,
+    { name: string; shopSlug: string | null }
+  >();
+  if (shopIds.length > 0) {
+    const shops = await db
+      .select({
+        id: user.id,
+        shopName: user.shopName,
+        name: user.name,
+        shopSlug: user.shopSlug,
+      })
+      .from(user)
+      .where(inArray(user.id, shopIds));
+    for (const s of shops) {
+      shopMap.set(s.id, {
+        name: s.shopName || s.name,
+        shopSlug: s.shopSlug,
+      });
+    }
+  }
+  const [shopCodes, sizeOptions] = await Promise.all([
+    sellerCodes(shopIds),
+    getCartSizeOptions(userCart.items),
+  ]);
+
+  const retailerInventoryByKey = await getRetailerCartInventorySnapshots(
+    userCart.items.flatMap((item) =>
+      item.shopId && item.variantId
+        ? [
+            {
+              shopId: item.shopId,
+              productId: item.productId,
+              variantId: item.variantId,
+            },
+          ]
+        : [],
+    ),
+  );
+  const referencePricesByProduct = await getReferenceVariantPricesByProduct(
+    userCart.items.flatMap((item) =>
+      !item.shopId && item.variant ? [item.variant] : [],
+    ),
+  );
+
+  const items = userCart.items.map((item) => {
+    const variant = item.variant;
+    const retailerInventory =
+      item.shopId && item.variantId
+        ? retailerInventoryByKey.get(
+            getRetailerCartInventoryKey({
+              shopId: item.shopId,
+              productId: item.productId,
+              variantId: item.variantId,
+            }),
+          )
+        : undefined;
+    const retailerDecision =
+      item.shopId && item.variantId
+        ? getRetailerCartDecision(retailerInventory, {
+            shopId: item.shopId,
+            productId: item.productId,
+            variantId: item.variantId,
+            requestedQuantity: item.quantity,
+            existingQuantity: 0,
+          })
+        : null;
+    // Use variant-specific data when available
+    const displayName = variant
+      ? `${item.product.name} — ${variant.unitLabel}`
+      : item.product.name;
+    const displaySize = variant ? variant.unitLabel : item.product.size;
+    const referenceUnitPrice = variant
+      ? Number(
+          getCanonicalReferenceVariantPrice(
+            variant,
+            referencePricesByProduct,
+          ),
+        )
+      : Number(item.product.price);
+    const currentPrice = item.shopId
+      ? Number(retailerInventory?.retailPrice ?? item.price)
+      : referenceUnitPrice;
+    const listedPrice = currentPrice;
+    const exchangeEnabled = item.shopId
+      ? retailerCylinderExchangeAvailable(retailerInventory)
+      : Boolean(variant?.exchangeEnabled);
+    const exchangeCreditAmount = exchangeEnabled
+      ? Number(variant?.exchangeCreditAmount ?? 0)
+      : 0;
+    const cylinderSelectionValid =
+      item.cylinderSaleMode !== "exchange" || exchangeEnabled;
+    const effectivePrice =
+      item.cylinderSaleMode === "exchange" && exchangeEnabled
+        ? Math.max(0, listedPrice - exchangeCreditAmount)
+        : listedPrice;
+
+    return {
+      id: item.id,
+      productId: item.productId,
+      variantId: item.variantId,
+      name: displayName,
+      slug: item.product.slug,
+      categorySlug: item.product.category?.slug,
+      image: item.product.image,
+      size: displaySize,
+      // The client's cart line (Check out.pdf 2026-12-21): the product
+      // name alone, its ID, and its size as a dropdown.
+      productName: item.product.name,
+      productCode: item.product.coreProduct?.catalogCode ?? null,
+      sizeLabel: variant
+        ? (orderLineSize({ variant }) ?? variant.unitLabel)
+        : item.product.size,
+      sizeOptions:
+        sizeOptions.get(`${item.shopId ?? "open"}:${item.productId}`) ?? [],
+      price: effectivePrice,
+      currentPrice,
+      quantity: item.quantity,
+      orderRules: retailerInventory
+        ? retailerOrderRules(retailerInventory)
+        : null,
+      inStock: item.shopId
+        ? retailerDecision?.ok === true
+        : item.product.inStock,
+      shopId: item.shopId,
+      shopName: item.shopId ? shopMap.get(item.shopId)?.name || null : null,
+      shopCode: item.shopId ? (shopCodes.get(item.shopId) ?? null) : null,
+      shopSlug: item.shopId
+        ? shopMap.get(item.shopId)?.shopSlug || null
+        : null,
+      cylinderSale:
+        variant &&
+        (item.product.category?.slug === "lpg" || exchangeEnabled)
+          ? {
+              exchangeEnabled,
+              mode: item.cylinderSaleMode,
+              defaultMode: exchangeEnabled
+                ? ("exchange" as const)
+                : ("new" as const),
+              exchangeCreditAmount,
+              newUnitPrice: listedPrice,
+              effectiveUnitPrice: effectivePrice,
+              expectedReturnQty:
+                item.cylinderSaleMode === "exchange" && exchangeEnabled
+                  ? item.quantity
+                  : 0,
+              selectionValid: cylinderSelectionValid,
+            }
+          : null,
+    };
+  });
+
+  const totalItems = items.reduce((sum, i) => sum + i.quantity, 0);
+  const totalPrice = items.reduce(
+    (sum, i) => sum + i.price * i.quantity,
+    0,
+  );
+
+  return {
+    mode: userCart.mode,
+    directShopId: userCart.directShopId,
+    items,
+    totalItems,
+    totalPrice,
+  };
+}
+
+type CartLineInput = {
+  productId: number;
+  variantId: number;
+  shopId: string | null;
+  quantity: number;
+  cylinderSaleMode: "new" | "exchange";
+};
+
+/**
+ * The lines that can be ordered today, at today's prices, in the order given.
+ * A line that can't is left out, with a sentence for the buyer.
+ */
+async function resolveCartLines(input: CartLineInput[]) {
+  const notices: string[] = [];
+  const lines: Array<CartLineInput & { price: string }> = [];
+  if (input.length === 0) return { lines, notices };
+  const [variants, snapshots] = await Promise.all([
+    db.query.productVariant.findMany({
+      where: inArray(productVariant.id, [
+        ...new Set(input.map((line) => line.variantId)),
+      ]),
+      with: { catalogVariant: true, product: true },
+    }),
+    getRetailerCartInventorySnapshots(
+      input.flatMap((line) =>
+        line.shopId ? [{ ...line, shopId: line.shopId }] : [],
+      ),
+    ),
+  ]);
+  const variantById = new Map(variants.map((variant) => [variant.id, variant]));
+  const referencePrices = await getReferenceVariantPricesByProduct(
+    input.some((line) => !line.shopId) ? variants : [],
+  );
+  const now = new Date();
+
+  for (const line of input) {
+    const variant = variantById.get(line.variantId);
+    const product = variant?.product;
+    const name = product?.name ?? "A product";
+    const snapshot = line.shopId
+      ? snapshots.get(
+          getRetailerCartInventoryKey({ ...line, shopId: line.shopId }),
+        )
+      : undefined;
+    const orderable =
+      variant != null &&
+      product != null &&
+      variant.productId === line.productId &&
+      (line.shopId
+        ? snapshot != null &&
+          isSellableRetailerInventory(snapshot, {
+            shopId: line.shopId,
+            productId: line.productId,
+          }) &&
+          product.creatorSource === "shop" &&
+          product.createdById === line.shopId &&
+          product.status === "active" &&
+          product.visibility === "public" &&
+          (product.scheduledAt == null || product.scheduledAt <= now)
+        : isOpenOrderReferenceSelectionEligible({ product, variant, now }));
+    if (!orderable) {
+      notices.push(`${name} can no longer be ordered and was removed.`);
+      continue;
+    }
+
+    const exchangeEnabled = line.shopId
+      ? retailerCylinderExchangeAvailable(snapshot)
+      : Boolean(variant.exchangeEnabled);
+    const cylinderSaleMode = exchangeEnabled ? line.cylinderSaleMode : "new";
+    if (cylinderSaleMode !== line.cylinderSaleMode) {
+      notices.push(`${name} is no longer sold as Exchange. It is now New.`);
+    }
+    const quantity = snapshot
+      ? retailerOrderQuantity(retailerOrderRules(snapshot), line.quantity)
+      : line.quantity;
+    let price: string;
+    try {
+      price = resolveRetailerCylinderSale({
+        newUnitPrice: snapshot
+          ? snapshot.retailPrice!
+          : getCanonicalReferenceVariantPrice(variant, referencePrices),
+        exchangeEnabled,
+        exchangeCreditAmount: variant.exchangeCreditAmount ?? "0",
+        requestedMode: cylinderSaleMode,
+        quantity,
+      }).effectiveUnitPrice;
+    } catch {
+      notices.push(`${name} has no valid price and was removed.`);
+      continue;
+    }
+
+    const twin = lines.find(
+      (entry) =>
+        entry.variantId === line.variantId &&
+        entry.cylinderSaleMode === cylinderSaleMode,
+    );
+    if (twin) twin.quantity += quantity;
+    else lines.push({ ...line, cylinderSaleMode, quantity, price });
+  }
+  return { lines, notices };
 }
 
 async function lockCustomerCart(
@@ -573,11 +940,6 @@ function requireSellableRetailerCartDecision(
   if (decision.reason === "not_sellable") {
     throw new ORPCError("NOT_FOUND", {
       message: "This product option is not available from this shop",
-    });
-  }
-  if (decision.reason === "insufficient_stock") {
-    throw new ORPCError("BAD_REQUEST", {
-      message: `Only ${decision.availableQuantity} available from this shop`,
     });
   }
   throw new ORPCError("BAD_REQUEST", {
@@ -747,6 +1109,7 @@ async function getRetailCheckoutQuoteContext(userId: string) {
     where: eq(cart.userId, userId),
     with: {
       items: {
+        orderBy: NEWEST_CART_LINE_FIRST,
         with: {
           product: true,
           variant: { with: { sourceVariantOption: true } },
@@ -802,7 +1165,7 @@ async function getRetailCheckoutQuoteContext(userId: string) {
     });
     if (!decision.ok || decision.source !== "retailer") {
       throw new ORPCError("BAD_REQUEST", {
-        message: `${item.product?.name ?? "Product"} is no longer available in the requested quantity`,
+        message: `${item.product?.name ?? "Product"} is no longer sold by this retailer`,
       });
     }
     const cylinderSale = resolveRetailerCylinderSale({
@@ -2909,230 +3272,7 @@ const queries = {
       tags: ["Customer"],
       summary: "Get current cart",
     })
-    .handler(async ({ context }) => {
-      const userId = context.session.user.id;
-      const userCart = await db.query.cart.findFirst({
-        where: eq(cart.userId, userId),
-        with: {
-          items: {
-            with: {
-              product: {
-                columns: {
-                  id: true,
-                  name: true,
-                  slug: true,
-                  image: true,
-                  size: true,
-                  price: true,
-                  inStock: true,
-                },
-                with: {
-                  category: { columns: { slug: true } },
-                  coreProduct: { columns: { catalogCode: true } },
-                },
-              },
-              variant: {
-                with: { sourceVariantOption: true },
-                columns: {
-                  id: true,
-                  unitLabel: true,
-                  price: true,
-                  weightKg: true,
-                  sku: true,
-                  exchangeEnabled: true,
-                  exchangeCreditAmount: true,
-                  productId: true,
-                  sourceVariantOptionId: true,
-                  sourceVariantPriceId: true,
-                },
-              },
-            },
-          },
-        },
-      });
-
-      if (!userCart) {
-        return {
-          mode: null,
-          directShopId: null,
-          items: [],
-          totalItems: 0,
-          totalPrice: 0,
-        };
-      }
-
-      // Resolve shop names for B2C items
-      const shopIds = [
-        ...new Set(
-          userCart.items
-            .map((i) => i.shopId)
-            .filter((id): id is string => !!id),
-        ),
-      ];
-      const shopMap = new Map<
-        string,
-        { name: string; shopSlug: string | null }
-      >();
-      if (shopIds.length > 0) {
-        const shops = await db
-          .select({
-            id: user.id,
-            shopName: user.shopName,
-            name: user.name,
-            shopSlug: user.shopSlug,
-          })
-          .from(user)
-          .where(inArray(user.id, shopIds));
-        for (const s of shops) {
-          shopMap.set(s.id, {
-            name: s.shopName || s.name,
-            shopSlug: s.shopSlug,
-          });
-        }
-      }
-      const [shopCodes, sizeOptions] = await Promise.all([
-        sellerCodes(shopIds),
-        getCartSizeOptions(userCart.items),
-      ]);
-
-      const retailerInventoryByKey = await getRetailerCartInventorySnapshots(
-        userCart.items.flatMap((item) =>
-          item.shopId && item.variantId
-            ? [
-                {
-                  shopId: item.shopId,
-                  productId: item.productId,
-                  variantId: item.variantId,
-                },
-              ]
-            : [],
-        ),
-      );
-      const referencePricesByProduct = await getReferenceVariantPricesByProduct(
-        userCart.items.flatMap((item) =>
-          !item.shopId && item.variant ? [item.variant] : [],
-        ),
-      );
-
-      const items = userCart.items.map((item) => {
-        const variant = item.variant;
-        const retailerInventory =
-          item.shopId && item.variantId
-            ? retailerInventoryByKey.get(
-                getRetailerCartInventoryKey({
-                  shopId: item.shopId,
-                  productId: item.productId,
-                  variantId: item.variantId,
-                }),
-              )
-            : undefined;
-        const retailerDecision =
-          item.shopId && item.variantId
-            ? getRetailerCartDecision(retailerInventory, {
-                shopId: item.shopId,
-                productId: item.productId,
-                variantId: item.variantId,
-                requestedQuantity: item.quantity,
-                existingQuantity: 0,
-              })
-            : null;
-        // Use variant-specific data when available
-        const displayName = variant
-          ? `${item.product.name} — ${variant.unitLabel}`
-          : item.product.name;
-        const displaySize = variant ? variant.unitLabel : item.product.size;
-        const referenceUnitPrice = variant
-          ? Number(
-              getCanonicalReferenceVariantPrice(
-                variant,
-                referencePricesByProduct,
-              ),
-            )
-          : Number(item.product.price);
-        const currentPrice = item.shopId
-          ? Number(retailerInventory?.retailPrice ?? item.price)
-          : referenceUnitPrice;
-        const listedPrice =
-          item.shopId && retailerDecision?.ok
-            ? Number(retailerDecision.retailPrice)
-            : referenceUnitPrice;
-        const exchangeEnabled = item.shopId
-          ? retailerCylinderExchangeAvailable(retailerInventory)
-          : Boolean(variant?.exchangeEnabled);
-        const exchangeCreditAmount = exchangeEnabled
-          ? Number(variant?.exchangeCreditAmount ?? 0)
-          : 0;
-        const cylinderSelectionValid =
-          item.cylinderSaleMode !== "exchange" || exchangeEnabled;
-        const effectivePrice =
-          item.cylinderSaleMode === "exchange" && exchangeEnabled
-            ? Math.max(0, listedPrice - exchangeCreditAmount)
-            : listedPrice;
-
-        return {
-          id: item.id,
-          productId: item.productId,
-          variantId: item.variantId,
-          name: displayName,
-          slug: item.product.slug,
-          categorySlug: item.product.category?.slug,
-          image: item.product.image,
-          size: displaySize,
-          // The client's cart line (Check out.pdf 2026-12-21): the product
-          // name alone, its ID, and its size as a dropdown.
-          productName: item.product.name,
-          productCode: item.product.coreProduct?.catalogCode ?? null,
-          sizeLabel: variant
-            ? (orderLineSize({ variant }) ?? variant.unitLabel)
-            : item.product.size,
-          sizeOptions:
-            sizeOptions.get(`${item.shopId ?? "open"}:${item.productId}`) ?? [],
-          price: effectivePrice,
-          currentPrice,
-          quantity: item.quantity,
-          inStock: item.shopId
-            ? retailerDecision?.ok === true
-            : item.product.inStock,
-          shopId: item.shopId,
-          shopName: item.shopId ? shopMap.get(item.shopId)?.name || null : null,
-          shopCode: item.shopId ? (shopCodes.get(item.shopId) ?? null) : null,
-          shopSlug: item.shopId
-            ? shopMap.get(item.shopId)?.shopSlug || null
-            : null,
-          cylinderSale:
-            variant &&
-            (item.product.category?.slug === "lpg" || exchangeEnabled)
-              ? {
-                  exchangeEnabled,
-                  mode: item.cylinderSaleMode,
-                  defaultMode: exchangeEnabled ? "exchange" : "new",
-                  exchangeCreditAmount,
-                  newUnitPrice: listedPrice,
-                  effectiveUnitPrice: effectivePrice,
-                  expectedReturnQty:
-                    item.cylinderSaleMode === "exchange" && exchangeEnabled
-                      ? item.quantity
-                      : 0,
-                  selectionValid: cylinderSelectionValid,
-                }
-              : null,
-        };
-      });
-
-      const totalItems = items.reduce((sum, i) => sum + i.quantity, 0);
-      const totalPrice = items.reduce(
-        (sum, i) => sum + i.price * i.quantity,
-        0,
-      );
-
-      return {
-        mode: userCart.mode,
-        directShopId: userCart.directShopId,
-        items,
-        totalItems,
-        totalPrice,
-      };
-    }),
+    .handler(({ context }) => loadCustomerCart(context.session.user.id)),
 
   // ── Profile (authenticated customer) ─────────────────────────
 
@@ -3396,7 +3536,7 @@ const queries = {
       return { deliveryCost };
     }),
 
-  // ── Reorder ──────────────────────────────────────────────────
+  // ── Checkout ─────────────────────────────────────────────────
 
   /** Price the direct retailer cart with seller checkout rules. */
   getCheckoutQuote: consumerProcedure
@@ -3487,96 +3627,6 @@ const queries = {
               : "Unable to calculate checkout totals",
         });
       }
-    }),
-
-  /** Get order items with current prices for reordering */
-  getReorderItems: protectedProcedure
-    .route({
-      method: "GET",
-      path: "/customer/orders/{orderId}/reorder",
-      tags: ["Customer"],
-      summary: "Get reorder items",
-    })
-    .input(z.object({ orderId: z.number() }))
-    .handler(async ({ context, input }) => {
-      const userId = context.session.user.id;
-
-      const orderData = await db.query.order.findFirst({
-        where: eq(order.id, input.orderId),
-        with: { items: true },
-      });
-
-      if (!orderData) {
-        throw new ORPCError("NOT_FOUND", { message: "Order not found" });
-      }
-
-      if (orderData.userId !== userId) {
-        throw new ORPCError("FORBIDDEN", { message: "Not authorized" });
-      }
-
-      // Check if order came from an unapproved estimate
-      const estimateRecord = await db.query.estimate.findFirst({
-        where: eq(estimate.convertedOrderId, orderData.id),
-        columns: { status: true },
-      });
-
-      if (
-        estimateRecord &&
-        estimateRecord.status !== "approved" &&
-        estimateRecord.status !== "converted"
-      ) {
-        throw new ORPCError("NOT_FOUND", { message: "Order not found" });
-      }
-
-      if (orderData.status !== "delivered") {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Only delivered orders can be reordered",
-        });
-      }
-
-      // Batch fetch all products in one query instead of N+1
-      const productIds = Array.from(
-        new Set(orderData.items.map((item) => item.productId)),
-      );
-      const products = productIds.length
-        ? await db.query.product.findMany({
-            where: inArray(product.id, productIds),
-          })
-        : [];
-      const productsById = new Map(products.map((p) => [p.id, p]));
-
-      const reorderItems = orderData.items.map((item) => {
-        const currentProduct = productsById.get(item.productId);
-        return {
-          id: item.id,
-          productId: item.productId,
-          productName: item.productName,
-          productImage: item.productImage,
-          productSize: item.productSize,
-          originalQuantity: item.quantity,
-          quantity: item.quantity,
-          originalPrice: item.unitPrice,
-          currentPrice: currentProduct?.price ?? item.unitPrice,
-          inStock: currentProduct?.inStock ?? false,
-          stockQuantity: 0, // stockQuantity removed from product table
-          productExists: !!currentProduct,
-        };
-      });
-
-      return {
-        items: reorderItems,
-        originalOrder: {
-          id: orderData.id,
-          orderNumber: orderData.orderNumber,
-          shippingName: orderData.shippingName,
-          shippingPhone: orderData.shippingPhone,
-          shippingEmail: orderData.shippingEmail,
-          shippingAddress: orderData.shippingAddress,
-          shippingCity: orderData.shippingCity,
-          shippingArea: orderData.shippingArea,
-          shippingPostalCode: orderData.shippingPostalCode,
-        },
-      };
     }),
 
   // ── Support Tickets ──────────────────────────────────────────
@@ -4298,7 +4348,7 @@ const queries = {
           eq(inventory.ownerType, "shop"),
           eq(inventory.ownerId, shop[0].id),
         ),
-        columns: { availableQty: true, retailPrice: true },
+        columns: { retailPrice: true },
         with: {
           variant: {
             columns: { isActive: true },
@@ -5440,6 +5490,96 @@ const mutations = {
       });
     }),
 
+  /**
+   * Save the whole cart as the browser holds it, newest line first. The
+   * browser is where a cart is edited (user 2026-12-23); this prices it and
+   * keeps it for checkout and for the buyer's other devices.
+   */
+  syncCart: protectedProcedure
+    .route({
+      method: "POST",
+      path: "/customer/cart/sync",
+      tags: ["Customer"],
+      summary: "Save the whole cart",
+    })
+    .input(
+      z.object({
+        lines: z
+          .array(
+            z.object({
+              productId: z.number().int().positive(),
+              variantId: z.number().int().positive(),
+              shopId: z.string().min(1).nullable(),
+              quantity: z.number().int().min(1).max(1_000_000),
+              cylinderSaleMode: z.enum(["new", "exchange"]),
+            }),
+          )
+          .max(200),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      const userId = context.session.user.id;
+      const source = resolveCustomerCartSource(
+        input.lines.map((line) => line.shopId),
+      );
+      if (source.kind === "mixed") {
+        throw new ORPCError("CONFLICT", {
+          message:
+            "Open-order items and direct retailer items cannot be mixed.",
+        });
+      }
+      const { lines, notices } = await resolveCartLines(input.lines);
+      const mode =
+        lines.length === 0
+          ? null
+          : source.kind === "retailer"
+            ? ("direct" as const)
+            : ("open_order" as const);
+      const directShopId =
+        mode === "direct" && source.kind === "retailer" ? source.shopId : null;
+
+      await db.transaction(async (tx) => {
+        await lockCustomerCart(tx, userId);
+        const existing = await tx.query.cart.findFirst({
+          where: eq(cart.userId, userId),
+          with: { items: { orderBy: NEWEST_CART_LINE_FIRST } },
+        });
+        // Rows keep their ids when nothing changed: a checkout quote is tied
+        // to them.
+        if (
+          existing &&
+          existing.mode === mode &&
+          existing.directShopId === directShopId &&
+          existing.items.length === lines.length &&
+          existing.items.every((item, index) =>
+            isSameCustomerCartSnapshot(
+              [item],
+              [{ ...lines[index]!, id: item.id }],
+            ),
+          )
+        ) {
+          return;
+        }
+        if (!existing && lines.length === 0) return;
+        const cartId =
+          existing?.id ??
+          (await tx.insert(cart).values({ userId }).returning())[0]!.id;
+        await tx
+          .update(cart)
+          .set({ mode, directShopId })
+          .where(eq(cart.id, cartId));
+        await tx.delete(cartItem).where(eq(cartItem.cartId, cartId));
+        if (lines.length > 0) {
+          // Oldest first, so the ids keep the order.
+          await tx
+            .insert(cartItem)
+            .values(lines.toReversed().map((line) => ({ ...line, cartId })));
+        }
+      });
+
+      return { notices, cart: await loadCustomerCart(userId) };
+    }),
+
   /** Update cart item quantity */
   updateCartItem: protectedProcedure
     .route({
@@ -5735,6 +5875,7 @@ const mutations = {
         where: eq(cart.userId, userId),
         with: {
           items: {
+            orderBy: NEWEST_CART_LINE_FIRST,
             with: {
               product: true,
               variant: { with: { sourceVariantOption: true } },
@@ -5808,7 +5949,8 @@ const mutations = {
         ),
       );
 
-      // Validate stock & build order items
+      // Check each line can be ordered & build order items. The retailer's
+      // stock never limits a consumer's order (user 2026-12-23).
       const orderItems: Array<{
         cartItemId: number;
         productId: number;
@@ -5898,11 +6040,6 @@ const mutations = {
             });
           }
 
-          if (stockDecision.reason === "insufficient_stock") {
-            throw new ORPCError("BAD_REQUEST", {
-              message: `Insufficient stock for ${item.product.name}. Available: ${stockDecision.availableQuantity}`,
-            });
-          }
           throw new ORPCError("BAD_REQUEST", {
             message:
               stockDecision.reason === "invalid_quantity"
@@ -6711,156 +6848,6 @@ const mutations = {
       return { success: true };
     }),
 
-  // ── Reorder ──────────────────────────────────────────────────
-
-  /** Place a reorder from a previous delivered order */
-  placeReorder: protectedProcedure
-    .route({
-      method: "POST",
-      path: "/customer/orders/reorder",
-      tags: ["Customer"],
-      summary: "Place reorder from previous order",
-    })
-    .input(
-      z.object({
-        originalOrderId: z.number(),
-        items: z.array(
-          z.object({
-            productId: z.number(),
-            quantity: z.number().min(1),
-          }),
-        ),
-        shippingInfo: shippingInfoSchema,
-        paymentMethod: z
-          .enum(["cash_on_delivery", "bkash", "nagad", "bank_transfer", "card"])
-          .default("cash_on_delivery"),
-      }),
-    )
-    .handler(async ({ context, input }) => {
-      const userId = context.session.user.id;
-
-      // Verify original order belongs to user and is delivered
-      const originalOrder = await db.query.order.findFirst({
-        where: eq(order.id, input.originalOrderId),
-      });
-
-      if (!originalOrder || originalOrder.userId !== userId) {
-        throw new ORPCError("NOT_FOUND", {
-          message: "Original order not found",
-        });
-      }
-
-      if (originalOrder.status !== "delivered") {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Only delivered orders can be reordered",
-        });
-      }
-
-      if (input.items.length === 0) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "No items to reorder",
-        });
-      }
-
-      // Validate stock and prepare order items
-      const orderItems: Array<{
-        productId: number;
-        productName: string;
-        productImage: string;
-        productSize: string;
-        quantity: number;
-        unitPrice: string;
-        totalPrice: string;
-      }> = [];
-
-      let subtotal = 0;
-      let totalWeightKg = 0;
-
-      for (const item of input.items) {
-        const currentProduct = await db.query.product.findFirst({
-          where: eq(product.id, item.productId),
-        });
-
-        if (!currentProduct) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "Product not found",
-          });
-        }
-
-        if (!currentProduct.inStock) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: `${currentProduct.name} is out of stock`,
-          });
-        }
-
-        // Skip product-level stock check since stockQuantity was removed from the product table
-
-        const itemTotal = Number(currentProduct.price) * item.quantity;
-        subtotal += itemTotal;
-
-        totalWeightKg +=
-          parseWeightFromSize(currentProduct.size) * item.quantity;
-
-        orderItems.push({
-          productId: currentProduct.id,
-          productName: currentProduct.name,
-          productImage: currentProduct.image,
-          productSize: currentProduct.size,
-          quantity: item.quantity,
-          unitPrice: currentProduct.price,
-          totalPrice: itemTotal.toFixed(2),
-        });
-      }
-
-      const shippingCost = await calculateDeliveryCost(
-        totalWeightKg,
-        input.shippingInfo.area,
-      );
-      const total = subtotal + shippingCost;
-
-      // Transaction: create order, deduct stock
-      const result = await db.transaction(async (tx) => {
-        const [newOrder] = await tx
-          .insert(order)
-          .values({
-            orderNumber: await nextOrderNumber(),
-            userId,
-            subtotal: subtotal.toFixed(2),
-            shippingCost: shippingCost.toFixed(2),
-            discount: "0",
-            total: total.toFixed(2),
-            status: "pending",
-            paymentStatus: "pending",
-            paymentMethod: input.paymentMethod,
-            shippingName: input.shippingInfo.name,
-            shippingPhone: input.shippingInfo.phone,
-            shippingEmail: input.shippingInfo.email,
-            shippingAddress: input.shippingInfo.address,
-            shippingCity: input.shippingInfo.city,
-            shippingArea: input.shippingInfo.area,
-            shippingPostalCode: input.shippingInfo.postalCode,
-            customerNote: input.shippingInfo.customerNote,
-          })
-          .returning();
-
-        await tx.insert(orderItem).values(
-          orderItems.map((oi) => ({
-            orderId: newOrder!.id,
-            ...oi,
-          })),
-        );
-
-        // Stock deduction removed — stock is tracked via inventory
-
-        return newOrder!;
-      });
-
-      return {
-        success: true,
-        order: { id: result.id, orderNumber: result.orderNumber },
-      };
-    }),
-
   // ── Support Tickets ──────────────────────────────────────────
 
   /** Create a new support ticket */
@@ -7059,6 +7046,7 @@ const openOrderEndpoints = {
         where: eq(cart.userId, userId),
         with: {
           items: {
+            orderBy: NEWEST_CART_LINE_FIRST,
             with: {
               product: true,
               variant: { with: { catalogVariant: true } },
@@ -7299,7 +7287,9 @@ const openOrderEndpoints = {
 
       const requests = await db.query.order.findMany({
         where: and(eq(order.userId, userId), eq(order.isOpenOrder, true)),
-        with: { items: true },
+        with: {
+          items: { with: { variant: { columns: { productId: true } } } },
+        },
         orderBy: [desc(order.createdAt)],
       });
       if (requests.length === 0) return { history: [] };
@@ -7388,6 +7378,7 @@ const openOrderEndpoints = {
             finalTotal: request.shopId
               ? Number(request.confirmedTotal ?? request.total)
               : null,
+            shopId: request.shopId,
             selectedRetailer: request.shopId
               ? (shopNameById.get(request.shopId) ?? "Selected retailer")
               : null,
@@ -7398,10 +7389,17 @@ const openOrderEndpoints = {
             updatedAt: request.updatedAt.toISOString(),
             items: request.items.map((item) => ({
               id: item.id,
+              // An accepted offer moved the line to the retailer's own size,
+              // so its product is the retailer's too: what Reorder buys.
+              productId: item.variant?.productId ?? item.productId,
+              variantId: item.variantId,
               productName: item.productName,
               productImage: item.productImage,
               productSize: item.productSize,
               quantity: item.quantity,
+              unitPrice: item.unitPrice,
+              newUnitPrice: item.newUnitPrice,
+              exchangeCreditAmount: item.exchangeCreditAmount,
               cylinderSaleMode: item.cylinderSaleMode,
               expectedEmptyPackQty: item.expectedEmptyPackQty,
             })),

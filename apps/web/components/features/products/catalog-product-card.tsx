@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Minus, Package, Plus } from "lucide-react";
+import { Minus, Package, Plus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -31,10 +31,8 @@ interface CatalogProductCardProps {
   cylinderSaleMode: CylinderSaleMode;
   canExchange: boolean;
   cartItem?: CartItem;
-  isAdding: boolean;
   addDisabled: boolean;
   quantityDisabled: boolean;
-  increaseDisabled: boolean;
   onVariantChange: (variantId: number) => void;
   onSaleModeChange: (mode: CylinderSaleMode) => void;
   onAdd: () => void;
@@ -51,10 +49,8 @@ export function CatalogProductCard({
   cylinderSaleMode,
   canExchange,
   cartItem,
-  isAdding,
   addDisabled,
   quantityDisabled,
-  increaseDisabled,
   onVariantChange,
   onSaleModeChange,
   onAdd,
@@ -151,7 +147,7 @@ export function CatalogProductCard({
               variant="ghost"
               size="icon"
               className={styles.quantityButton}
-              disabled={quantityDisabled || increaseDisabled}
+              disabled={quantityDisabled}
               onClick={() => onQuantityChange(cartItem.quantity + 1)}
               aria-label={`Increase ${product.name} quantity`}
             >
@@ -166,17 +162,9 @@ export function CatalogProductCard({
             className={styles.add}
             disabled={addDisabled}
             onClick={onAdd}
-            aria-label={
-              isAdding
-                ? `Adding ${product.name} to cart`
-                : `Add ${product.name} to cart`
-            }
+            aria-label={`Add ${product.name} to cart`}
           >
-            {isAdding ? (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Plus aria-hidden="true" />
-            )}
+            <Plus aria-hidden="true" />
           </Button>
         )}
       </div>

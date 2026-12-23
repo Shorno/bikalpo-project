@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  findProductCardCartItem,
-  getProductCardSelectionKey,
-} from "./product-card-cart-item";
+import { findProductCardCartItem } from "./product-card-cart-item";
 
 const cartItems = [
   {
@@ -79,42 +76,5 @@ test("reference cards never reuse a retailer-bound cart line", () => {
       cylinderSaleMode: "exchange",
     }),
     undefined,
-  );
-});
-
-test("pending selection keys distinguish variant, type, and retailer", () => {
-  const exchangeKey = getProductCardSelectionKey({
-    productId: 7,
-    variantId: 17,
-    shopId: null,
-    cylinderSaleMode: "exchange",
-  });
-
-  assert.notEqual(
-    exchangeKey,
-    getProductCardSelectionKey({
-      productId: 7,
-      variantId: 17,
-      shopId: null,
-      cylinderSaleMode: "new",
-    }),
-  );
-  assert.notEqual(
-    exchangeKey,
-    getProductCardSelectionKey({
-      productId: 7,
-      variantId: 19,
-      shopId: null,
-      cylinderSaleMode: "exchange",
-    }),
-  );
-  assert.notEqual(
-    exchangeKey,
-    getProductCardSelectionKey({
-      productId: 7,
-      variantId: 17,
-      shopId: "shop-1",
-      cylinderSaleMode: "exchange",
-    }),
   );
 });

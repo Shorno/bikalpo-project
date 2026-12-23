@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import {
   type StorefrontAddSelection,
   type StorefrontProduct,
@@ -23,12 +22,6 @@ export function StoreRelatedProductsGrid({
   previewMode,
 }: StoreRelatedProductsGridProps) {
   const { addItem, items: cartItems, updateQuantity } = useCart();
-  const [addingProductIds, setAddingProductIds] = useState<ReadonlySet<number>>(
-    () => new Set(),
-  );
-  const [pendingCartItemIds, setPendingCartItemIds] = useState<
-    ReadonlySet<number>
-  >(() => new Set());
 
   const handleQuickAdd = async (
     product: StorefrontProduct,
@@ -36,37 +29,13 @@ export function StoreRelatedProductsGrid({
   ) => {
     if (previewMode) return;
 
-    setAddingProductIds((current) => new Set(current).add(product.id));
-    try {
-      await addRetailerProductToCart(addItem, {
-        productId: product.id,
-        variantId: selection.variantId,
-        shopId,
-        cylinderSaleMode: selection.cylinderSaleMode,
-      });
-    } finally {
-      setAddingProductIds((current) => {
-        const next = new Set(current);
-        next.delete(product.id);
-        return next;
-      });
-    }
-  };
-
-  const handleQuantityUpdate = async (
-    cartItemId: number,
-    quantity: number,
-  ) => {
-    setPendingCartItemIds((current) => new Set(current).add(cartItemId));
-    try {
-      await updateQuantity(cartItemId, quantity);
-    } finally {
-      setPendingCartItemIds((current) => {
-        const next = new Set(current);
-        next.delete(cartItemId);
-        return next;
-      });
-    }
+    await addRetailerProductToCart(addItem, {
+      productId: product.id,
+      variantId: selection.variantId,
+      shopId,
+      cylinderSaleMode: selection.cylinderSaleMode,
+      preview: selection.preview,
+    });
   };
 
   return (
@@ -78,11 +47,9 @@ export function StoreRelatedProductsGrid({
           shopSlug={storeSlug}
           shopId={shopId}
           previewMode={previewMode}
-          isAdding={addingProductIds.has(product.id)}
           cartItems={cartItems}
           onQuickAdd={handleQuickAdd}
-          pendingCartItemIds={pendingCartItemIds}
-          onUpdateQuantity={handleQuantityUpdate}
+          onUpdateQuantity={updateQuantity}
         />
       ))}
     </div>

@@ -16,5 +16,13 @@ test("reference quick add delegates one exact selection to the Open Order cart",
     },
   );
 
-  assert.deepEqual(received, [7, 1, 17, undefined, "open_order", "exchange"]);
+  assert.deepEqual(received, [
+    7,
+    1,
+    17,
+    undefined,
+    "open_order",
+    "exchange",
+    undefined,
+  ]);
 });

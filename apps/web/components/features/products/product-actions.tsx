@@ -1,10 +1,10 @@
 "use client";
 
-import { Loader2, Minus, PackagePlus, Plus, ShoppingCart } from "lucide-react";
+import { Loader2, Minus, Plus, ShoppingCart } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { RequestFormModal } from "@/components/features/item-request/request-form-modal";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/hooks/use-orpc-cart";
+import type { CartLinePreview } from "@/lib/consumer-cart";
 
 interface ProductActionsProps {
   product: {
@@ -13,19 +13,17 @@ interface ProductActionsProps {
     price: number;
     image: string;
     size: string;
-    inStock: boolean;
-    stockQuantity: number;
   };
   variantId?: number;
   orderMin?: number;
   orderMax?: number;
   orderIncrement?: number;
   variant?: "default" | "emerald";
-  categoryName?: string;
-  brandName?: string;
   shopId?: string;
   purchaseMode?: "open_order" | "direct";
   cylinderSaleMode?: "new" | "exchange";
+  /** The cart line as this page shows the product. */
+  preview?: CartLinePreview;
   onQuantityChange?: (quantity: number) => void;
   actionLabel?: string;
   secondaryAction?: ReactNode;
@@ -38,27 +36,21 @@ export function ProductActions({
   orderMax,
   orderIncrement = 1,
   variant = "default",
-  categoryName,
-  brandName,
   shopId,
   purchaseMode = shopId ? "direct" : "open_order",
   cylinderSaleMode,
+  preview,
   onQuantityChange,
   actionLabel,
   secondaryAction,
 }: ProductActionsProps) {
   const effectiveMin = Math.max(1, orderMin);
-  const effectiveMax =
-    purchaseMode === "open_order"
-      ? (orderMax ?? 999)
-      : orderMax
-        ? Math.min(orderMax, product.stockQuantity)
-        : product.stockQuantity;
+  // The seller's own limit; its stock never limits an order (user 2026-12-23).
+  const effectiveMax = orderMax ?? Number.POSITIVE_INFINITY;
   const step = Math.max(1, orderIncrement);
 
   const [quantity, setQuantity] = useState(effectiveMin);
   const [isAdding, setIsAdding] = useState(false);
-  const [requestModalOpen, setRequestModalOpen] = useState(false);
   const { addItem } = useCart();
 
   const handleIncrement = () => {
@@ -87,98 +79,75 @@ export function ProductActions({
         shopId,
         purchaseMode,
         cylinderSaleMode,
+        preview ?? {
+          name: product.name,
+          image: product.image,
+          size: product.size,
+          price: product.price,
+          exchange: null,
+        },
       );
     } finally {
       setIsAdding(false);
     }
   };
 
-  const isOutOfStock =
-    purchaseMode === "direct" &&
-    (!product.inStock || product.stockQuantity === 0);
   const isEmerald = variant === "emerald";
 
   return (
     <div className="space-y-4">
-      {/* Quantity Selector - hidden when out of stock */}
-      {!isOutOfStock && (
-        <div className="flex items-center gap-4">
-          <span className="text-gray-600 font-medium">Quantity:</span>
-          <div className="flex items-center border rounded-lg">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-10 w-10 rounded-r-none"
-              onClick={handleDecrement}
-              disabled={quantity <= effectiveMin || isAdding}
-              aria-label="Decrease quantity"
-            >
-              <Minus className="h-4 w-4" />
-            </Button>
-            <span className="w-12 text-center font-medium">{quantity}</span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-10 w-10 rounded-l-none"
-              onClick={handleIncrement}
-              disabled={quantity >= effectiveMax || isAdding}
-              aria-label="Increase quantity"
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
+      <div className="flex items-center gap-4">
+        <span className="text-gray-600 font-medium">Quantity:</span>
+        <div className="flex items-center border rounded-lg">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-10 w-10 rounded-r-none"
+            onClick={handleDecrement}
+            disabled={quantity <= effectiveMin || isAdding}
+            aria-label="Decrease quantity"
+          >
+            <Minus className="h-4 w-4" />
+          </Button>
+          <span className="w-12 text-center font-medium">{quantity}</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-10 w-10 rounded-l-none"
+            onClick={handleIncrement}
+            disabled={quantity >= effectiveMax || isAdding}
+            aria-label="Increase quantity"
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
         </div>
-      )}
+      </div>
 
       {/* Action Buttons */}
       <div className="flex gap-3">
-        {isOutOfStock ? (
-          <>
-            <Button
-              className={`flex-1 h-12 text-base ${isEmerald ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
-              onClick={() => setRequestModalOpen(true)}
-            >
-              <PackagePlus className="mr-2 h-5 w-5" />
-              Request Item
-            </Button>
-            <RequestFormModal
-              open={requestModalOpen}
-              onOpenChange={setRequestModalOpen}
-              initialValues={{
-                itemName: product.name,
-                brand: brandName ?? "",
-                category: categoryName ?? "",
-                quantity: 1,
-                image: product.image,
-              }}
-            />
-          </>
-        ) : (
-          <Button
-            className={`flex-1 h-12 text-base ${isEmerald ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
-            onClick={handleAddToCart}
-            disabled={isAdding || (purchaseMode === "direct" && !shopId)}
-          >
-            {isAdding ? (
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-            ) : (
-              <ShoppingCart className="mr-2 h-5 w-5" />
-            )}
-            {purchaseMode === "direct" && !shopId
-              ? "Choose a retailer"
-              : isAdding
-                ? "Adding..."
-                : (actionLabel ??
-                  (purchaseMode === "open_order"
-                    ? "Add to open order"
-                    : "Add to cart"))}
-          </Button>
-        )}
+        <Button
+          className={`flex-1 h-12 text-base ${isEmerald ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
+          onClick={handleAddToCart}
+          disabled={isAdding || (purchaseMode === "direct" && !shopId)}
+        >
+          {isAdding ? (
+            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+          ) : (
+            <ShoppingCart className="mr-2 h-5 w-5" />
+          )}
+          {purchaseMode === "direct" && !shopId
+            ? "Choose a retailer"
+            : isAdding
+              ? "Adding..."
+              : (actionLabel ??
+                (purchaseMode === "open_order"
+                  ? "Add to open order"
+                  : "Add to cart"))}
+        </Button>
         {secondaryAction}
       </div>
 
-      {/* Total Price - Only shown when in stock for authenticated customers */}
-      {!isOutOfStock && isEmerald && (
+      {isEmerald && (
         <div className="bg-gray-50 rounded-lg p-4">
           <div className="flex justify-between items-center">
             <span className="text-gray-600">

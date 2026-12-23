@@ -54,9 +54,16 @@ export type RetailerCartDecision =
     }
   | {
       ok: false;
-      reason: "not_sellable" | "insufficient_stock" | "invalid_quantity";
+      reason: "not_sellable" | "invalid_quantity";
       availableQuantity: number;
     };
+
+/** What the retailer set for one size; never its stock. */
+export type RetailerOrderRules = {
+  minimum: number;
+  maximum: number | null;
+  increment: number;
+};
 
 export type CustomerCartSource =
   | { kind: "empty" }
@@ -216,6 +223,38 @@ export function getCustomerOrderLineDecision(
   } as const;
 }
 
+export function retailerOrderRules(
+  snapshot: Pick<
+    RetailerCartInventorySnapshot,
+    "orderMin" | "orderMax" | "orderIncrement"
+  >,
+): RetailerOrderRules {
+  return {
+    minimum: positiveInteger(snapshot.orderMin) ?? 1,
+    maximum: positiveInteger(snapshot.orderMax),
+    increment: positiveInteger(snapshot.orderIncrement) ?? 1,
+  };
+}
+
+/** The nearest quantity the retailer's rules allow, rounding up. */
+export function retailerOrderQuantity(
+  rules: RetailerOrderRules,
+  quantity: number,
+) {
+  const { minimum, increment } = rules;
+  const steps = Math.ceil(Math.max(0, quantity - minimum) / increment);
+  const maxSteps =
+    rules.maximum == null
+      ? steps
+      : Math.max(0, Math.floor((rules.maximum - minimum) / increment));
+  return minimum + Math.min(steps, maxSteps) * increment;
+}
+
+/**
+ * Whether a consumer may order this much of a retailer's product. The
+ * retailer's stock never limits it (user 2026-12-23): the order can take the
+ * stock below zero, and the retailer accepts it whole, in part or not at all.
+ */
 export function getRetailerCartDecision(
   snapshot: RetailerCartInventorySnapshot | null | undefined,
   input: {
@@ -238,21 +277,9 @@ export function getRetailerCartDecision(
 
   const availableQuantity = Math.max(0, Number(snapshot.availableQty));
   const totalQuantity = input.existingQuantity + input.requestedQuantity;
-  if (totalQuantity > availableQuantity) {
-    return {
-      ok: false,
-      reason: "insufficient_stock",
-      availableQuantity,
-    };
-  }
-
-  const minimum = positiveInteger(snapshot.orderMin, 1);
-  const maximum = positiveInteger(snapshot.orderMax, availableQuantity);
-  const increment = positiveInteger(snapshot.orderIncrement, 1);
   if (
-    totalQuantity < minimum ||
-    totalQuantity > maximum ||
-    (totalQuantity - minimum) % increment !== 0
+    retailerOrderQuantity(retailerOrderRules(snapshot), totalQuantity) !==
+    totalQuantity
   ) {
     return { ok: false, reason: "invalid_quantity", availableQuantity };
   }
@@ -265,7 +292,7 @@ export function getRetailerCartDecision(
   };
 }
 
-function positiveInteger(value: string | null, fallback: number) {
+function positiveInteger(value: string | null) {
   const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }

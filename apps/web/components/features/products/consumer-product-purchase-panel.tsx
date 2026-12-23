@@ -650,15 +650,11 @@ export function ConsumerProductPurchasePanel({
               size: purchaseModeLabel
                 ? `${getRowDisplayLabel(selectedRow)} - ${purchaseModeLabel}`
                 : getRowDisplayLabel(selectedRow),
-              inStock: selectedRow.inStock,
-              stockQuantity: selectedRow.stockQuantity,
             }}
             variantId={selectedRow.variantId ?? undefined}
             orderMin={selectedRow.orderMin ?? undefined}
             orderMax={selectedRow.orderMax ?? undefined}
             orderIncrement={selectedRow.orderIncrement ?? undefined}
-            categoryName={product.category?.name ?? undefined}
-            brandName={selectedRow.brandName ?? undefined}
             purchaseMode="open_order"
             cylinderSaleMode={
               purchaseMode === "new" || purchaseMode === "exchange"

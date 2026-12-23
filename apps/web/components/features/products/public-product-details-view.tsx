@@ -162,6 +162,7 @@ export function StorefrontProductDetailsView({
   const {
     effectiveSaleMode,
     exchangeAvailable,
+    newPrice,
     selectedPrice,
     selectedVariant,
     sortedVariants,
@@ -173,10 +174,8 @@ export function StorefrontProductDetailsView({
   if (!selectedVariant) return null;
 
   const selectedLabel = formatVariantLabel(selectedVariant, product.name);
-  const productActionsPurchase = resolveProductActionsPurchase(
-    purchaseContext,
-    Number(selectedVariant.stockQuantity ?? 0),
-  );
+  const productActionsPurchase = resolveProductActionsPurchase(purchaseContext);
+  const cylinderSale = selectedVariant.cylinderSale;
   const features = getFeatureMap(product.features);
   const descriptionRows: Array<{
     label: string;
@@ -467,8 +466,6 @@ export function StorefrontProductDetailsView({
                 ) : (
                   <ProductActions
                     actionLabel="Add Cart"
-                    brandName={product.brand?.name ?? undefined}
-                    categoryName={product.category.name}
                     cylinderSaleMode={
                       hasEmptyPackReturn ? effectiveSaleMode : undefined
                     }
@@ -483,7 +480,6 @@ export function StorefrontProductDetailsView({
                     product={{
                       id: product.id,
                       image: product.image,
-                      inStock: productActionsPurchase?.inStock ?? false,
                       name: product.name,
                       price: selectedPrice,
                       size:
@@ -492,7 +488,18 @@ export function StorefrontProductDetailsView({
                           : hasEmptyPackReturn
                             ? `${selectedLabel} - New ${isLpg ? "Cylinder" : "Pack"}`
                             : selectedLabel,
-                      stockQuantity: productActionsPurchase?.stockQuantity ?? 0,
+                    }}
+                    preview={{
+                      name: product.name,
+                      image: product.image,
+                      size: selectedLabel,
+                      price: newPrice,
+                      exchange: cylinderSale
+                        ? {
+                            enabled: exchangeAvailable,
+                            creditAmount: cylinderSale.exchangeCreditAmount,
+                          }
+                        : null,
                     }}
                     purchaseMode={productActionsPurchase?.purchaseMode}
                     shopId={productActionsPurchase?.shopId}

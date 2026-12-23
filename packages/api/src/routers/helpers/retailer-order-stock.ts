@@ -43,7 +43,7 @@ export class RetailerOrderStockError extends Error {
   ) {
     super(
       operation === "reserve"
-        ? `Insufficient retailer stock for ${line.productName}`
+        ? `${line.productName} is no longer sold by this retailer`
         : operation === "release"
           ? `Retailer inventory reservation could not be released for ${line.productName}`
           : `Retailer inventory reservation could not be completed for ${line.productName}`,
@@ -93,6 +93,10 @@ export function createRetailerOrderStockWriter(
     );
 
   return {
+    /**
+     * Takes the ordered quantity out of what can be sold, below zero when the
+     * order is larger than the stock (user 2026-12-23).
+     */
     async reserve(input) {
       const updated = await database
         .update(inventory)
@@ -101,12 +105,7 @@ export function createRetailerOrderStockWriter(
           reservedQty: sql`${inventory.reservedQty}::numeric + ${input.quantity}`,
           updatedAt: new Date(),
         })
-        .where(
-          and(
-            sellableInventoryRow(input),
-            sql`${inventory.availableQty}::numeric >= ${input.quantity}`,
-          ),
-        )
+        .where(sellableInventoryRow(input))
         .returning({ id: inventory.id });
       return updated.length === 1;
     },

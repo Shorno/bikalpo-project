@@ -59,8 +59,6 @@ export function ConsumerProductCard({
     addItem,
     isHydrated: isCartHydrated,
     items: cartItems,
-    pendingAddSelectionKeys,
-    pendingCartItemIds,
     updateQuantity,
   } = useCart();
   const categorySlug = product.category?.slug ?? "all";
@@ -94,11 +92,8 @@ export function ConsumerProductCard({
       productId: selectedProduct.id,
       variantId: selection.variantId,
       cylinderSaleMode: selection.cylinderSaleMode,
+      preview: selection.preview,
     });
-  };
-
-  const handleQuantityUpdate = async (cartItemId: number, quantity: number) => {
-    await updateQuantity(cartItemId, quantity);
   };
 
   return (
@@ -109,10 +104,8 @@ export function ConsumerProductCard({
       previewMode={previewMode}
       cartReady={isCartHydrated}
       cartItems={cartItems}
-      pendingAddSelectionKeys={pendingAddSelectionKeys}
-      pendingCartItemIds={pendingCartItemIds}
       onQuickAdd={handleQuickAdd}
-      onUpdateQuantity={handleQuantityUpdate}
+      onUpdateQuantity={updateQuantity}
       product={{
         id: product.id,
         name: product.name,

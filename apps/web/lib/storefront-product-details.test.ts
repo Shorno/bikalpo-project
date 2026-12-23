@@ -83,20 +83,13 @@ test("returnable variants expose New and Exchange independently of category", ()
 });
 
 test("public and shop storefront actions preserve their order boundaries", () => {
-  assert.deepEqual(resolveProductActionsPurchase({ kind: "open_order" }, 0), {
+  assert.deepEqual(resolveProductActionsPurchase({ kind: "open_order" }), {
     purchaseMode: "open_order",
     shopId: undefined,
-    inStock: true,
-    stockQuantity: 999,
   });
   assert.deepEqual(
-    resolveProductActionsPurchase({ kind: "direct", shopId: "shop-1" }, 4),
-    {
-      purchaseMode: "direct",
-      shopId: "shop-1",
-      inStock: true,
-      stockQuantity: 4,
-    },
+    resolveProductActionsPurchase({ kind: "direct", shopId: "shop-1" }),
+    { purchaseMode: "direct", shopId: "shop-1" },
   );
-  assert.equal(resolveProductActionsPurchase({ kind: "warehouse" }, 10), null);
+  assert.equal(resolveProductActionsPurchase({ kind: "warehouse" }), null);
 });

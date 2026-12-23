@@ -6,7 +6,6 @@ export interface RetailerBrand {
 }
 
 export interface RetailerStockRow {
-  availableQty: string | number | null;
   retailPrice: string | number | null;
   variant: {
     isActive: boolean | null;
@@ -21,7 +20,11 @@ export interface RetailerStockRow {
   } | null;
 }
 
-/** Keep catalog products and brand navigation on the same availability rules. */
+/**
+ * Keep catalog products and brand navigation on the same availability rules.
+ * Stock is not one of them: a sold-out product can still be ordered (user
+ * 2026-12-23).
+ */
 export function isAvailableRetailerStock(
   row: RetailerStockRow,
   shopId: string,
@@ -36,7 +39,6 @@ export function isAvailableRetailerStock(
       product.creatorSource === "shop" &&
       product.createdById === shopId &&
       (product.scheduledAt === null || product.scheduledAt <= now) &&
-      Number(row.availableQty ?? 0) > 0 &&
       Number(row.retailPrice ?? 0) > 0,
   );
 }

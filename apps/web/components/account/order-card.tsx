@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { getConsumerPhasePresentationForMode } from "@/lib/consumer-order-presentation";
 import { formatPrice } from "@/utils/currency";
 import type { ConsumerOrder } from "./order-tabs";
+import { ReorderButton } from "./reorder-button";
 
 interface OrderCardProps {
   order: ConsumerOrder;
@@ -54,14 +55,11 @@ export function OrderCard({ order }: OrderCardProps) {
           </div>
           <div className="flex items-center gap-2">
             {order.journey.phase === "delivered" && (
-              <Button
-                variant="outline"
-                size="sm"
-                asChild
+              <ReorderButton
+                shopId={order.shopId}
+                items={order.items}
                 className="shrink-0 border-blue-200 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
-              >
-                <Link href={`/reorder/${order.id}`}>Reorder</Link>
-              </Button>
+              />
             )}
             <Button
               variant="outline"

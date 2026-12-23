@@ -1,3 +1,5 @@
+import type { CartLinePreview } from "./consumer-cart";
+
 type AddCartItem = (
   productId: number,
   quantity?: number,
@@ -5,17 +7,19 @@ type AddCartItem = (
   shopId?: string,
   purchaseMode?: "open_order" | "direct",
   cylinderSaleMode?: "new" | "exchange",
+  preview?: CartLinePreview,
 ) => Promise<void>;
 
 interface ReferenceQuickAddInput {
   productId: number;
   variantId: number;
   cylinderSaleMode: "new" | "exchange";
+  preview?: CartLinePreview;
 }
 
 export async function addReferenceProductToCart(
   addItem: AddCartItem,
-  { productId, variantId, cylinderSaleMode }: ReferenceQuickAddInput,
+  { productId, variantId, cylinderSaleMode, preview }: ReferenceQuickAddInput,
 ) {
   await addItem(
     productId,
@@ -24,5 +28,6 @@ export async function addReferenceProductToCart(
     undefined,
     "open_order",
     cylinderSaleMode,
+    preview,
   );
 }

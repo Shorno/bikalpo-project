@@ -3,7 +3,9 @@
 import type {
   SaleLine,
   SaleLineActions,
+  SaleTotalsValue,
 } from "@/components/checkout/sale-cart";
+import type { useCheckoutQuote } from "@/hooks/use-customer-api";
 import { useCart } from "@/hooks/use-orpc-cart";
 
 /** The consumer's cart as the shared sale lines. */
@@ -25,18 +27,48 @@ export function useConsumerSale() {
         ? "Choose New or Exchange again"
         : null,
   }));
-  // The mutations show their own error message.
-  const run = (change: Promise<void>) => void change.catch(() => undefined);
   const actions: SaleLineActions = {
     onQuantity: (line, quantity) =>
-      run(cart.updateQuantity(Number(line.key), quantity)),
+      void cart.updateQuantity(Number(line.key), quantity),
     onSize: (line, variantId) =>
-      run(cart.updateSize(Number(line.key), variantId)),
+      void cart.updateSize(Number(line.key), variantId),
     onSaleMode: (line, mode) =>
-      run(cart.updateCylinderSaleMode(Number(line.key), mode)),
-    onRemove: (line) => run(cart.removeItem(Number(line.key))),
-    onClear: () => run(cart.clearCart()),
-    busy: cart.isLoading,
+      void cart.updateCylinderSaleMode(Number(line.key), mode),
+    onRemove: (line) => void cart.removeItem(Number(line.key)),
+    onClear: () => void cart.clearCart(),
   };
   return { cart, lines, actions };
+}
+
+/**
+ * The totals under the cart. The server's quote decides them; until it has
+ * priced the last change, they follow the cart with the quote's own discount,
+ * VAT and delivery.
+ */
+export function consumerSaleTotals(
+  cart: Pick<ReturnType<typeof useCart>, "isSaved" | "totalPrice">,
+  quoteQuery: Pick<ReturnType<typeof useCheckoutQuote>, "data" | "isFetching">,
+): { totals: SaleTotalsValue; updating: boolean } {
+  const { data } = quoteQuery;
+  const parts = data?.quote.totals;
+  const updating = !cart.isSaved || quoteQuery.isFetching;
+  const subtotal = updating || !parts ? cart.totalPrice : parts.itemsTotal;
+  const discount =
+    (parts?.totalDiscount ?? 0) + (data?.appliedOffer?.discountAmount ?? 0);
+  const vat = parts?.taxAmount ?? 0;
+  const delivery = (parts?.deliveryFee ?? 0) + (parts?.shippingFee ?? 0);
+  return {
+    totals: {
+      subtotal,
+      discount,
+      offerName: data?.appliedOffer?.name,
+      vat,
+      delivery,
+      total:
+        updating || !data
+          ? Math.max(0, subtotal - discount + vat + delivery)
+          : data.totalAfterOffer,
+    },
+    updating,
+  };
 }

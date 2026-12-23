@@ -9,7 +9,10 @@ import {
   SaleLines,
   SaleTotals,
 } from "@/components/checkout/sale-cart";
-import { useConsumerSale } from "@/components/checkout/use-consumer-sale";
+import {
+  consumerSaleTotals,
+  useConsumerSale,
+} from "@/components/checkout/use-consumer-sale";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -64,11 +67,10 @@ function CartDrawerBody({
       deliveryMode: delivery ? "courier" : "self_pickup",
       paymentPlan: "pay_later",
     },
-    isDirect && lines.length > 0,
+    isDirect && lines.length > 0 && cart.isSaved,
   );
-  const quote = quoteQuery.data?.quote;
   const modes = quoteQuery.data?.availableDeliveryModes;
-  const offer = quoteQuery.data?.appliedOffer;
+  const { totals, updating } = consumerSaleTotals(cart, quoteQuery);
 
   return (
     <>
@@ -115,24 +117,13 @@ function CartDrawerBody({
           <footer className="border-t pb-[env(safe-area-inset-bottom)]">
             {isDirect ? (
               <SaleTotals
-                totals={{
-                  subtotal: quote?.totals.itemsTotal ?? cart.totalPrice,
-                  discount:
-                    (quote?.totals.totalDiscount ?? 0) +
-                    (offer?.discountAmount ?? 0),
-                  offerName: offer?.name,
-                  vat: quote?.totals.taxAmount ?? 0,
-                  delivery:
-                    (quote?.totals.deliveryFee ?? 0) +
-                    (quote?.totals.shippingFee ?? 0),
-                  total: quoteQuery.data?.totalAfterOffer ?? cart.totalPrice,
-                }}
+                totals={totals}
                 delivery={{
                   on: delivery,
                   onChange: setDelivery,
                   canSwitch: !modes || (modes.selfPickup && modes.courier),
                 }}
-                updating={quoteQuery.isFetching}
+                updating={updating}
               />
             ) : (
               <div className="flex items-center justify-between bg-muted/40 px-4 py-3 text-sm font-semibold">

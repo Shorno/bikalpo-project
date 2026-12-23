@@ -8,6 +8,7 @@
 "use client";
 
 import {
+  keepPreviousData,
   skipToken,
   useMutation,
   useQuery,
@@ -202,18 +203,6 @@ function invalidateCartAndQuote(qc: ReturnType<typeof useQueryClient>) {
     qc.invalidateQueries({ queryKey: orpc.customer.getCart.key() }),
     qc.invalidateQueries({ queryKey: orpc.customer.getCheckoutQuote.key() }),
   ]);
-}
-
-/** Add to cart */
-export function useAddToCart() {
-  const qc = useQueryClient();
-  return useMutation({
-    ...orpc.customer.addToCart.mutationOptions(),
-    onSuccess: (data) => {
-      toast.success(data.message);
-      return invalidateCartAndQuote(qc);
-    },
-  });
 }
 
 /** Update cart item */
@@ -420,21 +409,15 @@ export function useCheckoutQuote(
 ) {
   return useQuery(
     orpc.customer.getCheckoutQuote.queryOptions({
-      input: enabled ? input : skipToken,
+      input,
+      // Off while the cart is being saved; the last quote stays on screen.
+      enabled,
+      placeholderData: keepPreviousData,
       staleTime: 1000 * 30,
       // A quote lasts 10 minutes; refresh at 5 so an open checkout never
       // sends an expired one.
       refetchInterval: 1000 * 60 * 5,
       retry: false,
-    }),
-  );
-}
-
-/** Reorder items for a delivered order */
-export function useReorderItems(orderId: number | undefined) {
-  return useQuery(
-    orpc.customer.getReorderItems.queryOptions({
-      input: orderId != null ? { orderId } : skipToken,
     }),
   );
 }
@@ -487,19 +470,6 @@ export function useVerifiedUsersForHome() {
 // ────────────────────────────────────────────────────────────────
 // MIGRATED PAGE MUTATION HOOKS
 // ────────────────────────────────────────────────────────────────
-
-/** Place reorder from a previous order */
-export function usePlaceReorder() {
-  const qc = useQueryClient();
-  return useMutation({
-    ...orpc.customer.placeReorder.mutationOptions(),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: orpc.customer.getMyOrders.key() });
-      qc.invalidateQueries({ queryKey: orpc.customer.getActiveOrder.key() });
-    },
-    onError: (err) => toast.error(err.message),
-  });
-}
 
 /** Create a support ticket */
 export function useCreateSupportTicket() {

@@ -16,17 +16,6 @@ export interface ProductCardSelection {
   cylinderSaleMode: ProductCardCylinderSaleMode;
 }
 
-export function getProductCardSelectionKey(
-  selection: ProductCardSelection,
-): string {
-  return [
-    selection.productId,
-    selection.variantId,
-    selection.shopId ?? "reference",
-    selection.cylinderSaleMode,
-  ].join(":");
-}
-
 export function findProductCardCartItem<T extends ProductCardCartItem>(
   cartItems: readonly T[],
   selection: ProductCardSelection,

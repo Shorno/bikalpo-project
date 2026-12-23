@@ -16,7 +16,15 @@ test("retailer quick add delegates to the cart flow as a direct purchase", async
     },
   );
 
-  assert.deepEqual(received, [7, 1, 17, "shop-1", "direct", undefined]);
+  assert.deepEqual(received, [
+    7,
+    1,
+    17,
+    "shop-1",
+    "direct",
+    undefined,
+    undefined,
+  ]);
 });
 
 test("retailer quick add passes cylinder sale mode when selected on the card", async () => {
@@ -34,5 +42,13 @@ test("retailer quick add passes cylinder sale mode when selected on the card", a
     },
   );
 
-  assert.deepEqual(received, [7, 1, 17, "shop-1", "direct", "exchange"]);
+  assert.deepEqual(received, [
+    7,
+    1,
+    17,
+    "shop-1",
+    "direct",
+    "exchange",
+    undefined,
+  ]);
 });

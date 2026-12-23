@@ -15,6 +15,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
+import { ReorderButton } from "@/components/account/reorder-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -277,6 +278,13 @@ export function ConsumerOpenOrderHistory() {
                             {money.format(displayTotal)}
                           </p>
                         </div>
+                        {entry.fulfillmentStatus === "delivered" && (
+                          <ReorderButton
+                            shopId={entry.shopId}
+                            items={entry.items}
+                            className="h-10 px-4"
+                          />
+                        )}
                         <Button
                           asChild
                           className="h-10 bg-emerald-600 px-4 font-semibold text-white hover:bg-emerald-700"

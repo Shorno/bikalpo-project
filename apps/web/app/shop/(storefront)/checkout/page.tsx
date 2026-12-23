@@ -13,7 +13,10 @@ import {
   useDeliveryChoice,
 } from "@/components/checkout/checkout-form-state";
 import { CheckoutView } from "@/components/checkout/checkout-view";
-import { useConsumerSale } from "@/components/checkout/use-consumer-sale";
+import {
+  consumerSaleTotals,
+  useConsumerSale,
+} from "@/components/checkout/use-consumer-sale";
 import { Button } from "@/components/ui/button";
 import {
   useCheckoutQuote,
@@ -62,11 +65,11 @@ export default function CustomerCheckoutPage() {
       paymentPlan: payment.paymentPlan,
       promotionCode: promotionCode ?? undefined,
     },
-    cart.mode === "direct" && lines.length > 0,
+    cart.mode === "direct" && lines.length > 0 && cart.isSaved,
   );
   const quote = quoteQuery.data?.quote;
   const modes = quoteQuery.data?.availableDeliveryModes;
-  const offer = quoteQuery.data?.appliedOffer;
+  const { totals, updating } = consumerSaleTotals(cart, quoteQuery);
 
   // A store that only delivers, or only hands over, settles the switch.
   useEffect(() => {
@@ -108,12 +111,13 @@ export default function CustomerCheckoutPage() {
     }
     try {
       if (isOpenOrder) {
+        await cart.saveNow();
         const result = await placeOpenOrder.mutateAsync({
           shippingInfo: { ...shippingInfo(), lat: form.lat, lng: form.lng },
         });
         if (result.order?.id) {
           toast.success("Finding the best shops for you!");
-          actions.onClear();
+          cart.emptyAfterOrder();
           router.push(`/open-orders/${result.order.id}`);
         }
         return;
@@ -142,7 +146,7 @@ export default function CustomerCheckoutPage() {
       idempotencyKey.current = null;
       if (result.order?.orderNumber) {
         toast.success("Order placed successfully!");
-        actions.onClear();
+        cart.emptyAfterOrder();
         router.push(`/order-confirmation/${result.order.orderNumber}`);
       }
     } catch (error) {
@@ -204,16 +208,7 @@ export default function CustomerCheckoutPage() {
       onForm={update}
       lines={lines}
       actions={actions}
-      totals={{
-        subtotal: quote?.totals.itemsTotal ?? cart.totalPrice,
-        discount:
-          (quote?.totals.totalDiscount ?? 0) + (offer?.discountAmount ?? 0),
-        offerName: offer?.name,
-        vat: quote?.totals.taxAmount ?? 0,
-        delivery:
-          (quote?.totals.deliveryFee ?? 0) + (quote?.totals.shippingFee ?? 0),
-        total: quoteQuery.data?.totalAfterOffer ?? cart.totalPrice,
-      }}
+      totals={totals}
       delivery={
         isOpenOrder
           ? undefined
@@ -240,7 +235,7 @@ export default function CustomerCheckoutPage() {
             }
       }
       payee={isOpenOrder ? undefined : "retailer"}
-      updating={!isOpenOrder && quoteQuery.isFetching}
+      updating={!isOpenOrder && updating}
       quoteError={
         cart.mode == null
           ? "This cart mixes open order and retailer products. Clear it and add them again."
@@ -250,7 +245,7 @@ export default function CustomerCheckoutPage() {
       }
       submitting={submitting}
       submitLabel={isOpenOrder ? "Request offers" : "Place order"}
-      canSubmit={isOpenOrder || Boolean(quote)}
+      canSubmit={isOpenOrder || (Boolean(quote) && !updating)}
       onSubmit={() => void submit()}
     />
   );

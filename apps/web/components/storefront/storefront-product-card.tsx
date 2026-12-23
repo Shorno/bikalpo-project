@@ -13,10 +13,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { CartItem } from "@/hooks/use-orpc-cart";
-import {
-  findProductCardCartItem,
-  getProductCardSelectionKey,
-} from "@/lib/product-card-cart-item";
+import type { CartLinePreview } from "@/lib/consumer-cart";
+import { findProductCardCartItem } from "@/lib/product-card-cart-item";
 import { getRetailerProductHref } from "@/lib/retailer-storefront-url";
 import { cn } from "@/lib/utils";
 import type { StoreOffer } from "./store-offer";
@@ -58,6 +56,8 @@ export interface StorefrontProduct {
 export interface StorefrontAddSelection {
   variantId: number;
   cylinderSaleMode: CylinderSaleMode;
+  /** The cart line as this card shows the product. */
+  preview: CartLinePreview;
 }
 
 interface ProductCardProps {
@@ -66,10 +66,7 @@ interface ProductCardProps {
   shopId?: string | null;
   previewMode?: boolean;
   cartReady?: boolean;
-  isAdding?: boolean;
   cartItems?: CartItem[];
-  pendingCartItemIds?: ReadonlySet<number>;
-  pendingAddSelectionKeys?: ReadonlySet<string>;
   onQuickAdd?: (
     product: StorefrontProduct,
     selection: StorefrontAddSelection,
@@ -86,10 +83,7 @@ export function StorefrontProductCard({
   shopId,
   previewMode = false,
   cartReady = true,
-  isAdding = false,
   cartItems = [],
-  pendingCartItemIds,
-  pendingAddSelectionKeys,
   onQuickAdd,
   onUpdateQuantity,
   mode = "storefront",
@@ -160,21 +154,22 @@ export function StorefrontProductCard({
           cylinderSaleMode: effectiveCylinderSaleMode,
         })
       : undefined;
-  const isUpdating = cartItem
-    ? pendingCartItemIds?.has(cartItem.id) === true
-    : false;
-  const isSelectionAdding =
-    isAdding ||
-    (selectedVariant
-      ? pendingAddSelectionKeys?.has(
-          getProductCardSelectionKey({
-            productId: product.id,
-            variantId: selectedVariant.variantId,
-            shopId: mode === "storefront" ? (shopId ?? null) : null,
-            cylinderSaleMode: effectiveCylinderSaleMode,
-          }),
-        ) === true
-      : false);
+  const addToCart = () => {
+    if (!selectedVariant || !onQuickAdd) return;
+    onQuickAdd(product, {
+      variantId: selectedVariant.variantId,
+      cylinderSaleMode: effectiveCylinderSaleMode,
+      preview: {
+        name: product.name,
+        image: image ?? "",
+        size: unitLabel ? shortVariantLabel(unitLabel, product.name) : "",
+        price: selectedNewPrice,
+        exchange: listingCanExchange
+          ? { enabled: true, creditAmount: exchangeCreditAmount }
+          : null,
+      },
+    });
+  };
   const totalReviews = product.totalReviews ?? 0;
   const soldOrderCount = product.soldOrderCount ?? 0;
   const averageRating = product.averageRating ?? 0;
@@ -204,29 +199,13 @@ export function StorefrontProductCard({
         cylinderSaleMode={effectiveCylinderSaleMode}
         canExchange={listingCanExchange}
         cartItem={cartItem}
-        isAdding={isSelectionAdding}
         addDisabled={
-          previewMode ||
-          isSelectionAdding ||
-          !cartReady ||
-          !selectedVariant ||
-          (mode === "storefront" && selectedAvailableQty <= 0) ||
-          !onQuickAdd
+          previewMode || !cartReady || !selectedVariant || !onQuickAdd
         }
-        quantityDisabled={previewMode || isUpdating || !onUpdateQuantity}
-        increaseDisabled={
-          mode === "storefront" &&
-          Boolean(cartItem && cartItem.quantity >= selectedAvailableQty)
-        }
+        quantityDisabled={previewMode || !onUpdateQuantity}
         onVariantChange={handleSizeChange}
         onSaleModeChange={setCylinderSaleMode}
-        onAdd={() => {
-          if (!selectedVariant || !onQuickAdd) return;
-          onQuickAdd(product, {
-            variantId: selectedVariant.variantId,
-            cylinderSaleMode: effectiveCylinderSaleMode,
-          });
-        }}
+        onAdd={addToCart}
         onQuantityChange={(quantity) => {
           if (cartItem && onUpdateQuantity) {
             void onUpdateQuantity(cartItem.id, quantity);
@@ -357,7 +336,7 @@ export function StorefrontProductCard({
           </div>
         )}
 
-        {mode === "storefront" ? (
+        {mode === "storefront" && selectedAvailableQty > 0 ? (
           <p className="mt-3 text-xs text-slate-500">
             Available{" "}
             <span className="font-mono tabular-nums text-slate-700">
@@ -391,7 +370,6 @@ export function StorefrontProductCard({
                 onClick={() =>
                   void onUpdateQuantity(cartItem.id, cartItem.quantity - 1)
                 }
-                disabled={isUpdating}
                 aria-label={`Decrease ${product.name} quantity`}
               >
                 <Minus className="size-3.5" aria-hidden="true" />
@@ -410,11 +388,6 @@ export function StorefrontProductCard({
                 onClick={() =>
                   void onUpdateQuantity(cartItem.id, cartItem.quantity + 1)
                 }
-                disabled={
-                  isUpdating ||
-                  (mode === "storefront" &&
-                    cartItem.quantity >= selectedAvailableQty)
-                }
                 aria-label={`Increase ${product.name} quantity`}
               >
                 <Plus className="size-3.5" aria-hidden="true" />
@@ -424,24 +397,12 @@ export function StorefrontProductCard({
             <Button
               type="button"
               className="h-9 flex-1 text-xs"
-              disabled={
-                isSelectionAdding ||
-                !cartReady ||
-                !selectedVariant ||
-                (mode === "storefront" && selectedAvailableQty <= 0) ||
-                !onQuickAdd
-              }
-              onClick={() => {
-                if (!selectedVariant || !onQuickAdd) return;
-                onQuickAdd(product, {
-                  variantId: selectedVariant.variantId,
-                  cylinderSaleMode: effectiveCylinderSaleMode,
-                });
-              }}
+              disabled={!cartReady || !selectedVariant || !onQuickAdd}
+              onClick={addToCart}
               aria-label={`Add ${product.name} to cart`}
             >
               <ShoppingCart className="size-3.5" aria-hidden="true" />
-              {isSelectionAdding ? "Adding…" : "Add to cart"}
+              Add to cart
             </Button>
           )}
           {mode === "storefront" ? (

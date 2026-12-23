@@ -34,15 +34,12 @@ export function resolveProductActionsPurchase(
     | { kind: "open_order" }
     | { kind: "direct"; shopId: string }
     | { kind: "warehouse" },
-  stockQuantity: number,
 ) {
   if (purchase.kind === "warehouse") return null;
 
   return {
     purchaseMode: purchase.kind,
     shopId: purchase.kind === "direct" ? purchase.shopId : undefined,
-    inStock: purchase.kind === "open_order" || stockQuantity > 0,
-    stockQuantity: purchase.kind === "open_order" ? 999 : stockQuantity,
   };
 }
 

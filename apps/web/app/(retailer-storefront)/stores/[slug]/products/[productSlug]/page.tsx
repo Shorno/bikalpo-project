@@ -43,7 +43,7 @@ export default async function StoreProductDetailsPage({
     origin: variant.origin,
     shelfLife: variant.shelfLife,
     orderMin: variant.orderMin == null ? null : String(variant.orderMin),
-    orderMax: String(Math.floor(variant.availableQty)),
+    orderMax: variant.orderMax == null ? null : String(variant.orderMax),
     orderIncrement:
       variant.orderIncrement == null ? null : String(variant.orderIncrement),
     orderUnit: variant.orderUnit,

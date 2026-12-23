@@ -150,12 +150,6 @@ export function ProductDetailClient({
       ? selected.cylinderSale.exchangeCreditAmount
       : 0;
   const displayPrice = Math.max(0, selectedBasePrice - selectedExchangeCredit);
-  const displayStock =
-    purchaseMode === "open_order"
-      ? 999
-      : selected
-        ? (selected.stockQuantity ?? 0)
-        : product.stockQuantity;
   const displaySize = selected ? selected.unitLabel : product.size;
   const hasMultiple = sorted.length > 1;
 
@@ -322,8 +316,6 @@ export function ProductDetailClient({
             price: displayPrice,
             image: product.image,
             size: displaySize,
-            inStock: product.inStock,
-            stockQuantity: displayStock,
           }}
           variantId={selected?.id}
           shopId={
@@ -342,8 +334,6 @@ export function ProductDetailClient({
               ? Number(selected.orderIncrement)
               : undefined
           }
-          categoryName={categoryName}
-          brandName={brandName ?? undefined}
         />
       )}
     </div>

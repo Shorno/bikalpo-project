@@ -211,7 +211,7 @@ test(
       inventoryId = testInventoryId;
 
       // The order and its first stock mutation must roll back when a later
-      // conditional deduction loses stock.
+      // line is no longer sold. Stock itself never refuses an order.
       await assert.rejects(
         db.transaction(async (tx) => {
           const [createdOrder] = await tx
@@ -253,10 +253,10 @@ test(
                 quantity: 1,
               },
               {
-                productId: testProductId,
+                productId: -1,
                 variantId: testVariantId,
-                productName: "concurrent-loss line",
-                                quantity: 4,
+                productName: "unsold line",
+                quantity: 4,
               },
             ],
           );

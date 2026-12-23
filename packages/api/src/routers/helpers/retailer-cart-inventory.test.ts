@@ -8,6 +8,7 @@ import {
   isSameCustomerCartSnapshot,
   retailerCylinderExchangeAvailable,
   resolveCustomerCartSource,
+  retailerOrderQuantity,
 } from "./retailer-cart-inventory";
 
 const inventorySnapshot = {
@@ -179,7 +180,7 @@ test("accepts exact retailer inventory even when the reference product stock fla
   );
 });
 
-test("rejects mismatched variants and quantities above retailer availability", () => {
+test("rejects mismatched variants but never a quantity above the stock", () => {
   assert.deepEqual(
     getRetailerCartDecision(inventorySnapshot, {
       shopId: "shop-shorno",
@@ -197,17 +198,18 @@ test("rejects mismatched variants and quantities above retailer availability", (
       productId: 8,
       variantId: 19,
       requestedQuantity: 1,
-      existingQuantity: 2,
+      existingQuantity: 500,
     }),
     {
-      ok: false,
-      reason: "insufficient_stock",
+      ok: true,
       availableQuantity: 2,
+      totalQuantity: 501,
+      retailPrice: "4550.00",
     },
   );
 });
 
-test("rejects inactive, unpriced, and depleted retailer inventory", () => {
+test("rejects inactive and unpriced retailer inventory, not a depleted one", () => {
   for (const snapshot of [
     { ...inventorySnapshot, variantIsActive: false },
     { ...inventorySnapshot, productStatus: "inactive" },
@@ -226,19 +228,26 @@ test("rejects inactive, unpriced, and depleted retailer inventory", () => {
     );
   }
 
-  assert.deepEqual(
-    getRetailerCartDecision(
-      { ...inventorySnapshot, availableQty: "0.00" },
+  for (const availableQty of ["0.00", "-3.00"]) {
+    assert.deepEqual(
+      getRetailerCartDecision(
+        { ...inventorySnapshot, availableQty },
+        {
+          shopId: "shop-shorno",
+          productId: 8,
+          variantId: 19,
+          requestedQuantity: 1,
+          existingQuantity: 0,
+        },
+      ),
       {
-        shopId: "shop-shorno",
-        productId: 8,
-        variantId: 19,
-        requestedQuantity: 1,
-        existingQuantity: 0,
+        ok: true,
+        availableQuantity: 0,
+        totalQuantity: 1,
+        retailPrice: "4550.00",
       },
-    ),
-    { ok: false, reason: "insufficient_stock", availableQuantity: 0 },
-  );
+    );
+  }
 });
 
 test("enforces the selected retailer variant's minimum and increment", () => {
@@ -281,6 +290,20 @@ test("enforces the selected retailer variant's minimum and increment", () => {
       },
     ),
     { ok: false, reason: "invalid_quantity", availableQuantity: 8 },
+  );
+});
+
+test("moves a quantity to the nearest one the retailer's rules allow", () => {
+  const rules = { minimum: 2, maximum: 9, increment: 3 };
+  assert.deepEqual(
+    [1, 2, 3, 5, 6, 9, 50].map((quantity) =>
+      retailerOrderQuantity(rules, quantity),
+    ),
+    [2, 2, 5, 5, 8, 8, 8],
+  );
+  assert.equal(
+    retailerOrderQuantity({ minimum: 1, maximum: null, increment: 1 }, 5000),
+    5000,
   );
 });
 

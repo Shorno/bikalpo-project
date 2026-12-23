@@ -27,7 +27,7 @@ function memoryWriter(stock: Map<string, Stock>): RetailerOrderStockWriter {
   return {
     async reserve(input) {
       const row = stock.get(inventoryKey(input));
-      if (!row || row.available < input.quantity) return false;
+      if (!row) return false;
       row.available -= input.quantity;
       row.reserved += input.quantity;
       return true;
@@ -76,10 +76,24 @@ test("order placement moves exact retailer stock from available to reserved", as
   assert.deepEqual(stock.get(`${shopId}:8:20`), { available: 1, reserved: 2 });
 });
 
-test("reservation rolls back when a later line loses stock", async () => {
+test("an order larger than the stock takes it below zero, and cancelling gives it back", async () => {
   const stock = new Map<string, Stock>([
     [`${shopId}:8:19`, { available: 2, reserved: 0 }],
-    [`${shopId}:8:20`, { available: 0, reserved: 0 }],
+  ]);
+  const line = { ...firstLine, quantity: 5, inventoryQty: "5.00" };
+  await transaction(stock, (writer) =>
+    reserveRetailerOrderStock(writer, shopId, [line]),
+  );
+  assert.deepEqual(stock.get(`${shopId}:8:19`), { available: -3, reserved: 5 });
+  await transaction(stock, (writer) =>
+    releaseRetailerOrderStock(writer, shopId, [line]),
+  );
+  assert.deepEqual(stock.get(`${shopId}:8:19`), { available: 2, reserved: 0 });
+});
+
+test("reservation rolls back when a later line is no longer sold", async () => {
+  const stock = new Map<string, Stock>([
+    [`${shopId}:8:19`, { available: 2, reserved: 0 }],
   ]);
   await assert.rejects(
     transaction(stock, (writer) =>

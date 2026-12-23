@@ -1,17 +1,18 @@
 /**
- * ORPC-backed Cart Provider – replaces the server-action-based CartProvider.
- *
- * Uses TanStack React Query under the hood (via useCartQuery, useAddToCart, etc.)
- * but exposes the same CartContextType interface so all existing consumers
- * (`useCart()`) continue to work without changes.
+ * The consumer's cart. It lives in the browser (use-cart-store) so every
+ * change shows at once; this provider saves it to the server shortly after,
+ * which prices it for checkout and keeps it for the buyer's other devices.
  */
 "use client";
 
+import { ORPCError } from "@orpc/client";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
-  useMemo,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -27,55 +28,36 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  useAddToCart,
-  useCartQuery,
-  useClearCart,
-  useRemoveFromCart,
-  useUpdateCartItem,
-} from "@/hooks/use-customer-api";
+import { cartHasUnsavedEdits, useCartStore } from "@/hooks/use-cart-store";
+import { useCartQuery } from "@/hooks/use-customer-api";
 import { authClient } from "@/lib/auth-client";
-import { getProductCardSelectionKey } from "@/lib/product-card-cart-item";
+import {
+  addLines,
+  type CartItem,
+  type CartLinePreview,
+  type CartSaleMode,
+  cartMode,
+  cartSyncLines,
+  type NewCartLine,
+  needsCartReplaced,
+  removeLine,
+  setLineQuantity,
+  setLineSaleMode,
+  setLineSize,
+  stepQuantity,
+} from "@/lib/consumer-cart";
+import { client, orpc } from "@/utils/orpc";
 
-export interface CartItem {
-  id: number;
-  productId: number;
-  variantId?: number | null;
-  name: string;
-  slug: string;
-  categorySlug?: string;
-  price: number;
-  currentPrice: number;
-  image: string;
-  size: string;
-  /** The name without its size, for the cart's Product column. */
-  productName: string;
-  /** The 8-digit product ID. */
-  productCode: string | null;
-  sizeLabel: string;
-  sizeOptions: Array<{ variantId: number; label: string }>;
-  /** The store's User ID. */
-  shopCode: string | null;
-  quantity: number;
-  inStock: boolean;
-  shopId?: string | null;
-  shopName?: string | null;
-  shopSlug?: string | null;
-  cylinderSale?: {
-    exchangeEnabled: boolean;
-    mode: "new" | "exchange";
-    defaultMode: "new" | "exchange";
-    exchangeCreditAmount: number;
-    newUnitPrice: number;
-    effectiveUnitPrice: number;
-    expectedReturnQty: number;
-    selectionValid: boolean;
-  } | null;
-}
+export type { CartItem } from "@/lib/consumer-cart";
+
+/** Quick taps on + are saved together. */
+const SAVE_DELAY_MS = 400;
+const RETRY_DELAY_MS = 5000;
+const NO_ITEMS: CartItem[] = [];
 
 export interface CartContextType {
   mode: "open_order" | "direct" | null;
-  directShopId: string | null;
+  /** Newest first; a line keeps its place whatever changes on it. */
   items: CartItem[];
   addItem: (
     productId: number,
@@ -83,24 +65,32 @@ export interface CartContextType {
     variantId?: number,
     shopId?: string,
     purchaseMode?: "open_order" | "direct",
-    cylinderSaleMode?: "new" | "exchange",
+    cylinderSaleMode?: CartSaleMode,
+    preview?: CartLinePreview,
   ) => Promise<void>;
+  /**
+   * Adds one retailer's products, or open-order products, together. False when
+   * the buyer kept the cart they had.
+   */
+  addItems: (lines: NewCartLine[]) => Promise<boolean>;
   removeItem: (cartItemId: number) => Promise<void>;
   updateQuantity: (cartItemId: number, quantity: number) => Promise<void>;
   updateCylinderSaleMode: (
     cartItemId: number,
-    mode: "new" | "exchange",
+    mode: CartSaleMode,
   ) => Promise<void>;
   /** Changes a line to another size of the same product. */
   updateSize: (cartItemId: number, variantId: number) => Promise<void>;
   clearCart: () => Promise<void>;
-  refreshCart: () => Promise<void>;
+  /** The order took the cart; the server has emptied its copy. */
+  emptyAfterOrder: () => void;
+  /** Saves what is still unsaved; rejects when it can't be. */
+  saveNow: () => Promise<void>;
   totalItems: number;
   totalPrice: number;
   isHydrated: boolean;
-  isLoading: boolean;
-  pendingAddSelectionKeys: ReadonlySet<string>;
-  pendingCartItemIds: ReadonlySet<number>;
+  /** The server has this exact cart, so its checkout quote is for it. */
+  isSaved: boolean;
 }
 
 export const CartContext = createContext<CartContextType | undefined>(
@@ -108,160 +98,212 @@ export const CartContext = createContext<CartContextType | undefined>(
 );
 
 export function OrpcCartProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const { data: session, isPending: isSessionPending } =
     authClient.useSession();
+  const userId = session?.user.id ?? null;
   const { showLoginModal } = useLoginRequired();
   const [replacementOpen, setReplacementOpen] = useState(false);
-  const [pendingAddSelectionKeys, setPendingAddSelectionKeys] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  const [pendingCartItemIds, setPendingCartItemIds] = useState<
-    ReadonlySet<number>
-  >(() => new Set());
   const replacementResolver = useRef<((replace: boolean) => void) | null>(null);
 
-  const {
-    data: cartData,
-    isLoading: isFetching,
-    isFetched,
-    refetch,
-  } = useCartQuery(!!session);
-
-  const addToCartMutation = useAddToCart();
-  const updateMutation = useUpdateCartItem();
-  const removeMutation = useRemoveFromCart();
-  const clearMutation = useClearCart();
-
-  const items: CartItem[] = useMemo(() => {
-    if (!session || !cartData?.items) return [];
-    return cartData.items as unknown as CartItem[];
-  }, [session, cartData]);
-
-  const isLoading =
-    isFetching ||
-    addToCartMutation.isPending ||
-    updateMutation.isPending ||
-    removeMutation.isPending ||
-    clearMutation.isPending;
-
-  const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
-  const totalPrice = items.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0,
+  const storeUserId = useCartStore((state) => state.userId);
+  const storeItems = useCartStore((state) => state.items);
+  const revision = useCartStore((state) => state.revision);
+  const isSaved = useCartStore(
+    (state) => state.revision === state.savedRevision,
   );
+  const ownsStore = userId !== null && storeUserId === userId;
+  const items = ownsStore ? storeItems : NO_ITEMS;
 
-  const addItem = async (
-    productId: number,
+  const { data: savedCart, isFetched } = useCartQuery(ownsStore);
+
+  // Another buyer signed in on this browser: none of the last one's cart.
+  useEffect(() => {
+    if (!userId || storeUserId === userId) return;
+    queryClient.removeQueries({ queryKey: orpc.customer.getCart.key() });
+    useCartStore.getState().startFor(userId);
+  }, [queryClient, storeUserId, userId]);
+
+  useEffect(() => {
+    if (ownsStore && savedCart) useCartStore.getState().adopt(savedCart.items);
+  }, [ownsStore, savedCart]);
+
+  const saving = useRef<Promise<void> | null>(null);
+  const saveNow = useCallback(() => {
+    const run = async () => {
+      // Edits made while one save is on its way go out with the next.
+      while (cartHasUnsavedEdits()) {
+        const sent = useCartStore.getState();
+        if (!sent.userId) return;
+        const { cart, notices } = await client.customer.syncCart({
+          lines: cartSyncLines(sent.items),
+        });
+        // A cart fetched before this save must not overwrite it.
+        await queryClient.cancelQueries({
+          queryKey: orpc.customer.getCart.key(),
+        });
+        // Marked old first: checkout asks for its quote again once saved.
+        void queryClient.invalidateQueries({
+          queryKey: orpc.customer.getCheckoutQuote.key(),
+        });
+        useCartStore
+          .getState()
+          .finishSave(sent.userId, sent.revision, cart.items);
+        queryClient.setQueryData(
+          orpc.customer.getCart.queryOptions({ input: undefined }).queryKey,
+          cart,
+        );
+        for (const notice of notices) toast.info(notice);
+      }
+    };
+    saving.current ??= run().finally(() => {
+      saving.current = null;
+    });
+    return saving.current;
+  }, [queryClient]);
+
+  const [retry, setRetry] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every edit restarts the wait, and `retry` starts it again after a failure.
+  useEffect(() => {
+    if (!ownsStore || !isFetched || isSaved) return;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      saveNow().catch((error) => {
+        // The cart stays in the browser; only a lost connection or a server
+        // fault is worth trying again.
+        toast.error("Your cart couldn't be saved. Please try again.", {
+          id: "cart-save",
+          description: error instanceof Error ? error.message : undefined,
+        });
+        if (error instanceof ORPCError && error.status < 500) return;
+        retryTimer = setTimeout(
+          () => setRetry((count) => count + 1),
+          RETRY_DELAY_MS,
+        );
+      });
+    }, SAVE_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(retryTimer);
+    };
+  }, [isFetched, isSaved, ownsStore, retry, revision, saveNow]);
+
+  /**
+   * The first edit waits for the saved cart, or it would replace products the
+   * buyer added on another device.
+   */
+  const loadSaved = async () => {
+    if (isFetched) return;
+    try {
+      const saved = await queryClient.ensureQueryData(
+        orpc.customer.getCart.queryOptions({ input: undefined }),
+      );
+      useCartStore.getState().adopt(saved.items);
+    } catch {
+      // Offline: go on with the cart this browser remembers.
+    }
+  };
+
+  const edit = async (change: (items: CartItem[]) => CartItem[]) => {
+    await loadSaved();
+    useCartStore.getState().edit(change);
+  };
+
+  const askToReplace = () =>
+    new Promise<boolean>((resolve) => {
+      replacementResolver.current = resolve;
+      setReplacementOpen(true);
+    });
+
+  const addItems = async (lines: NewCartLine[]) => {
+    const [first] = lines;
+    if (!first) return false;
+    if (!userId) {
+      showLoginModal();
+      return false;
+    }
+    await loadSaved();
+    const replace = needsCartReplaced(
+      useCartStore.getState().items,
+      first.shopId,
+    );
+    if (replace && !(await askToReplace())) return false;
+    await edit((current) => addLines(replace ? NO_ITEMS : current, lines));
+    return true;
+  };
+
+  const addItem: CartContextType["addItem"] = async (
+    productId,
     quantity = 1,
-    variantId?: number,
-    shopId?: string,
-    purchaseMode?: "open_order" | "direct",
-    cylinderSaleMode?: "new" | "exchange",
+    variantId,
+    shopId,
+    purchaseMode = shopId ? "direct" : "open_order",
+    saleMode = "new",
+    preview,
   ) => {
-    if (!session) {
+    if (!userId) {
       showLoginModal();
       return;
     }
-    const selectionKey =
-      variantId != null
-        ? getProductCardSelectionKey({
-            productId,
-            variantId,
-            shopId: shopId ?? null,
-            cylinderSaleMode: cylinderSaleMode ?? "new",
-          })
-        : null;
-    const request = {
-      productId,
-      quantity,
-      variantId,
-      shopId,
-      purchaseMode:
-        purchaseMode ??
-        (shopId ? ("direct" as const) : ("open_order" as const)),
-      ...(cylinderSaleMode ? { cylinderSaleMode } : {}),
-    };
-    if (selectionKey) {
-      setPendingAddSelectionKeys((current) =>
-        new Set(current).add(selectionKey),
-      );
+    if (variantId == null || (purchaseMode === "direct" && !shopId)) {
+      toast.error("Choose a size before adding this product.");
+      return;
     }
-    try {
-      await addToCartMutation.mutateAsync({ ...request, replaceCart: false });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Item could not be added.";
-      if (!/replace/i.test(message)) {
-        toast.error(message);
-        return;
-      }
-      const replace = await new Promise<boolean>((resolve) => {
-        replacementResolver.current = resolve;
-        setReplacementOpen(true);
-      });
-      if (!replace) return;
-      await addToCartMutation.mutateAsync({ ...request, replaceCart: true });
-    } finally {
-      if (selectionKey) {
-        setPendingAddSelectionKeys((current) => {
-          const next = new Set(current);
-          next.delete(selectionKey);
-          return next;
-        });
-      }
-    }
+    const added = await addItems([
+      {
+        productId,
+        variantId,
+        shopId: purchaseMode === "direct" ? (shopId ?? null) : null,
+        quantity,
+        saleMode,
+        preview,
+      },
+    ]);
+    if (!added) return;
+    toast.success(
+      purchaseMode === "open_order"
+        ? "Added to open order"
+        : "Item added to cart",
+    );
   };
 
   const removeItem = async (cartItemId: number) => {
-    await removeMutation.mutateAsync({ cartItemId });
+    await edit((current) => removeLine(current, cartItemId));
+    toast.success("Item removed from cart");
   };
 
   const updateQuantity = async (cartItemId: number, quantity: number) => {
-    setPendingCartItemIds((current) => new Set(current).add(cartItemId));
-    try {
-      if (quantity <= 0) {
-        await removeItem(cartItemId);
-        return;
-      }
-      await updateMutation.mutateAsync({ cartItemId, quantity });
-    } finally {
-      setPendingCartItemIds((current) => {
-        const next = new Set(current);
-        next.delete(cartItemId);
-        return next;
-      });
+    if (quantity <= 0) return removeItem(cartItemId);
+    const item = useCartStore
+      .getState()
+      .items.find((line) => line.id === cartItemId);
+    if (!item) return;
+    const next = stepQuantity(item.quantity, quantity, item.orderRules);
+    if (next === item.quantity) {
+      const { minimum, maximum } = item.orderRules ?? {};
+      toast.info(
+        quantity < item.quantity
+          ? `The smallest order for ${item.productName} is ${minimum}.`
+          : `The largest order for ${item.productName} is ${maximum}.`,
+      );
+      return;
     }
+    await edit((current) => setLineQuantity(current, cartItemId, next));
   };
 
-  const updateCylinderSaleMode = async (
-    cartItemId: number,
-    cylinderSaleMode: "new" | "exchange",
-  ) => {
-    const item = items.find((row) => row.id === cartItemId);
-    if (!item) return;
-    await updateMutation.mutateAsync({
-      cartItemId,
-      quantity: item.quantity,
-      cylinderSaleMode,
-    });
+  const updateCylinderSaleMode = (cartItemId: number, mode: CartSaleMode) =>
+    edit((current) => setLineSaleMode(current, cartItemId, mode));
+
+  const updateSize = (cartItemId: number, variantId: number) =>
+    edit((current) => setLineSize(current, cartItemId, variantId));
+
+  const clearCart = async () => {
+    await edit(() => []);
+    toast.success("Cart cleared");
   };
 
-  const updateSize = async (cartItemId: number, variantId: number) => {
-    const item = items.find((row) => row.id === cartItemId);
-    if (!item) return;
-    await updateMutation.mutateAsync({
-      cartItemId,
-      quantity: item.quantity,
-      variantId,
-    });
-  };
-
-  const clearCartFn = async () => {
-    await clearMutation.mutateAsync({});
-  };
-
-  const refreshCart = async () => {
-    await refetch();
+  const emptyAfterOrder = () => {
+    if (userId) useCartStore.getState().startFor(userId);
   };
 
   const resolveReplacement = (replace: boolean) => {
@@ -273,22 +315,26 @@ export function OrpcCartProvider({ children }: { children: ReactNode }) {
   return (
     <CartContext.Provider
       value={{
-        mode: cartData?.mode ?? null,
-        directShopId: cartData?.directShopId ?? null,
+        mode: cartMode(items),
         items,
         addItem,
+        addItems,
         removeItem,
         updateQuantity,
         updateCylinderSaleMode,
         updateSize,
-        clearCart: clearCartFn,
-        refreshCart,
-        totalItems,
-        totalPrice,
-        isHydrated: !isSessionPending && (isFetched || !session),
-        isLoading,
-        pendingAddSelectionKeys,
-        pendingCartItemIds,
+        clearCart,
+        emptyAfterOrder,
+        saveNow,
+        totalItems: items.reduce((sum, item) => sum + item.quantity, 0),
+        totalPrice: items.reduce(
+          (sum, item) => sum + item.price * item.quantity,
+          0,
+        ),
+        // A remembered cart shows at once; an empty one waits for the server.
+        isHydrated:
+          !isSessionPending && (!userId || items.length > 0 || isFetched),
+        isSaved: isSaved && isFetched,
       }}
     >
       {children}
@@ -303,8 +349,7 @@ export function OrpcCartProvider({ children }: { children: ReactNode }) {
             <AlertDialogTitle>Replace your current cart?</AlertDialogTitle>
             <AlertDialogDescription>
               Open-order items and direct retailer items cannot be mixed.
-              Replacing the cart removes its current items before adding this
-              one.
+              Replacing the cart removes its current items first.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

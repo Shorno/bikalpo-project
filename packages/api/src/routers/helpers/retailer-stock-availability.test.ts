@@ -9,7 +9,6 @@ import {
 const now = new Date("2026-09-05T00:00:00Z");
 function stockedBrand(id: number, name = `Brand ${id}`): RetailerStockRow {
   return {
-    availableQty: "2",
     retailPrice: "120",
     variant: {
       isActive: true,
@@ -47,12 +46,6 @@ test("collects the full stock list, deduplicates repeated variants and preserves
 
 test("brands and products exclude unavailable, private, unpublished and foreign inventory", () => {
   const mutations: Array<(row: RetailerStockRow) => void> = [
-    (row) => {
-      row.availableQty = "0";
-    },
-    (row) => {
-      row.availableQty = "-1";
-    },
     (row) => {
       row.retailPrice = "0";
     },

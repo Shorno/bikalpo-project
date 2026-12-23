@@ -70,12 +70,6 @@ export default function ShopStorePage({
   const subcategory = searchParams.get("subcategory")?.trim() ?? "";
   const sort = getSafeSort(searchParams.get("sort"));
   const page = getSafePage(searchParams.get("page"));
-  const [quickAddingProductIds, setQuickAddingProductIds] = useState<
-    ReadonlySet<number>
-  >(() => new Set());
-  const [pendingCartItemIds, setPendingCartItemIds] = useState<
-    ReadonlySet<number>
-  >(() => new Set());
   const [followOverride, setFollowOverride] = useState<{
     followerCount: number;
     isFollowing: boolean;
@@ -169,34 +163,13 @@ export default function ShopStorePage({
   ) => {
     if (previewMode || !data?.shop) return;
 
-    setQuickAddingProductIds((current) => new Set(current).add(product.id));
-    try {
-      await addRetailerProductToCart(addItem, {
-        productId: product.id,
-        variantId: selection.variantId,
-        shopId: data.shop.id,
-        cylinderSaleMode: selection.cylinderSaleMode,
-      });
-    } finally {
-      setQuickAddingProductIds((current) => {
-        const next = new Set(current);
-        next.delete(product.id);
-        return next;
-      });
-    }
-  };
-
-  const handleQuantityUpdate = async (cartItemId: number, quantity: number) => {
-    setPendingCartItemIds((current) => new Set(current).add(cartItemId));
-    try {
-      await updateQuantity(cartItemId, quantity);
-    } finally {
-      setPendingCartItemIds((current) => {
-        const next = new Set(current);
-        next.delete(cartItemId);
-        return next;
-      });
-    }
+    await addRetailerProductToCart(addItem, {
+      productId: product.id,
+      variantId: selection.variantId,
+      shopId: data.shop.id,
+      cylinderSaleMode: selection.cylinderSaleMode,
+      preview: selection.preview,
+    });
   };
 
   const handleToggleFollow = async () => {
@@ -486,11 +459,9 @@ export default function ShopStorePage({
                       shopSlug={shop.shopSlug || slug}
                       shopId={data.shop.id}
                       previewMode={previewMode}
-                      isAdding={quickAddingProductIds.has(product.id)}
                       cartItems={cartItems}
                       onQuickAdd={handleQuickAdd}
-                      pendingCartItemIds={pendingCartItemIds}
-                      onUpdateQuantity={handleQuantityUpdate}
+                      onUpdateQuantity={updateQuantity}
                     />
                   ))}
                 </CatalogProductGrid>
