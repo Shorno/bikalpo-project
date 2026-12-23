@@ -869,6 +869,13 @@
       "when": 1792800000000,
       "tag": "0124_allow_many_open_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1798063250772,
+      "tag": "0125_expense_number_per_store",
+      "breakpoints": true
     }
   ]
 }

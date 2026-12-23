@@ -46,7 +46,10 @@ import {
 } from "../services/finance-account-groups";
 import { findOwnerAccountCopy } from "../services/owner-finance-accounts";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
-import { localDateStamp } from "../utils/date";
+import {
+  buildExpenseNumber,
+  nextExpenseSequence,
+} from "../services/expense-number";
 
 const UI_ACCOUNT_TYPES = [
   "ASSET",
@@ -1082,28 +1085,6 @@ async function ensureOwnerCashBankPaymentAccounts(input: {
       ownerType: input.ownerType,
     });
   }
-}
-
-async function getNextExpenseNumberPrefix(ownerId: string) {
-  const prefix = `EXP-${localDateStamp()}-`;
-  const [result] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(expense)
-    .where(
-      and(
-        eq(expense.ownerId, ownerId),
-        ilike(expense.expenseNumber, `${prefix}%`),
-      ),
-    );
-
-  return {
-    nextSequence: (result?.count ?? 0) + 1,
-    prefix,
-  };
-}
-
-function buildExpenseNumber(prefix: string, sequence: number) {
-  return `${prefix}${String(sequence).padStart(3, "0")}`;
 }
 
 function buildProductSaleItems(
@@ -3869,8 +3850,7 @@ export const financeRouter = {
                   ),
             })
           : null;
-      const { nextSequence, prefix } =
-        await getNextExpenseNumberPrefix(ownerId);
+      const { nextSequence, prefix } = await nextExpenseSequence(ownerId);
       let runningBalance = balanceBefore;
       const createdExpenses = [];
 

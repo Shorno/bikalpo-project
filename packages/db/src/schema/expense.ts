@@ -9,6 +9,7 @@ import {
     pgTable,
     serial,
     text,
+    unique,
     varchar,
 } from "drizzle-orm/pg-core";
 import { timestamps } from "./columns.helpers";
@@ -41,8 +42,8 @@ export const expense = pgTable(
     {
         id: serial("id").primaryKey(),
 
-        /** Auto-generated: EXP-20260331-001 */
-        expenseNumber: varchar("expense_number", { length: 30 }).notNull().unique(),
+        /** Auto-generated: EXP-20260331-001. Every store counts its own. */
+        expenseNumber: varchar("expense_number", { length: 30 }).notNull(),
 
         /** Expense title / description */
         title: varchar("title", { length: 200 }).notNull(),
@@ -91,6 +92,10 @@ export const expense = pgTable(
         ...timestamps,
     },
     (table) => [
+        unique("expense_owner_number_unique").on(
+            table.ownerId,
+            table.expenseNumber,
+        ),
         index("expense_ownerId_idx").on(table.ownerId),
         index("expense_categoryId_idx").on(table.categoryId),
         index("expense_paymentDate_idx").on(table.paymentDate),

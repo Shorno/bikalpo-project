@@ -487,9 +487,6 @@ async function counterSales({ warehouseId, shopId }: Ids) {
         items: [{ variantId: line.variantId, quantity, saleMode: "new" }],
       });
     }
-    // One store only: expense numbers restart per store but must be unique
-    // across all of them, so a second store's first expense of the day fails.
-    if (ownerType !== "shop") continue;
     await client.finance.createDaybookExpense({
       lines: [{ category: "Rent", amount: 12_000, description: "Shop rent" }],
       paymentAccountId: await paymentAccount(ownerId, "cash"),
@@ -497,7 +494,7 @@ async function counterSales({ warehouseId, shopId }: Ids) {
       paymentMethod: "cash",
     });
   }
-  step("3 POS sales per store, one retailer expense");
+  step("3 POS sales and one expense per store");
 }
 
 const { hostname } = new URL(process.env.DATABASE_URL ?? "postgres://missing");

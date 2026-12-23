@@ -21,27 +21,11 @@ const financeCategoryPermission = (action: "view" | "create") =>
   );
 
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
-import { localDateStamp, localDateString } from "../utils/date";
-
-/** Generate unique expense number: EXP-YYYYMMDD-NNN */
-async function generateExpenseNumber(ownerId: string): Promise<string> {
-  const today = new Date();
-  const dateStr = localDateStamp(today);
-  const prefix = `EXP-${dateStr}-`;
-
-  const [result] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(expense)
-    .where(
-      and(
-        eq(expense.ownerId, ownerId),
-        ilike(expense.expenseNumber, `${prefix}%`),
-      ),
-    );
-
-  const seq = (result?.count ?? 0) + 1;
-  return `${prefix}${String(seq).padStart(3, "0")}`;
-}
+import {
+  buildExpenseNumber,
+  nextExpenseSequence,
+} from "../services/expense-number";
+import { localDateString } from "../utils/date";
 
 /** System-seeded expense categories */
 const SYSTEM_CATEGORIES = [
@@ -96,9 +80,10 @@ export const expenseRouter = {
           message: "Expense category not found",
         });
 
-      const expenseNumber = await generateExpenseNumber(
+      const { nextSequence, prefix } = await nextExpenseSequence(
         shopOrWarehouseOwnerScope(context.session.user, "finance").ownerId,
       );
+      const expenseNumber = buildExpenseNumber(prefix, nextSequence);
 
       // Insert expense (always paid)
       const [created] = await db
