@@ -743,6 +743,132 @@
       "when": 1791244800000,
       "tag": "0106_inventory_price_updated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1791331200000,
+      "tag": "0107_type_inventory_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1791417600000,
+      "tag": "0108_warehouse_follower",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1791504000000,
+      "tag": "0109_estimate_without_salesman",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1791590400000,
+      "tag": "0110_estimate_entry_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1791676800000,
+      "tag": "0111_invoice_proofs",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1791763200000,
+      "tag": "0112_payment_bill_no",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1791849600000,
+      "tag": "0113_owner_invoice_returns",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1791936000000,
+      "tag": "0114_pos_online_payment",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1792022400000,
+      "tag": "0115_buyer_return_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1792108800000,
+      "tag": "0116_pos_delivery_charge",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1792195200000,
+      "tag": "0117_order_cancel_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1792281600000,
+      "tag": "0118_invoice_cancel_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1792368000000,
+      "tag": "0119_order_return_reference_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1792454400000,
+      "tag": "0120_retailer_offer_minimum_order_amount",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1792540800000,
+      "tag": "0121_pos_sale_item_sale_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1792627200000,
+      "tag": "0122_order_return_date",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1792713600000,
+      "tag": "0123_day_close",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1792800000000,
+      "tag": "0124_allow_many_open_requests",
+      "breakpoints": true
     }
   ]
 }
