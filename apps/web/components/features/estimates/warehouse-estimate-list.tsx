@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -14,6 +14,7 @@ import {
   ESTIMATE_STATUS_LABEL,
   ESTIMATE_STATUS_TONE,
 } from "@/components/features/estimates/warehouse-estimate-detail";
+import { ListFooter } from "@/components/features/lists/list-footer";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Button } from "@/components/ui/button";
@@ -91,7 +92,6 @@ export function WarehouseEstimateList({ side }: { side: EstimateSide }) {
   });
 
   const estimates = list.data?.estimates ?? [];
-  const totalPages = list.data?.pagination?.totalPages ?? 1;
   const totalCount = list.data?.pagination?.totalCount ?? 0;
   const hasFilters = Boolean(search) || status !== ALL || discount !== ALL;
   const filterChange = (set: (value: string) => void) => (value: string) => {
@@ -270,33 +270,12 @@ export function WarehouseEstimateList({ side }: { side: EstimateSide }) {
           </TableBody>
         </Table>
 
-        {totalCount > PAGE_SIZE ? (
-          <div className="flex items-center justify-between gap-3 border-t px-4 py-3 text-sm">
-            <span className="text-muted-foreground">
-              Page {page} of {totalPages} · {totalCount} estimates
-            </span>
-            <div className="flex gap-1.5">
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Previous page"
-                disabled={page <= 1}
-                onClick={() => setPage((current) => current - 1)}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Next page"
-                disabled={page >= totalPages}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        <ListFooter
+          page={page}
+          total={totalCount}
+          noun="estimate"
+          onPageChange={setPage}
+        />
       </section>
     </div>
   );

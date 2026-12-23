@@ -3,8 +3,6 @@
 import { type QueryKey, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
-  ChevronLeft,
-  ChevronRight,
   Download,
   Eye,
   Inbox,
@@ -16,6 +14,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import { ListFooter } from "@/components/features/lists/list-footer";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import {
@@ -201,7 +200,6 @@ export function SalesPage({
   });
 
   const rows = data?.rows ?? [];
-  const totalPages = data?.totalPages ?? 1;
   const totalCount = data?.totalCount ?? 0;
 
   useEffect(() => {
@@ -214,8 +212,6 @@ export function SalesPage({
     setLinkedInvoice("");
   }, [data?.rows, linkedInvoice]);
 
-  const showFrom = totalCount > 0 ? (page - 1) * PAGE_SIZE + 1 : 0;
-  const showTo = Math.min(page * PAGE_SIZE, totalCount);
   const hasFilters =
     Boolean(search) ||
     dateRange !== "all" ||
@@ -374,40 +370,14 @@ export function SalesPage({
           />
         )}
 
-        {!isLoading && !isError && totalCount > 0 && (
-          <footer className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-xs text-muted-foreground">
-            <span>
-              {showFrom}-{showTo} of {totalCount}
-            </span>
-            {totalPages > 1 ? (
-              <nav aria-label="Pages" className="flex items-center gap-2">
-                <span className="tabular-nums">
-                  {page} / {totalPages}
-                </span>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-7"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="size-4" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-7"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="size-4" />
-                </Button>
-              </nav>
-            ) : null}
-          </footer>
-        )}
+        {!isLoading && !isError ? (
+          <ListFooter
+            page={page}
+            total={totalCount}
+            noun="sale"
+            onPageChange={setPage}
+          />
+        ) : null}
       </section>
 
       {/* Not a new page: nothing is edited here (client 2026-12-18). Full

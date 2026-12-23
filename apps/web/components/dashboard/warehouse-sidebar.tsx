@@ -8,6 +8,7 @@ import {
   ClipboardIcon,
   ClipboardListIcon,
   CreditCardIcon,
+  DollarSignIcon,
   FileTextIcon,
   LayoutDashboardIcon,
   LifeBuoyIcon,
@@ -18,13 +19,13 @@ import {
   PackagePlusIcon,
   PackageSearchIcon,
   PercentIcon,
+  ReceiptIcon,
   RotateCcwIcon,
   SettingsIcon,
   ShieldIcon,
   ShoppingCartIcon,
   StoreIcon,
   TagIcon,
-  TrendingDownIcon,
   TruckIcon,
   UserCheckIcon,
   UsersIcon,
@@ -265,88 +266,51 @@ const warehouseNavGroups: NavGroup[] = [
     ],
   },
   {
+    // Sales, Profit & Loss, Receivable and Payable join it with their pages
+    // (client 2026-12-23).
     label: "Reports",
     items: [
-      {
-        title: "Inventory Report",
-        url: `${WH}/reports/inventory`,
-        icon: ClipboardIcon,
-      },
-      {
-        title: "Supply Report",
-        url: `${WH}/reports/supply`,
-        icon: TruckIcon,
-      },
       {
         title: "Purchase Report",
         url: `${WH}/reports/purchase`,
         icon: FileTextIcon,
       },
-      {
-        title: "Team Performance",
-        url: `${WH}/reports/team-performance`,
-        icon: BarChart3Icon,
-      },
     ],
   },
   {
+    // Only these eight (client 2026-12-23). Accounts is the chart of accounts.
     label: "Finance & Accounts",
     items: [
       {
-        title: "Financial Overview (KPI)",
+        title: "Financial Overview",
         url: `${WH}/finance`,
-        icon: WalletIcon,
-      },
-      { title: "Income", url: `${WH}/finance/income`, icon: WalletIcon },
-      {
-        title: "Expenses",
-        url: `${WH}/finance/expenses`,
-        icon: TrendingDownIcon,
-      },
-      {
-        title: "Receivable",
-        url: `${WH}/finance/receivable`,
-        icon: CreditCardIcon,
-      },
-      {
-        title: "Payable",
-        url: `${WH}/finance/payable`,
-        icon: CreditCardIcon,
+        icon: BarChart3Icon,
       },
       {
         title: "Transactions",
         url: `${WH}/transactions`,
-        icon: CreditCardIcon,
+        icon: ReceiptIcon,
       },
       {
+        title: "Receivable",
+        url: `${WH}/finance/receivable`,
+        icon: DollarSignIcon,
+      },
+      { title: "Payable", url: `${WH}/finance/payable`, icon: WalletIcon },
+      {
         title: "Accounts",
-        url: `${WH}/payment-accounts`,
+        url: `${WH}/finance/categories`,
         icon: CreditCardIcon,
       },
       { title: "Ledger", url: `${WH}/finance/ledger`, icon: FileTextIcon },
       {
-        title: "Cash Collection",
-        url: `${WH}/finance/cash-collection`,
-        icon: WalletIcon,
-      },
-      {
-        title: "Profit & Loss (Simple)",
+        title: "Profit & Loss",
         url: `${WH}/finance/profit-loss`,
         icon: BarChart3Icon,
       },
       {
         title: "Balance Sheet",
         url: `${WH}/finance/balance-sheet`,
-        icon: FileTextIcon,
-      },
-      {
-        title: "Categories",
-        url: `${WH}/finance/categories`,
-        icon: TagIcon,
-      },
-      {
-        title: "Ledger / Trial Balance (Hidden / Advanced)",
-        url: `${WH}/finance/trial-balance`,
         icon: FileTextIcon,
       },
     ],
@@ -358,11 +322,6 @@ const warehouseNavGroups: NavGroup[] = [
         title: "Warehouse Profile",
         url: `${WH}/settings`,
         icon: SettingsIcon,
-      },
-      {
-        title: "Payment Accounts",
-        url: `${WH}/payment-accounts`,
-        icon: CreditCardIcon,
       },
       { title: "User Roles", url: `${WH}/user-roles`, icon: ShieldIcon },
       {

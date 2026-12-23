@@ -24,8 +24,6 @@ import {
   SmartphoneIcon,
   StoreIcon,
   TagIcon,
-  TrendingDownIcon,
-  TrendingUpIcon,
   TruckIcon,
   UsersIcon,
   WalletIcon,
@@ -204,18 +202,18 @@ const shopOwnerNavGroups: NavGroup[] = [
     items: [{ title: "EMI Management", url: `${D}/emi`, icon: ReceiptIcon }],
   },
   {
+    // Only these eight (client 2026-12-23). Accounts is the chart of accounts.
     label: "Finance & Accounts",
     items: [
       {
-        title: "Financial Overview (KPI)",
+        title: "Financial Overview",
         url: `${D}/finance`,
         icon: BarChart3Icon,
       },
-      { title: "Income", url: `${D}/finance/income`, icon: TrendingUpIcon },
       {
-        title: "Expenses",
-        url: `${D}/finance/expenses`,
-        icon: TrendingDownIcon,
+        title: "Transactions",
+        url: `${D}/finance/transactions`,
+        icon: ReceiptIcon,
       },
       {
         title: "Receivable",
@@ -224,39 +222,19 @@ const shopOwnerNavGroups: NavGroup[] = [
       },
       { title: "Payable", url: `${D}/finance/payable`, icon: WalletIcon },
       {
-        title: "Transactions",
-        url: `${D}/finance/transactions`,
-        icon: ReceiptIcon,
-      },
-      {
         title: "Accounts",
-        url: `${D}/payment-accounts`,
+        url: `${D}/finance/categories`,
         icon: CreditCardIcon,
       },
       { title: "Ledger", url: `${D}/finance/ledger`, icon: FileTextIcon },
       {
-        title: "Cash Collection",
-        url: `${D}/finance/cash-collection`,
-        icon: DollarSignIcon,
-      },
-      {
-        title: "Profit & Loss (Simple)",
+        title: "Profit & Loss",
         url: `${D}/finance/profit-loss`,
         icon: BarChart3Icon,
       },
       {
         title: "Balance Sheet",
         url: `${D}/finance/balance-sheet`,
-        icon: FileTextIcon,
-      },
-      {
-        title: "Categories",
-        url: `${D}/finance/categories`,
-        icon: TagIcon,
-      },
-      {
-        title: "Ledger / Trial Balance (Hidden / Advanced)",
-        url: `${D}/finance/trial-balance`,
         icon: FileTextIcon,
       },
     ],

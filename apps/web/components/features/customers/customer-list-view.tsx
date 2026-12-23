@@ -1,10 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Eye, Plus } from "lucide-react";
+import { Eye, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ListFooter } from "@/components/features/lists/list-footer";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Button } from "@/components/ui/button";
@@ -283,40 +284,13 @@ export function CustomerListView({ portal }: { portal: CustomerPortal }) {
             )}
           </TableBody>
         </Table>
-        <footer className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-xs text-muted-foreground">
-          <p>
-            {customers.length}{" "}
-            {customers.length === 1 ? "customer" : "customers"}
-            {range === ALL ? null : " · Orders in the chosen range"}
-          </p>
-          {totalPages > 1 ? (
-            <nav aria-label="Pages" className="flex items-center gap-2">
-              <span className="tabular-nums">
-                {currentPage} / {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-7"
-                disabled={currentPage <= 1}
-                onClick={() => setPage(currentPage - 1)}
-                aria-label="Previous page"
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-7"
-                disabled={currentPage >= totalPages}
-                onClick={() => setPage(currentPage + 1)}
-                aria-label="Next page"
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </nav>
-          ) : null}
-        </footer>
+        <ListFooter
+          page={currentPage}
+          total={customers.length}
+          noun="customer"
+          onPageChange={setPage}
+          note={range === ALL ? undefined : "Orders in the chosen range"}
+        />
       </section>
 
       <CustomerFormDialog

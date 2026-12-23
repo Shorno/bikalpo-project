@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -14,9 +13,9 @@ import {
   RECEIVED_ESTIMATE_STATUS,
   receivedEstimateStatus,
 } from "@/components/features/estimates/retailer-estimate-detail";
+import { ListFooter } from "@/components/features/lists/list-footer";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -251,33 +250,12 @@ export default function RetailerEstimatesPage() {
           </TableBody>
         </Table>
 
-        {rows.length > PAGE_SIZE ? (
-          <div className="flex items-center justify-between gap-3 border-t px-4 py-3 text-sm">
-            <span className="text-muted-foreground">
-              Page {currentPage} of {totalPages} · {rows.length} estimates
-            </span>
-            <div className="flex gap-1.5">
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Previous page"
-                disabled={currentPage <= 1}
-                onClick={() => setPage(currentPage - 1)}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Next page"
-                disabled={currentPage >= totalPages}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        <ListFooter
+          page={currentPage}
+          total={rows.length}
+          noun="estimate"
+          onPageChange={setPage}
+        />
       </section>
     </div>
   );

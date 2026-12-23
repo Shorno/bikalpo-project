@@ -10,28 +10,14 @@ import {
   type SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import {
-  AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Inbox,
-  Search,
-  ShoppingCart,
-} from "lucide-react";
+import { AlertCircle, Inbox, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ListFooter } from "@/components/features/lists/list-footer";
+import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
+import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -64,16 +50,14 @@ const statusConfig: { key: StatusFilter; label: string; emoji: string }[] = [
 ];
 
 const dateOptions = [
-  { value: "all", label: "All Dates" },
-  { value: "today", label: "Today" },
-  { value: "this_month", label: "This Month" },
+  { id: "today", name: "Today" },
+  { id: "this_month", name: "This month" },
 ];
 
 const invoiceFilterOptions = [
-  { value: "all", label: "All Invoice Status" },
-  { value: "not_invoiced", label: "Not Invoiced" },
-  { value: "partial", label: "Partial" },
-  { value: "full", label: "Full" },
+  { id: "not_invoiced", name: "Not Invoiced" },
+  { id: "partial", name: "Partial" },
+  { id: "full", name: "Full" },
 ];
 
 function getOrderDate(order: DispatchOrderRow) {
@@ -120,21 +104,6 @@ function matchesInvoiceFilter(order: DispatchOrderRow, filter: InvoiceFilter) {
   if (filter === "partial") return label === "Partial";
   if (filter === "full") return label === "Full";
   return true;
-}
-
-function generatePageNumbers(
-  current: number,
-  total: number,
-): (number | "...")[] {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  const pages: (number | "...")[] = [1];
-  if (current > 3) pages.push("...");
-  const start = Math.max(2, current - 1);
-  const end = Math.min(total - 1, current + 1);
-  for (let i = start; i <= end; i++) pages.push(i);
-  if (current < total - 2) pages.push("...");
-  pages.push(total);
-  return pages;
 }
 
 /**
@@ -238,11 +207,11 @@ export default function InvoicingPage() {
     pageCount: totalPages,
   });
 
-  const showFrom = totalCount > 0 ? (page - 1) * PER_PAGE + 1 : 0;
-  const showTo = Math.min(page * PER_PAGE, totalCount);
+  const hasFilters =
+    Boolean(search) || dateRange !== "all" || invoiceFilter !== "all";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight">Invoicing</h1>
@@ -258,57 +227,43 @@ export default function InvoicingPage() {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 px-4 py-3 max-md:px-3">
-          {/* Phone: search on its own row, both filters share the next one
-              (client 2026-12-23). */}
-          <div className="relative w-full md:max-w-xs md:flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Order ID / Customer / Phone..."
-              className="h-9 w-full rounded-md border bg-background pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
-            />
-          </div>
-          <Select
-            value={dateRange}
-            onValueChange={(v) => {
-              setDateRange(v as DateFilter);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="h-9 w-[130px] max-md:w-auto max-md:min-w-0 max-md:flex-1">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {dateOptions.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={invoiceFilter}
-            onValueChange={(v) => {
-              setInvoiceFilter(v as InvoiceFilter);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="h-9 w-[160px] max-md:w-auto max-md:min-w-0 max-md:flex-[1.4]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {invoiceFilterOptions.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+      {/* The same filter box as every other list (client 2026-12-23). */}
+      <CatalogFilterPanel
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Order ID / Customer / Phone"
+        gridClassName="grid-cols-2"
+        hasFilters={hasFilters}
+        onClear={() => {
+          setSearch("");
+          setDateRange("all");
+          setInvoiceFilter("all");
+          setPage(1);
+        }}
+      >
+        <FilterSelect
+          compact={isMobile}
+          label="Date Range"
+          value={dateRange}
+          options={dateOptions}
+          onValueChange={(value) => {
+            setDateRange(value as DateFilter);
+            setPage(1);
+          }}
+        />
+        <FilterSelect
+          compact={isMobile}
+          label="Invoice Status"
+          value={invoiceFilter}
+          options={invoiceFilterOptions}
+          onValueChange={(value) => {
+            setInvoiceFilter(value as InvoiceFilter);
+            setPage(1);
+          }}
+        />
+      </CatalogFilterPanel>
 
+      <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
         <div className="flex items-center gap-1 overflow-x-auto border-b px-2 py-2 sm:px-4">
           {statusConfig.map((tab) => {
             const active = status === tab.key;
@@ -449,71 +404,14 @@ export default function InvoicingPage() {
           </Table>
         )}
 
-        {!isLoading && !isError && totalCount > 0 && (
-          <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-sm text-muted-foreground">
-              Showing {showFrom}–{showTo} of {totalCount} orders
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={page <= 1}
-                onClick={() => setPage(1)}
-              >
-                <ChevronsLeft className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              {generatePageNumbers(page, totalPages).map((p, i) =>
-                p === "..." ? (
-                  <span
-                    key={`dot-${i}`}
-                    className="px-1 text-xs text-muted-foreground"
-                  >
-                    …
-                  </span>
-                ) : (
-                  <Button
-                    key={p}
-                    variant={p === page ? "default" : "outline"}
-                    size="icon"
-                    className="h-8 w-8 text-xs"
-                    onClick={() => setPage(p as number)}
-                  >
-                    {p}
-                  </Button>
-                ),
-              )}
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                className="h-8 w-8"
-                disabled={page >= totalPages}
-                onClick={() => setPage(totalPages)}
-              >
-                <ChevronsRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        )}
+        {!isLoading && !isError ? (
+          <ListFooter
+            page={page}
+            total={totalCount}
+            noun="order"
+            onPageChange={setPage}
+          />
+        ) : null}
       </div>
     </div>
   );

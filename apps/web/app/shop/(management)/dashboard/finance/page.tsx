@@ -20,8 +20,8 @@ const financeLinks = [
     icon: FileTextIcon,
   },
   {
-    title: "Categories",
-    description: "Chart of accounts categories and account setup.",
+    title: "Accounts",
+    description: "Every account your money and sales are recorded in.",
     href: "/dashboard/finance/categories",
     icon: TagsIcon,
   },

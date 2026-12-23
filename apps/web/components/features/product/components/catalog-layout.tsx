@@ -102,12 +102,12 @@ export function CatalogFilterPanel({
   return (
     <section
       aria-label="Product filters"
-      className="rounded-xl border bg-card p-4 shadow-sm max-md:p-3"
+      className="rounded-xl border bg-card p-4 shadow-sm max-md:p-2.5"
     >
-      <div className="mb-4 flex items-center gap-2">
+      <div className="mb-4 flex items-center gap-2 max-md:mb-2">
         <div className="relative min-w-0 flex-1 md:w-2/3 md:flex-none">
           <Search
-            className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground max-md:left-3"
             aria-hidden="true"
           />
           <Input
@@ -115,12 +115,12 @@ export function CatalogFilterPanel({
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             placeholder={searchPlaceholder}
-            className="h-11 pl-10"
+            className="h-11 pl-10 max-md:h-9 max-md:pl-9"
           />
         </div>
         {hasFilters && (
           <Button
-            className="shrink-0 max-md:min-h-11"
+            className="shrink-0 max-md:min-h-9"
             variant="ghost"
             size="sm"
             type="button"

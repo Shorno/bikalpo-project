@@ -1,15 +1,10 @@
 "use client";
 
-import {
-  ChevronLeft,
-  ChevronRight,
-  CreditCard,
-  Plus,
-  UserPlus,
-} from "lucide-react";
+import { CreditCard, Plus, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ListFooter } from "@/components/features/lists/list-footer";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Button } from "@/components/ui/button";
@@ -294,36 +289,12 @@ export function PurchaseOrderListView({
             )}
           </TableBody>
         </Table>
-        <footer className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-xs text-muted-foreground">
-          <p>Click any order to view details and track it.</p>
-          {pagination && pagination.totalPages > 1 ? (
-            <nav aria-label="Pages" className="flex items-center gap-2">
-              <span className="tabular-nums">
-                {pagination.page} / {pagination.totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-7"
-                disabled={page <= 1}
-                onClick={() => setPage((current) => current - 1)}
-                aria-label="Previous page"
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-7"
-                disabled={page >= pagination.totalPages}
-                onClick={() => setPage((current) => current + 1)}
-                aria-label="Next page"
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </nav>
-          ) : null}
-        </footer>
+        <ListFooter
+          page={page}
+          total={pagination?.totalCount}
+          noun="order"
+          onPageChange={setPage}
+        />
       </section>
     </div>
   );

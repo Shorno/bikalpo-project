@@ -627,7 +627,7 @@ export function FilterSelect({
   const id = useId();
 
   return (
-    <div className="min-w-0 space-y-1.5">
+    <div className="min-w-0 space-y-1.5 max-md:space-y-0.5">
       <Label
         htmlFor={id}
         className="block truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground max-md:text-[10px] max-md:tracking-normal"
@@ -639,7 +639,7 @@ export function FilterSelect({
           id={id}
           className={
             compact
-              ? "w-full min-w-0 text-xs data-[size=default]:h-11 [&_[data-slot=select-value]]:block [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:truncate"
+              ? "w-full min-w-0 text-xs data-[size=default]:h-9 [&_[data-slot=select-value]]:block [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:truncate"
               : "w-full"
           }
         >

@@ -1,7 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ListPager } from "@/components/features/lists/list-footer";
 import {
   Select,
   SelectContent,
@@ -40,14 +39,15 @@ export function SetupTableFooter({
   const lastRow = Math.min(currentPage * pageSize, total);
 
   return (
-    <nav
+    <div
+      role="group"
       aria-label={ariaLabel}
-      className="flex flex-wrap items-center justify-between gap-3 text-sm"
+      className="flex items-center justify-between gap-3 text-xs text-muted-foreground"
     >
-      <p className="font-mono text-xs tabular-nums text-muted-foreground">
+      <p className="tabular-nums">
         {firstRow}–{lastRow} of {total}
       </p>
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+      <div className="flex items-center gap-3">
         <Select
           disabled={disabled}
           onValueChange={(value) => onPageSizeChange(Number(value))}
@@ -55,7 +55,7 @@ export function SetupTableFooter({
         >
           <SelectTrigger
             aria-label="Rows per page"
-            className="h-9 w-28 shadow-none max-md:hidden"
+            className="w-28 text-xs shadow-none data-[size=default]:h-8 max-md:hidden"
           >
             <SelectValue />
           </SelectTrigger>
@@ -67,32 +67,13 @@ export function SetupTableFooter({
             ))}
           </SelectContent>
         </Select>
-        <Button
-          aria-label="Previous page"
-          className="h-11 md:h-9 max-md:w-11 max-md:p-0"
-          disabled={disabled || currentPage <= 1}
-          onClick={() => onPageChange(currentPage - 1)}
-          type="button"
-          variant="outline"
-        >
-          <ChevronLeft aria-hidden="true" className="size-4 md:hidden" />
-          <span className="max-md:hidden">Previous</span>
-        </Button>
-        <span className="min-w-16 text-center font-mono text-xs tabular-nums text-muted-foreground max-md:min-w-10">
-          {currentPage} / {pageCount}
-        </span>
-        <Button
-          aria-label="Next page"
-          className="h-11 md:h-9 max-md:w-11 max-md:p-0"
-          disabled={disabled || currentPage >= pageCount}
-          onClick={() => onPageChange(currentPage + 1)}
-          type="button"
-          variant="outline"
-        >
-          <span className="max-md:hidden">Next</span>
-          <ChevronRight aria-hidden="true" className="size-4 md:hidden" />
-        </Button>
+        <ListPager
+          page={currentPage}
+          pageCount={pageCount}
+          onPageChange={onPageChange}
+          disabled={disabled}
+        />
       </div>
-    </nav>
+    </div>
   );
 }

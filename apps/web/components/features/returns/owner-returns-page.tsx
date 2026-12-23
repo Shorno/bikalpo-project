@@ -19,6 +19,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
+import {
+  LIST_PAGE_SIZE,
+  ListFooter,
+} from "@/components/features/lists/list-footer";
 import { CatalogFilterPanel } from "@/components/features/product/components/catalog-layout";
 import { FilterSelect } from "@/components/features/product/components/product-catalog-table";
 import { Button } from "@/components/ui/button";
@@ -89,6 +93,7 @@ export function OwnerReturnsPage({
   const [range, setRange] = useState(ALL);
   const [status, setStatus] = useState(ALL);
   const [name, setName] = useState(ALL);
+  const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<number | null>(null);
   const buyerReturns = side === "purchase" && portal === "shopOwner";
   const sellerBuyerReturns = side === "sales" && portal === "warehouse";
@@ -131,6 +136,19 @@ export function OwnerReturnsPage({
       (status === ALL || labelOf(row) === status) &&
       (name === ALL || row.party === name),
   );
+  const pageCount = Math.max(1, Math.ceil(rows.length / LIST_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const visibleRows = rows.slice(
+    (currentPage - 1) * LIST_PAGE_SIZE,
+    currentPage * LIST_PAGE_SIZE,
+  );
+  /** Every filter starts again from the first page. */
+  const fromFirstPage =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setPage(1);
+    };
   const hasFilters =
     Boolean(search) || range !== ALL || status !== ALL || name !== ALL;
 
@@ -189,6 +207,7 @@ export function OwnerReturnsPage({
             onClick={() => {
               setView("returns");
               setStatus(ALL);
+              setPage(1);
             }}
           >
             Returns
@@ -201,6 +220,7 @@ export function OwnerReturnsPage({
             onClick={() => {
               setView("requests");
               setStatus(ALL);
+              setPage(1);
             }}
           >
             Requests{openRequests > 0 ? ` (${openRequests})` : ""}
@@ -210,7 +230,7 @@ export function OwnerReturnsPage({
 
       <CatalogFilterPanel
         search={search}
-        onSearchChange={setSearch}
+        onSearchChange={fromFirstPage(setSearch)}
         searchPlaceholder={
           side === "purchase"
             ? "Wholesaler / Product / PO ID"
@@ -222,6 +242,7 @@ export function OwnerReturnsPage({
           setRange(ALL);
           setStatus(ALL);
           setName(ALL);
+          setPage(1);
         }}
       >
         <FilterSelect
@@ -229,21 +250,21 @@ export function OwnerReturnsPage({
           label="Status"
           value={status}
           options={statusOptions}
-          onValueChange={setStatus}
+          onValueChange={fromFirstPage(setStatus)}
         />
         <FilterSelect
           compact={isMobile}
           label="Name"
           value={name}
           options={nameOptions}
-          onValueChange={setName}
+          onValueChange={fromFirstPage(setName)}
         />
         <FilterSelect
           compact={isMobile}
           label="Date Range"
           value={range}
           options={DATE_RANGES}
-          onValueChange={setRange}
+          onValueChange={fromFirstPage(setRange)}
         />
       </CatalogFilterPanel>
 
@@ -288,7 +309,10 @@ export function OwnerReturnsPage({
               ))
             ) : rows.length === 0 ? (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={5} className="py-12 text-center">
+                <TableCell
+                  colSpan={5}
+                  className="whitespace-normal py-12 text-center"
+                >
                   <RotateCcw className="mx-auto mb-2 size-8 text-muted-foreground/60" />
                   <p className="font-medium">
                     {hasFilters
@@ -303,15 +327,15 @@ export function OwnerReturnsPage({
                         ? "Returns your retailers ask for wait here until you accept and collect them."
                         : side === "sales"
                           ? "Returns from your customers and cancelled invoices show here."
-                        : buyerReturns
-                          ? "Use Create Return to send goods back to a supplier."
-                          : "Returns to your suppliers show here."}
+                          : buyerReturns
+                            ? "Use Create Return to send goods back to a supplier."
+                            : "Returns to your suppliers show here."}
                     </p>
                   )}
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((row) => (
+              visibleRows.map((row) => (
                 <TableRow
                   key={row.id}
                   className="cursor-pointer"
@@ -389,6 +413,12 @@ export function OwnerReturnsPage({
             )}
           </TableBody>
         </Table>
+        <ListFooter
+          page={currentPage}
+          total={rows.length}
+          noun="return"
+          onPageChange={setPage}
+        />
       </div>
 
       <Dialog
@@ -645,7 +675,9 @@ function ReturnDetail({
                 {detail.settlement && detail.settlementAmount != null ? (
                   <Total
                     label={
-                      detail.settlement === "refund" ? "Refund" : "Balance Adjust"
+                      detail.settlement === "refund"
+                        ? "Refund"
+                        : "Balance Adjust"
                     }
                     value={detail.settlementAmount}
                   />
@@ -747,7 +779,10 @@ function StatusText({
 
 // The order lists' icon box, one look per label the list can show.
 const STATUS_ICON: Record<string, { icon: LucideIcon; className: string }> = {
-  Draft: { icon: FileText, className: "border-zinc-200 bg-zinc-50 text-zinc-600" },
+  Draft: {
+    icon: FileText,
+    className: "border-zinc-200 bg-zinc-50 text-zinc-600",
+  },
   Pending: {
     icon: Clock,
     className: "border-amber-200 bg-amber-50 text-amber-700",
