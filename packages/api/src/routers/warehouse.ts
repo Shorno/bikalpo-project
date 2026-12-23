@@ -98,6 +98,10 @@ import {
   appendOrderPurchaseEvent,
   recordPurchaseSubmission,
 } from "../services/purchase-history";
+import {
+  getProductDeliveryRates,
+  withApprovedDelivery,
+} from "../services/product-delivery-rates";
 import { recognizePlatformPurchaseReceipt } from "../services/purchase-receipt";
 import {
   ISO_DATE_PATTERN,
@@ -3488,6 +3492,8 @@ const orderQueries = {
             .where(inArray(deliveryGroupInvoice.invoiceId, invoiceIds))
         : [];
 
+      const deliveryRates = await getProductDeliveryRates(variantIds, db);
+
       const currentInvoice = invoices[0] ?? null;
       const currentDelivery = currentInvoice
         ? (deliveryLinks.find((row) => row.invoiceId === currentInvoice.id) ??
@@ -3512,6 +3518,8 @@ const orderQueries = {
             availableQty: stock?.availableQty ?? "0",
             reservedQty: stock?.reservedQty ?? "0",
           },
+          /** Lets the accept form move delivery with the quantity. */
+          deliveryRate: deliveryRates.get(item.variantId ?? 0) ?? null,
         };
       });
 
@@ -3916,8 +3924,20 @@ const orderQueries = {
               },
             })
           : null;
+      // Delivery follows the approved quantities unless the wholesaler set it.
+      const pricedOrder = input.charges
+        ? existingOrder
+        : await withApprovedDelivery(
+            existingOrder,
+            reviewItems.map(({ item, approvedQty }) => ({
+              variantId: item.variantId,
+              quantity: item.quantity,
+              approvedQty,
+            })),
+            db,
+          );
       const pricingSummary = buildOrderPricingSummary({
-        orderData: existingOrder,
+        orderData: pricedOrder,
         approvedSubtotal,
         sourceEstimate,
         charges: input.charges,
@@ -3959,7 +3979,10 @@ const orderQueries = {
                     deliveryFee: pricingSummary.shippingCost,
                     shippingFee: "0.00",
                   }
-                : {}),
+                : {
+                    shippingCost: pricedOrder.shippingCost,
+                    deliveryFee: pricedOrder.deliveryFee,
+                  }),
               total: pricingSummary.finalTotal,
               // The due follows the approved total, less anything paid.
               dueAmount: Math.max(

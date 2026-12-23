@@ -146,7 +146,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
   const [typed, setTyped] = useState<Record<number, number>>({});
-  const [mode, setMode] = useState<DeliveryOption>("self_pickup");
+  const [pickedMode, setMode] = useState<DeliveryOption | null>(null);
   const [chargeEntries, setChargeEntries] = useState<OrderChargeEntries | null>(
     null,
   );
@@ -169,6 +169,13 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
     queryFn: () => orpc.warehouse.getOrderDetail.call({ orderId }),
     enabled: Number.isFinite(orderId),
   });
+  // Starts on what the customer chose at checkout, so an order with a delivery
+  // charge doesn't lose it; the seller can still switch.
+  const mode: DeliveryOption =
+    pickedMode ??
+    (detail.data?.order.deliveryMode === "self_pickup"
+      ? "self_pickup"
+      : "internal_delivery");
 
   // A saved draft comes back once the order has loaded, capped at what is
   // still left to invoice.

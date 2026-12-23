@@ -7,6 +7,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import type { OrderChargeEntries } from "../lib/order-charges";
 import { buildOrderPricingSummary } from "../routers/helpers/order-pricing-summary";
+import { withApprovedDelivery } from "./product-delivery-rates";
 import {
   createRetailerOrderStockWriter,
   RetailerOrderStockError,
@@ -169,8 +170,20 @@ export async function reviewRetailerOrder(tx: any, input: RetailerOrderReview) {
   }
   const modified = reviewed.some(({ line }) => line.values.modifiedQty != null);
 
+  // Delivery follows the approved quantities unless the retailer set it.
+  const priced = input.charges
+    ? existing
+    : await withApprovedDelivery(
+        existing,
+        reviewed.map(({ item, line }) => ({
+          variantId: item.variantId,
+          quantity: item.quantity,
+          approvedQty: line.values.modifiedQty ?? item.quantity,
+        })),
+        tx,
+      );
   const pricing = buildOrderPricingSummary({
-    orderData: existing,
+    orderData: priced,
     approvedSubtotal: reviewed.reduce(
       (sum, { line }) => sum + Number(line.values.totalPrice),
       0,
@@ -211,7 +224,10 @@ export async function reviewRetailerOrder(tx: any, input: RetailerOrderReview) {
             deliveryFee: pricing.shippingCost,
             shippingFee: "0.00",
           }
-        : {}),
+        : {
+            shippingCost: priced.shippingCost,
+            deliveryFee: priced.deliveryFee,
+          }),
       total: pricing.finalTotal,
       dueAmount: Math.max(
         0,

@@ -142,6 +142,7 @@ import {
   RETAILER_DELIVERY_STATUSES,
   saveRetailerDeliveryNotes,
 } from "../services/retailer-delivery";
+import { getProductDeliveryRates } from "../services/product-delivery-rates";
 import { reviewRetailerOrder } from "../services/retailer-order-review";
 import { lineCodeColumns } from "../services/sale-detail";
 import {
@@ -7762,7 +7763,7 @@ const incomingOrderQueries = {
       const variantIds = detail.items
         .map((item) => item.variantId)
         .filter((id): id is number => id !== null);
-      const [customer, shopProfile, orderInvoices, stockRows] =
+      const [customer, shopProfile, orderInvoices, stockRows, deliveryRates] =
         await Promise.all([
         db.query.user.findFirst({
           where: eq(user.id, detail.userId),
@@ -7797,6 +7798,7 @@ const incomingOrderQueries = {
                 ),
               )
           : [],
+        getProductDeliveryRates(variantIds, db),
       ]);
       const stockByVariant = new Map(
         stockRows.map((row) => [row.variantId, Number(row.availableQty)]),
@@ -7820,6 +7822,8 @@ const incomingOrderQueries = {
                 ? Number(item.inventoryQty ?? item.quantity)
                 : 0),
           },
+          /** Lets the accept form move delivery with the quantity. */
+          deliveryRate: deliveryRates.get(item.variantId ?? 0) ?? null,
         };
       });
       const purchase = await purchaseOrderSummary(

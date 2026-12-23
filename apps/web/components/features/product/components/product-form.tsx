@@ -6,7 +6,6 @@ import {
   type ProductTypeFulfillmentProfile,
 } from "@bikalpo-project/db/fulfillment";
 import {
-  DELIVERY_COST_METHODS,
   type DeliveryCostMethod,
   deliveryMethodFromUnit,
   type InventoryUnitCode,
@@ -109,6 +108,7 @@ import {
 import {
   type ClientRuleValues,
   ClientRulesGrid,
+  DeliveryMethodHelp,
   DeliveryMethodSelect,
   EMPTY_VARIANT_FILTER,
   FeaturedCheckbox,
@@ -2105,9 +2105,10 @@ export default function ProductForm({
                             }}
                           />
                         </Field>
-                        <p className="text-xs text-muted-foreground">
-                          {DELIVERY_COST_METHODS[method].help}
-                        </p>
+                        <DeliveryMethodHelp
+                          method={method}
+                          cost={values.defaultDeliveryCost}
+                        />
                       </div>
                     );
                   }}

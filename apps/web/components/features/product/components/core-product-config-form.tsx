@@ -8,7 +8,6 @@ import {
   inferProductTypeFamily,
 } from "@bikalpo-project/db/fulfillment";
 import {
-  DELIVERY_COST_METHODS,
   deliveryMethodFromUnit,
   isDeliveryCostMethod,
 } from "@bikalpo-project/db/product-client-options";
@@ -98,6 +97,7 @@ import {
 import {
   type ClientRuleValues,
   ClientRulesGrid,
+  DeliveryMethodHelp,
   DeliveryMethodSelect,
   EMPTY_VARIANT_FILTER,
   FeaturedCheckbox,
@@ -1527,9 +1527,10 @@ export default function CoreProductConfigForm({
                                   }}
                                 />
                               </Field>
-                              <p className="text-xs text-muted-foreground">
-                                {DELIVERY_COST_METHODS[method].help}
-                              </p>
+                              <DeliveryMethodHelp
+                                method={method}
+                                cost={template.defaultDeliveryCost}
+                              />
                             </div>
                           );
                         }}

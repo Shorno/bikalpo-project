@@ -42,3 +42,28 @@ export function sumProductDeliveryCost(lines: DeliveryCostLine[]) {
   }
   return Math.round((counted + perOrder + Number.EPSILON) * 100) / 100;
 }
+
+/**
+ * An order's delivery fee once the seller approved other quantities (user
+ * 2026-12-23): it moves with what the products cost to deliver, so half the
+ * cylinders cost half. A fee that did not come from the products, such as a
+ * flat or typed one, stays as it is.
+ */
+export function deliveryFeeForApproved(
+  deliveryFee: number,
+  lines: Array<DeliveryCostLine & { approvedQty: number }>,
+) {
+  if (!(deliveryFee > 0)) return 0;
+  if (lines.every((line) => line.approvedQty === line.quantity)) {
+    return deliveryFee;
+  }
+  const ordered = sumProductDeliveryCost(lines);
+  if (ordered <= 0) return deliveryFee;
+  const approved = sumProductDeliveryCost(
+    lines.map((line) => ({ ...line, quantity: line.approvedQty })),
+  );
+  return (
+    Math.round(((deliveryFee * approved) / ordered + Number.EPSILON) * 100) /
+    100
+  );
+}

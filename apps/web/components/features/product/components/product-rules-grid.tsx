@@ -755,6 +755,32 @@ export function DeliveryMethodSelect({
   );
 }
 
+/** The method's help, or why the typed cost will not be charged. */
+export function DeliveryMethodHelp({
+  method,
+  cost,
+}: {
+  method: keyof typeof DELIVERY_COST_METHODS;
+  cost?: string | null;
+}) {
+  if (method === "free" && Number(cost) > 0) {
+    return (
+      <p role="alert" className="text-xs text-destructive">
+        Free Delivery is selected, so this cost will not be charged. Choose
+        another method, such as Per Unit, to charge it.
+      </p>
+    );
+  }
+  // A product copied from a purchase has a method but no amount yet.
+  const missingCost = method !== "free" && !(Number(cost) > 0);
+  return (
+    <p className="text-xs text-muted-foreground">
+      {DELIVERY_COST_METHODS[method].help}
+      {missingCost ? " Enter a cost, or no delivery is charged." : ""}
+    </p>
+  );
+}
+
 /** Publishing → Visibility help, as the client wrote it. */
 export const VISIBILITY_HELP: Record<string, string> = {
   public: "Public products are visible to customers.",

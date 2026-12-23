@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { sumProductDeliveryCost } from "./product-delivery-cost-rule";
+import {
+  deliveryFeeForApproved,
+  sumProductDeliveryCost,
+} from "./product-delivery-cost-rule";
 
 describe("sumProductDeliveryCost", () => {
   test("adds cost per unit times quantity, as the client described", () => {
@@ -45,5 +48,59 @@ describe("sumProductDeliveryCost", () => {
     expect(
       sumProductDeliveryCost([{ quantity: 2, cost: 50, unit: "cylinder" }]),
     ).toBe(100);
+  });
+});
+
+describe("deliveryFeeForApproved", () => {
+  const cylinder = { cost: 50, method: "per_unit" };
+
+  test("half the cylinders cost half the delivery", () => {
+    expect(
+      deliveryFeeForApproved(500, [
+        { ...cylinder, quantity: 10, approvedQty: 5 },
+      ]),
+    ).toBe(250);
+  });
+
+  test("only the changed product's delivery moves", () => {
+    expect(
+      deliveryFeeForApproved(130, [
+        { ...cylinder, quantity: 2, approvedQty: 0 },
+        { cost: 10, method: "per_unit", quantity: 3, approvedQty: 3 },
+      ]),
+    ).toBe(30);
+  });
+
+  test("keeps the price the buyer ordered at when the product's changed", () => {
+    expect(
+      deliveryFeeForApproved(400, [
+        { ...cylinder, quantity: 10, approvedQty: 5 },
+      ]),
+    ).toBe(200);
+  });
+
+  test("a one-off charge stays while any of it is delivered", () => {
+    expect(
+      deliveryFeeForApproved(80, [
+        { cost: 80, method: "fixed_per_order", quantity: 4, approvedQty: 1 },
+      ]),
+    ).toBe(80);
+  });
+
+  test("a fee that did not come from the products stays", () => {
+    expect(
+      deliveryFeeForApproved(90, [{ cost: null, quantity: 4, approvedQty: 1 }]),
+    ).toBe(90);
+  });
+
+  test("pickup stays free, and unchanged quantities keep the fee", () => {
+    expect(
+      deliveryFeeForApproved(0, [{ ...cylinder, quantity: 4, approvedQty: 1 }]),
+    ).toBe(0);
+    expect(
+      deliveryFeeForApproved(123, [
+        { ...cylinder, quantity: 4, approvedQty: 4 },
+      ]),
+    ).toBe(123);
   });
 });

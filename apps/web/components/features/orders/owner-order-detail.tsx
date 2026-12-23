@@ -6,6 +6,10 @@ import {
   orderChargeRateLabel,
 } from "@bikalpo-project/api/lib/order-charges";
 import {
+  type DeliveryCostLine,
+  deliveryFeeForApproved,
+} from "@bikalpo-project/api/services/product-delivery-cost-rule";
+import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
@@ -96,6 +100,8 @@ type Item = RetailerOrderItemFulfillmentLike & {
   unitPrice: string | number;
   modifiedUnitPrice?: string | number | null;
   stock?: { availableQty: string | number | null } | null;
+  /** What the product says one unit costs to deliver. */
+  deliveryRate?: Omit<DeliveryCostLine, "quantity"> | null;
 };
 
 export type OwnerOrder = {
@@ -114,6 +120,8 @@ export type OwnerOrder = {
   > | null;
   /** The discount, VAT, delivery and other charge the order carries. */
   chargeEntries?: OrderChargeEntries | null;
+  /** The part of the delivery charge that came from the products. */
+  deliveryFee?: string | number | null;
   items: Item[];
 };
 
@@ -175,13 +183,17 @@ export function OwnerOrderDetail({
   const [approvalNote, setApprovalNote] = useState("");
   // The charge form starts from what the order already carries.
   const serverChargeEntries = order.chargeEntries;
-  const [chargeEntries, setChargeEntries] = useState<OrderChargeEntries>(
+  const [typedCharges, setTypedCharges] = useState<OrderChargeEntries>(
     serverChargeEntries ?? NO_CHARGES,
   );
+  // Until the seller types a delivery charge, it follows the quantities.
+  const [deliveryTyped, setDeliveryTyped] = useState(false);
   const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null);
 
   useEffect(() => {
-    if (serverChargeEntries) setChargeEntries(serverChargeEntries);
+    if (!serverChargeEntries) return;
+    setTypedCharges(serverChargeEntries);
+    setDeliveryTyped(false);
   }, [serverChargeEntries]);
 
   const isPending = order.status === "pending";
@@ -192,6 +204,37 @@ export function OwnerOrderDetail({
     canEdit
       ? (typedQty[item.id] ?? item.quantity)
       : (item.approvedQty ?? item.quantity);
+
+  const chargeEntries = useMemo<OrderChargeEntries>(() => {
+    const carried = serverChargeEntries?.delivery;
+    if (!canEdit || deliveryTyped || carried?.mode !== "amount") {
+      return typedCharges;
+    }
+    const fee = toNumber(order.deliveryFee);
+    const approvedFee = deliveryFeeForApproved(
+      fee,
+      order.items.map((item) => ({
+        ...(item.deliveryRate ?? { cost: null }),
+        quantity: item.quantity,
+        approvedQty: typedQty[item.id] ?? item.quantity,
+      })),
+    );
+    return {
+      ...typedCharges,
+      delivery: {
+        mode: "amount",
+        value: Math.max(0, carried.value - fee + approvedFee),
+      },
+    };
+  }, [
+    serverChargeEntries,
+    canEdit,
+    deliveryTyped,
+    typedCharges,
+    order.deliveryFee,
+    order.items,
+    typedQty,
+  ]);
 
   const pricing = useMemo(() => {
     const subtotal =
@@ -492,7 +535,13 @@ export function OwnerOrderDetail({
                 entries={chargeEntries}
                 amounts={charges}
                 disabled={reviewing}
-                onChange={setChargeEntries}
+                onChange={(next) => {
+                  // The editor replaces only the charge that was typed.
+                  if (next.delivery !== chargeEntries.delivery) {
+                    setDeliveryTyped(true);
+                  }
+                  setTypedCharges(next);
+                }}
               />
             ) : (
               <>
