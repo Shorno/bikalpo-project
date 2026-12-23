@@ -1,133 +1,88 @@
 "use client";
 
 import { format } from "date-fns";
-import { Image as ImageIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { getConsumerPhasePresentationForMode } from "@/lib/consumer-order-presentation";
+import {
+  consumerLineDetails,
+  getConsumerOrderPresentation,
+  mainOrderLine,
+} from "@/lib/consumer-order-presentation";
+import { cn } from "@/lib/utils";
 import { formatPrice } from "@/utils/currency";
 import type { ConsumerOrder } from "./order-tabs";
 import { ReorderButton } from "./reorder-button";
 
-interface OrderCardProps {
-  order: ConsumerOrder;
-}
-
-export function OrderCard({ order }: OrderCardProps) {
-  const itemCount = order.items.length;
-  const isPickup = order.journey.fulfillmentMode === "self_pickup";
-  const presentation = getConsumerPhasePresentationForMode(
-    order.journey.phase,
-    order.journey.fulfillmentMode,
-  );
+/** One order in My Orders. The whole row opens the order. */
+export function OrderCard({ order }: { order: ConsumerOrder }) {
+  const presentation = getConsumerOrderPresentation(order, order.journey);
+  const main = mainOrderLine(order.items);
+  const others = order.items.length - 1;
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors hover:border-blue-200">
-      {/* Header */}
-      <div className="p-4 border-b border-gray-100">
-        {/* Top row: Order number and status */}
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <h3 className="font-semibold text-gray-900 truncate">
-            Order #{order.orderNumber.replace("ORD-", "")}
-          </h3>
-          <Badge
-            variant="outline"
-            className={`${presentation.badgeClassName} shrink-0 text-xs`}
-          >
-            {presentation.label}
-          </Badge>
+    <li className="relative flex gap-3 p-4 transition-colors hover:bg-muted/40 sm:gap-4">
+      <div className="relative size-14 shrink-0 overflow-hidden rounded-md border bg-muted sm:size-16">
+        <Image
+          src={main?.productImage || "/placeholder-image.svg"}
+          alt=""
+          fill
+          sizes="64px"
+          className="object-cover"
+        />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="min-w-0 truncate text-sm font-medium sm:text-base">
+            <Link
+              href={`/account/orders/${order.orderNumber}`}
+              className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            >
+              {main?.productName ?? order.orderNumber}
+            </Link>
+          </h2>
+          <p className="shrink-0 text-sm font-semibold tabular-nums sm:text-base">
+            {formatPrice(order.total)}
+          </p>
         </div>
 
-        {/* Bottom row: Date, Total, and Action */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-500">
-            <span>{format(new Date(order.createdAt), "MMM d, yyyy")}</span>
-            <span>•</span>
-            <span>
-              {itemCount} {itemCount === 1 ? "item" : "items"}
+        {main ? (
+          <p className="mt-0.5 truncate text-xs text-muted-foreground sm:text-sm">
+            {consumerLineDetails(main)} × {main.modifiedQty ?? main.quantity}
+            {others > 0 ? `, +${others} more` : null}
+          </p>
+        ) : null}
+
+        <div className="mt-2 flex items-end justify-between gap-3">
+          <p className="min-w-0 text-xs text-muted-foreground tabular-nums">
+            {/* A phone shows the number without "ORD-", like the shop's lists. */}
+            <span className="block whitespace-nowrap sm:inline">
+              <span className="max-sm:hidden">ORD-</span>
+              {order.orderNumber.replace(/^ORD-/, "")}
             </span>
-            <span>•</span>
-            <span className="font-semibold text-gray-900">
-              {formatPrice(order.total)}
+            <span className="hidden sm:inline"> · </span>
+            <span className="block sm:inline">
+              {format(new Date(order.createdAt), "d MMM yyyy")}
             </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {order.journey.phase === "delivered" && (
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            {order.journey.phase === "delivered" ? (
               <ReorderButton
                 shopId={order.shopId}
                 items={order.items}
-                className="shrink-0 border-blue-200 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
+                className="relative z-10 h-7 px-2.5 text-xs"
               />
-            )}
-            <Button
+            ) : null}
+            <Badge
               variant="outline"
-              size="sm"
-              asChild
-              className="shrink-0 border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800"
+              className={cn("rounded-md", presentation.badgeClassName)}
             >
-              <Link href={`/account/orders/${order.orderNumber}`}>Details</Link>
-            </Button>
+              {presentation.label}
+            </Badge>
           </div>
         </div>
       </div>
-
-      {/* Delivery Info */}
-      <div className="px-4 py-2.5 bg-gray-50 border-b border-gray-100 text-sm text-gray-600">
-        <span className="text-gray-500">
-          {isPickup ? "Pick up at: " : "Deliver to: "}
-        </span>
-        <span className="font-medium text-gray-900">
-          {isPickup && order.journey.pickupLocation
-            ? order.journey.pickupLocation.address
-            : [order.shippingAddress, order.shippingCity].filter(Boolean).join(", ")}
-          {!isPickup &&
-            order.shippingPostalCode &&
-            ` - ${order.shippingPostalCode}`}
-        </span>
-        {order.deliveredAt && (
-          <>
-            <span className="mx-2">•</span>
-            <span className="text-green-600 font-medium">
-              {isPickup ? "Picked up" : "Delivered"}:{" "}
-              {format(new Date(order.deliveredAt), "MMM d, yyyy")}
-            </span>
-          </>
-        )}
-      </div>
-
-      {/* Items List - Horizontal Flex */}
-      {itemCount > 0 && (
-        <div className="px-4 py-3 flex flex-wrap gap-2">
-          {order.items.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center gap-2 bg-gray-50 rounded-lg px-2 py-1.5 border border-gray-100"
-            >
-              <div className="w-10 h-10 bg-gray-100 rounded overflow-hidden shrink-0 flex items-center justify-center">
-                {item.productImage ? (
-                  <Image
-                    src={item.productImage}
-                    alt={item.productName}
-                    width={40}
-                    height={40}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <ImageIcon className="h-4 w-4 text-gray-400" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-gray-900 truncate max-w-[120px]">
-                  {item.productName}
-                </p>
-                <p className="text-[10px] text-gray-500">×{item.quantity}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    </li>
   );
 }

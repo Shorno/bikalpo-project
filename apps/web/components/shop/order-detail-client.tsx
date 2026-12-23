@@ -1,25 +1,14 @@
 "use client";
 
 import { format } from "date-fns";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Check,
-  Circle,
-  FileText,
-  KeyRound,
-  Loader2,
-  MapPin,
-  Phone,
-  ShieldCheck,
-  Truck,
-  UserRound,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeft, Loader2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ReorderButton } from "@/components/account/reorder-button";
+import { OrderFlowStepper } from "@/components/features/orders/order-flow-stepper";
 import { BackLink } from "@/components/navigation/back-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,28 +29,24 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useOrderByNumber } from "@/hooks/use-customer-api";
 import {
-  getConsumerJourneySteps,
-  getConsumerPhasePresentationForMode,
+  consumerLineDetails,
+  getConsumerOrderPresentation,
+  getConsumerTrackingSteps,
+  isTerminalConsumerPhase,
 } from "@/lib/consumer-order-presentation";
 import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
+import { formatPrice } from "@/utils/currency";
 import { client } from "@/utils/orpc";
 
 interface OrderDetailClientProps {
   orderNumber: string;
   store?: { shopId: string; viewerId: string; backHref: string; name: string };
 }
-
-const money = new Intl.NumberFormat("en-BD", {
-  style: "currency",
-  currency: "BDT",
-  maximumFractionDigits: 0,
-});
 
 export function OrderDetailSkeleton() {
   return (
@@ -125,11 +110,13 @@ export function OrderDetailClient({
   if (!data?.order || !data.journey) return null;
 
   const { order, journey } = data;
-  const presentation = getConsumerPhasePresentationForMode(
-    journey.phase,
-    journey.fulfillmentMode,
+  const presentation = getConsumerOrderPresentation(order, journey);
+  const isPickup = journey.fulfillmentMode === "self_pickup";
+  const isOver = isTerminalConsumerPhase(journey.phase);
+  // The product that names the order in My Orders comes first here too.
+  const items = [...order.items].sort(
+    (a, b) => Number(b.totalPrice) - Number(a.totalPrice),
   );
-  const journeyStepCopy = getConsumerJourneySteps(journey.fulfillmentMode);
   const canReport = [
     "confirmed",
     "preparing",
@@ -167,399 +154,161 @@ export function OrderDetailClient({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-7 pb-12">
-      <header>
-        <BackLink
-          href={store?.backHref ?? "/account/orders"}
-          className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-slate-600 outline-none transition-colors hover:text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+    <div className="mx-auto max-w-6xl space-y-4 pb-12">
+      <header className="flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" asChild>
+          <BackLink href={store?.backHref ?? "/account/orders"}>
+            <ArrowLeft aria-hidden="true" />
+            {store ? `Back to ${store.name}` : "Back"}
+          </BackLink>
+        </Button>
+        <h1 className="text-lg font-semibold tracking-tight">
+          <span className="max-sm:hidden">Order #</span>
+          {order.orderNumber}
+        </h1>
+        {journey.phase === "delivered" ? (
+          <ReorderButton
+            shopId={order.shopId}
+            items={order.items}
+            className="ml-auto"
+          />
+        ) : null}
+      </header>
+
+      {journey.delivery.otp ? (
+        <section
+          className="flex items-center justify-between gap-4 rounded-lg bg-blue-700 p-4 text-white sm:p-5"
+          aria-labelledby="otp-heading"
         >
-          <ArrowLeft className="h-4 w-4" />
-          {store ? `Back to ${store.name}` : "All orders"}
-        </BackLink>
-        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="text-sm text-slate-500">
-              Placed {format(new Date(order.createdAt), "d MMMM yyyy, h:mm a")}
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">
-              Order {order.orderNumber}
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-              {presentation.description}
+            <h2 id="otp-heading" className="font-semibold">
+              {isPickup ? "Pickup code" : "Delivery code"}
+            </h2>
+            <p className="mt-0.5 text-sm text-blue-100">
+              {isPickup
+                ? "Tell the shop this code only after you have your order."
+                : "Tell the rider this code only after you have your order."}
             </p>
           </div>
+          <p className="shrink-0 font-mono text-3xl font-bold tracking-widest">
+            {journey.delivery.otp}
+          </p>
+        </section>
+      ) : null}
+
+      <Panel
+        title="Order tracking"
+        action={
           <Badge
             variant="outline"
-            className={cn(
-              "w-fit px-3 py-1.5 text-sm",
-              presentation.badgeClassName,
-            )}
+            className={cn("rounded-md", presentation.badgeClassName)}
           >
             {presentation.label}
           </Badge>
-        </div>
-      </header>
-
-      <section
-        className="rounded-xl border border-slate-200 bg-white"
-        aria-labelledby="journey-heading"
+        }
       >
-        <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
-          <h2 id="journey-heading" className="font-semibold text-slate-950">
-            {journey.fulfillmentMode === "self_pickup"
-              ? "Pickup journey"
-              : "Delivery journey"}
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            {journey.fulfillmentMode === "self_pickup"
-              ? "Five clear updates from checkout to verified pickup."
-              : "Five clear updates from checkout to verified receipt."}
-          </p>
-        </div>
-        <ol
-          className="grid gap-0 p-5 sm:grid-cols-5 sm:p-6"
-          aria-label="Order delivery progress"
-        >
-          {journey.steps.map((step, index) => {
-            const copy = journeyStepCopy.find((item) => item.key === step.key);
-            const complete = step.state === "complete";
-            const current = step.state === "current";
-            return (
-              <li
-                key={step.key}
-                className="relative flex min-h-20 gap-3 pb-5 last:min-h-0 last:pb-0 sm:block sm:min-h-0 sm:pb-0"
-                aria-current={current ? "step" : undefined}
-              >
-                {index < journey.steps.length - 1 && (
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "absolute left-[15px] top-8 h-[calc(100%-1rem)] w-px sm:left-8 sm:right-0 sm:top-[15px] sm:h-px sm:w-[calc(100%-2rem)]",
-                      complete ? "bg-blue-600" : "bg-slate-200",
-                    )}
-                  />
-                )}
-                <span
-                  className={cn(
-                    "relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 bg-white",
-                    complete && "border-blue-700 bg-blue-700 text-white",
-                    current && "border-blue-700 text-blue-700",
-                    step.state === "upcoming" &&
-                      "border-slate-300 text-slate-300",
-                  )}
-                >
-                  {complete ? (
-                    <Check className="h-4 w-4" />
-                  ) : current ? (
-                    <Circle className="h-3 w-3 fill-current" />
-                  ) : (
-                    <span className="h-2 w-2 rounded-full bg-current" />
-                  )}
-                </span>
-                <div className="min-w-0 pt-0.5 sm:mt-3 sm:pr-3">
-                  <p
-                    className={cn(
-                      "text-sm font-medium",
-                      step.state === "upcoming"
-                        ? "text-slate-400"
-                        : "text-slate-900",
-                    )}
-                  >
-                    {copy?.label}
-                  </p>
-                  {step.completedAt && (
-                    <p className="mt-1 text-xs tabular-nums text-slate-500">
-                      {format(new Date(step.completedAt), "d MMM, h:mm a")}
-                    </p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-
-        {["cancelled", "delivery_issue", "returned"].includes(
-          journey.phase,
-        ) && (
-          <div
-            className={cn(
-              "m-5 mt-0 flex gap-3 rounded-lg border p-4 text-sm sm:m-6 sm:mt-0",
-              journey.phase === "delivery_issue"
-                ? "border-amber-200 bg-amber-50 text-amber-900"
-                : journey.phase === "cancelled"
-                  ? "border-red-200 bg-red-50 text-red-900"
-                  : "border-slate-300 bg-slate-50 text-slate-800",
-            )}
-          >
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-            <div>
-              <p className="font-semibold">{presentation.label}</p>
-              <p className="mt-1 leading-6">{presentation.description}</p>
-            </div>
-          </div>
-        )}
-
-        {(journey.invoice ||
-          journey.delivery.riderName ||
-          journey.delivery.otp) && (
-          <div className="grid gap-4 border-t border-slate-200 bg-slate-50/70 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
-            {journey.invoice && (
-              <DetailFact
-                icon={FileText}
-                label="Invoice"
-                value={journey.invoice.invoiceNumber}
-              />
-            )}
-            {journey.delivery.riderName && (
-              <DetailFact
-                icon={UserRound}
-                label="Delivery rider"
-                value={journey.delivery.riderName}
-                detail={journey.delivery.riderPhone || undefined}
-              />
-            )}
-            {journey.delivery.startedAt && (
-              <DetailFact
-                icon={Truck}
-                label="Trip started"
-                value={format(
-                  new Date(journey.delivery.startedAt),
-                  "d MMM, h:mm a",
-                )}
-              />
-            )}
-          </div>
-        )}
-      </section>
-
-      {journey.delivery.otp && (
-        <section
-          className="rounded-xl border-2 border-blue-700 bg-blue-50 p-5 sm:flex sm:items-center sm:justify-between sm:gap-8 sm:p-6"
-          aria-labelledby="otp-heading"
-        >
-          <div className="flex gap-3">
-            <ShieldCheck className="mt-0.5 h-6 w-6 shrink-0 text-blue-700" />
-            <div>
-              <h2 id="otp-heading" className="font-semibold text-blue-950">
-                {journey.fulfillmentMode === "self_pickup"
-                  ? "Show this code at pickup"
-                  : "Confirm only after receiving your order"}
-              </h2>
-              <p className="mt-1 max-w-xl text-sm leading-6 text-blue-900/80">
-                Check the items first.{" "}
-                {journey.fulfillmentMode === "self_pickup"
-                  ? "Share this code with store staff only after the order is physically in your hands."
-                  : "Share this code with the rider only after the order is physically in your hands."}
-              </p>
-            </div>
-          </div>
-          <div className="mt-5 rounded-lg border border-blue-200 bg-white px-6 py-4 text-center sm:mt-0 sm:min-w-48">
-            <p className="flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-blue-700">
-              <KeyRound className="h-3.5 w-3.5" />{" "}
-              {journey.fulfillmentMode === "self_pickup"
-                ? "Pickup OTP"
-                : "Delivery OTP"}
-            </p>
-            <p className="mt-1 font-mono text-3xl font-bold tracking-[0.25em] text-blue-950">
-              {journey.delivery.otp}
-            </p>
-          </div>
-        </section>
-      )}
-
-      {journey.fulfillmentMode === "self_pickup" &&
-        journey.pickupLocation &&
-        journey.delivery.status !== "delivered" && (
-          <section
-            className="rounded-xl border border-amber-200 bg-amber-50 p-5 sm:p-6"
-            aria-labelledby="pickup-location-heading"
-          >
-            <h2
-              id="pickup-location-heading"
-              className="font-semibold text-amber-950"
-            >
-              Pickup location
-            </h2>
-            <div className="mt-3 space-y-1 text-sm text-amber-900/80">
-              <p className="font-medium text-amber-950">
-                {journey.pickupLocation.name || "Retailer shop"}
-              </p>
-              <p>{journey.pickupLocation.address}</p>
-              {journey.pickupLocation.phone && (
-                <p>Call {journey.pickupLocation.phone}</p>
-              )}
-            </div>
-          </section>
-        )}
-
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
-        <section
-          className="overflow-hidden rounded-xl border border-slate-200 bg-white"
-          aria-labelledby="items-heading"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-            <h2 id="items-heading" className="font-semibold text-slate-950">
-              Order items
-            </h2>
-            <span className="text-sm text-slate-500">
-              {order.items.length} {order.items.length === 1 ? "item" : "items"}
-            </span>
-          </div>
-          <div className="divide-y divide-slate-100">
-            {order.items.map((item) => (
-              <div key={item.id} className="flex gap-4 p-5">
-                <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                  <Image
-                    src={item.productImage || "/placeholder-image.svg"}
-                    alt={item.productName}
-                    fill
-                    className="object-cover"
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-slate-900">
-                    {item.productName}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {item.productSize ? `${item.productSize} · ` : ""}
-                    {money.format(Number(item.unitPrice))} ×{" "}
-                    {item.modifiedQty ?? item.quantity}
-                  </p>
-                  {/* The shop accepted less than was ordered. */}
-                  {item.modifiedQty != null &&
-                  item.modifiedQty !== item.quantity ? (
-                    <p className="mt-1 text-xs font-medium text-amber-700">
-                      {item.modifiedQty === 0
-                        ? `Not available (you ordered ${item.quantity})`
-                        : `You ordered ${item.quantity}`}
-                    </p>
-                  ) : null}
-                </div>
-                <p className="shrink-0 font-semibold tabular-nums text-slate-900">
-                  {money.format(Number(item.totalPrice))}
-                </p>
-              </div>
-            ))}
-          </div>
-          <div className="border-t border-slate-200 bg-slate-50 p-5">
-            <div className="ml-auto max-w-sm space-y-2 text-sm">
-              <PriceRow
-                label="Subtotal"
-                value={money.format(Number(order.subtotal))}
-              />
-              <PriceRow
-                label={
-                  journey.fulfillmentMode === "self_pickup"
-                    ? "Pickup charge"
-                    : "Delivery"
-                }
-                value={
-                  Number(order.shippingCost) === 0
-                    ? "Free"
-                    : money.format(Number(order.shippingCost))
-                }
-              />
-              {Number(order.discount) > 0 && (
-                <PriceRow
-                  label="Discount"
-                  value={`−${money.format(Number(order.discount))}`}
-                />
-              )}
-              {Number(order.taxAmount) > 0 && (
-                <PriceRow
-                  label="VAT"
-                  value={money.format(Number(order.taxAmount))}
-                />
-              )}
-              {Number(order.otherCharge) > 0 && (
-                <PriceRow
-                  label="Other charge"
-                  value={money.format(Number(order.otherCharge))}
-                />
-              )}
-              <Separator />
-              <div className="flex items-center justify-between pt-1 text-base font-semibold text-slate-950">
-                <span>Total</span>
-                <span className="tabular-nums">
-                  {money.format(Number(order.total))}
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <aside className="space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="font-semibold text-slate-950">
-              {journey.fulfillmentMode === "self_pickup"
-                ? "Pickup details"
-                : "Delivery details"}
-            </h2>
-            <div className="mt-4 space-y-4 text-sm">
-              <div className="flex gap-3">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                <div className="text-slate-600">
-                  <p className="font-medium text-slate-900">
-                    {journey.fulfillmentMode === "self_pickup" &&
-                    journey.pickupLocation
-                      ? journey.pickupLocation.name || "Retailer shop"
-                      : order.shippingName}
-                  </p>
-                  <p className="mt-1 leading-6">
-                    {journey.fulfillmentMode === "self_pickup" &&
-                    journey.pickupLocation ? (
-                      journey.pickupLocation.address
-                    ) : (
-                      <>
-                        {order.shippingAddress}
-                        <br />
-                        {[
-                          order.shippingArea,
-                          order.shippingCity,
-                          order.shippingPostalCode,
-                        ]
-                          .filter(Boolean)
-                          .join(", ")}
-                      </>
-                    )}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 text-slate-600">
-                <Phone className="h-4 w-4 text-slate-400" />
-                {journey.fulfillmentMode === "self_pickup" &&
-                journey.pickupLocation?.phone
-                  ? journey.pickupLocation.phone
-                  : order.shippingPhone}
-              </div>
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="font-semibold text-slate-950">Payment</h2>
-            <p className="mt-2 text-sm text-slate-600">
-              {orderPaymentLabel(order)}
-            </p>
-          </div>
-          {order.customerNote && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
-              <h2 className="font-semibold text-slate-950">Your note</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-600">
-                {order.customerNote}
-              </p>
-            </div>
-          )}
-          {/* What the shop wrote when it accepted or rejected the order. */}
-          {order.adminNote && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
-              <h2 className="font-semibold text-slate-950">
-                Note from the shop
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-600">
+        <div className="space-y-4 p-4">
+          <div className="space-y-1 text-sm">
+            <p>{presentation.description}</p>
+            {/* What the shop wrote when it accepted or rejected the order. */}
+            {order.adminNote ? (
+              <p>
+                <span className="text-muted-foreground">Shop's note: </span>
                 {order.adminNote}
               </p>
+            ) : null}
+          </div>
+          <OrderFlowStepper
+            steps={getConsumerTrackingSteps(order, journey)}
+            variant="inline"
+            showTime
+            splitOnMobile
+          />
+        </div>
+      </Panel>
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <Panel
+          title="Items"
+          action={
+            <span className="text-xs text-muted-foreground">
+              {order.items.length} {order.items.length === 1 ? "item" : "items"}
+            </span>
+          }
+        >
+          <ul className="divide-y">
+            {items.map((item) => (
+              <OrderLine key={item.id} item={item} isOver={isOver} />
+            ))}
+          </ul>
+          <dl className="space-y-2 border-t bg-muted/40 p-4 text-sm">
+            <PriceRow label="Subtotal" value={formatPrice(order.subtotal)} />
+            <PriceRow
+              label={isPickup ? "Pickup charge" : "Delivery"}
+              value={
+                Number(order.shippingCost) === 0
+                  ? "Free"
+                  : formatPrice(order.shippingCost)
+              }
+            />
+            {Number(order.discount) > 0 ? (
+              <PriceRow
+                label="Discount"
+                value={`−${formatPrice(order.discount)}`}
+              />
+            ) : null}
+            {Number(order.taxAmount) > 0 ? (
+              <PriceRow label="VAT" value={formatPrice(order.taxAmount)} />
+            ) : null}
+            {Number(order.otherCharge) > 0 ? (
+              <PriceRow
+                label="Other charge"
+                value={formatPrice(order.otherCharge)}
+              />
+            ) : null}
+            <div className="flex justify-between border-t pt-2 text-base font-semibold">
+              <dt>Total</dt>
+              <dd className="tabular-nums">{formatPrice(order.total)}</dd>
             </div>
-          )}
-          {canReport && (
+          </dl>
+        </Panel>
+
+        <div className="space-y-4">
+          <Panel title="Order information">
+            <dl className="space-y-3 p-4 text-sm">
+              <InfoRow label="Order date">
+                {format(new Date(order.createdAt), "d MMM yyyy, h:mm a")}
+              </InfoRow>
+              {journey.store ? (
+                <InfoRow label="Shop" phone={journey.store.phone}>
+                  {journey.store.name}
+                </InfoRow>
+              ) : null}
+              {isPickup && journey.pickupLocation ? (
+                <InfoRow label="Pick up at">
+                  {journey.pickupLocation.address}
+                </InfoRow>
+              ) : (
+                <InfoRow label="Deliver to" phone={order.shippingPhone}>
+                  {order.shippingName}
+                  <span className="block font-normal text-muted-foreground">
+                    {deliveryAddress(order)}
+                  </span>
+                </InfoRow>
+              )}
+              {journey.delivery.riderName ? (
+                <InfoRow label="Rider" phone={journey.delivery.riderPhone}>
+                  {journey.delivery.riderName}
+                </InfoRow>
+              ) : null}
+              <InfoRow label="Payment">{orderPaymentLabel(order)}</InfoRow>
+              {order.customerNote ? (
+                <InfoRow label="Your note">{order.customerNote}</InfoRow>
+              ) : null}
+            </dl>
+          </Panel>
+
+          {canReport ? (
             <ReportIssueDialog
               open={reportOpen}
               onOpenChange={setReportOpen}
@@ -575,43 +324,132 @@ export function OrderDetailClient({
               onCommentChange={setReportComment}
               onSubmit={handleSubmitComplaint}
             />
-          )}
-        </aside>
+          ) : null}
+        </div>
       </div>
     </div>
   );
 }
 
-function DetailFact({
-  icon: Icon,
-  label,
-  value,
-  detail,
+function Panel({
+  title,
+  action,
+  children,
 }: {
-  icon: typeof FileText;
-  label: string;
-  value: string;
-  detail?: string;
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <div className="flex gap-3">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-blue-700">
-        <Icon className="h-4 w-4" />
-      </span>
-      <div className="min-w-0">
-        <p className="text-xs text-slate-500">{label}</p>
-        <p className="truncate text-sm font-medium text-slate-900">{value}</p>
-        {detail && <p className="text-xs text-slate-500">{detail}</p>}
+    <section className="overflow-hidden rounded-lg border bg-card">
+      <header className="flex min-h-11 items-center justify-between gap-3 border-b bg-muted/40 px-4 py-2">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+type OrderData = NonNullable<
+  ReturnType<typeof useOrderByNumber>["data"]
+>["order"];
+
+/** "Flat 5B, Section 11, Mirpur, Dhaka": the area and city only once. */
+function deliveryAddress(order: OrderData) {
+  const parts = [order.shippingAddress];
+  for (const part of [order.shippingArea, order.shippingCity]) {
+    if (part && !order.shippingAddress.includes(part)) parts.push(part);
+  }
+  return [parts.join(", "), order.shippingPostalCode]
+    .filter(Boolean)
+    .join(" - ");
+}
+
+function OrderLine({
+  item,
+  isOver,
+}: {
+  item: OrderData["items"][number];
+  /** Delivered, cancelled or returned: nothing left to hand over. */
+  isOver: boolean;
+}) {
+  const quantity = item.modifiedQty ?? item.quantity;
+  const empties = item.expectedEmptyPackQty;
+  return (
+    <li className="flex gap-3 p-4">
+      <div className="relative size-14 shrink-0 overflow-hidden rounded-md border bg-muted sm:size-16">
+        <Image
+          src={item.productImage || "/placeholder-image.svg"}
+          alt=""
+          fill
+          sizes="64px"
+          className="object-cover"
+        />
       </div>
+      <div className="min-w-0 flex-1 text-sm">
+        <div className="flex justify-between gap-3">
+          <p className="font-medium">{item.productName}</p>
+          <p className="shrink-0 font-semibold tabular-nums">
+            {formatPrice(item.totalPrice)}
+          </p>
+        </div>
+        <p className="mt-0.5 text-muted-foreground">
+          {consumerLineDetails(item)}
+        </p>
+        <p className="mt-0.5 text-muted-foreground tabular-nums">
+          {formatPrice(item.unitPrice)} × {quantity}
+        </p>
+        {/* The shop accepted less than was ordered. */}
+        {quantity !== item.quantity ? (
+          <p className="mt-1 text-xs font-medium text-amber-700">
+            {quantity === 0
+              ? `Not available (you ordered ${item.quantity})`
+              : `You ordered ${item.quantity}`}
+          </p>
+        ) : null}
+        {empties > 0 && !isOver ? (
+          <p className="mt-1 text-xs font-medium text-blue-700">
+            Give back {empties} empty {empties === 1 ? "cylinder" : "cylinders"}
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function InfoRow({
+  label,
+  phone,
+  children,
+}: {
+  label: string;
+  phone?: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-3">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="font-medium break-words">
+        {children}
+        {phone ? (
+          <a
+            href={`tel:${phone}`}
+            className="block w-fit font-normal text-primary hover:underline"
+          >
+            {phone}
+          </a>
+        ) : null}
+      </dd>
     </div>
   );
 }
 
 function PriceRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between text-slate-600">
-      <span>{label}</span>
-      <span className="tabular-nums text-slate-900">{value}</span>
+    <div className="flex justify-between">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -731,7 +569,6 @@ function ReportIssueDialog({
             Cancel
           </Button>
           <Button
-            className="bg-blue-700 hover:bg-blue-800"
             onClick={onSubmit}
             disabled={loading || description.length < 10}
           >

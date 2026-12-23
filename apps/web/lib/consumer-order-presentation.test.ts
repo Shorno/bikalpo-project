@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  consumerLineDetails,
+  getConsumerOrderPresentation,
+  getConsumerTrackingSteps,
+  mainOrderLine,
+} from "./consumer-order-presentation";
+
+const placed = new Date("2026-12-24T04:00:00Z");
+const cancelled = new Date("2026-12-24T05:00:00Z");
+const KEYS = [
+  "placed",
+  "confirmed",
+  "preparing",
+  "out_for_delivery",
+  "delivered",
+];
+const journey = (phase: string, reached: number) => ({
+  phase,
+  fulfillmentMode: null,
+  steps: KEYS.map((key, index) => ({
+    key,
+    state:
+      index < reached ? "complete" : index === reached ? "current" : "upcoming",
+    completedAt: index <= reached ? placed : null,
+  })),
+});
+const line = {
+  productName: "Omera LPG Cylinder",
+  productSize: "12 KG cylinder",
+  quantity: 1,
+  totalPrice: "2135.00",
+};
+
+test("an order the shop refused reads Not accepted, not Cancelled", () => {
+  const refused = { cancelKind: "rejected" };
+  const own = { cancelKind: null };
+  const over = journey("cancelled", 0);
+  assert.equal(
+    getConsumerOrderPresentation(refused, over).label,
+    "Not accepted",
+  );
+  assert.equal(getConsumerOrderPresentation(own, over).label, "Cancelled");
+});
+
+test("a cancelled order's tracking stops at the cancellation", () => {
+  const steps = getConsumerTrackingSteps(
+    { cancelKind: null, cancelledAt: cancelled },
+    journey("cancelled", 0),
+  );
+  assert.deepEqual(
+    steps.map((step) => [step.label, step.date, step.tone]),
+    [
+      ["Order placed", placed, "default"],
+      ["Cancelled", cancelled, "danger"],
+    ],
+  );
+});
+
+test("every step of a delivered order is done", () => {
+  const steps = getConsumerTrackingSteps({}, journey("delivered", 4));
+  assert.ok(steps.every((step) => step.completed));
+});
+
+test("a failed delivery marks the delivery step", () => {
+  const steps = getConsumerTrackingSteps({}, journey("delivery_issue", 3));
+  assert.equal(steps[3]?.tone, "warning");
+  assert.equal(steps[4]?.completed, false);
+});
+
+test("a cylinder says New or Exchange, other products say neither", () => {
+  const details = (extra: object) => consumerLineDetails({ ...line, ...extra });
+  assert.equal(
+    details({ cylinderSaleMode: "exchange", exchangeCreditAmount: "1500.00" }),
+    "12 KG cylinder · Exchange",
+  );
+  assert.equal(
+    details({ cylinderSaleMode: "new", exchangeCreditAmount: "1500.00" }),
+    "12 KG cylinder · New",
+  );
+  assert.equal(
+    details({
+      productSize: "Size 22 MM",
+      cylinderSaleMode: "new",
+      exchangeCreditAmount: "0.00",
+    }),
+    "Size 22 MM",
+  );
+});
+
+test("the product with the largest amount names the order", () => {
+  const clamp = {
+    ...line,
+    productName: "RFL Hose Clamp",
+    totalPrice: "80.00",
+  };
+  assert.equal(mainOrderLine([clamp, line])?.productName, "Omera LPG Cylinder");
+  assert.equal(mainOrderLine([]), null);
+});

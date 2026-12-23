@@ -41,6 +41,10 @@ export function AccountSidebar({ displayName, audience }: AccountSidebarProps) {
   const isToLetPath = isAlertPath || isBookingPath;
   const [toLetOpen, setToLetOpen] = useState(isToLetPath);
   const propertyNavigation = useToLetPropertyNavigation();
+  // The browser can know the session before the server's page is taken over,
+  // so the To-Let links wait for that.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const alertNotifications = useToLetAlertNotifications(propertyNavigation.isConsumer);
   const unreadAlerts = alertNotifications.data?.unreadCount ?? 0;
 
@@ -54,14 +58,14 @@ export function AccountSidebar({ displayName, audience }: AccountSidebarProps) {
       (section) => section.id === "rentals",
     );
 
-    if (rentalsSection && propertyNavigation.isConsumer) {
+    if (mounted && rentalsSection && propertyNavigation.isConsumer) {
       rentalsSection.items.push(
         ...createPropertyNavigationItems(propertyNavigation),
       );
     }
 
     return nextSections;
-  }, [audience, propertyNavigation]);
+  }, [audience, mounted, propertyNavigation]);
 
   const handleLogout = async () => {
     if (isLoggingOut) return;

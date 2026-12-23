@@ -68,7 +68,7 @@ export const consumerPhasePresentation: Record<
   placed: {
     label: "Order placed",
     description: "Your order is waiting for the store to confirm it.",
-    badgeClassName: "border-blue-200 bg-blue-50 text-blue-800",
+    badgeClassName: "border-zinc-200 bg-zinc-50 text-zinc-700",
   },
   confirmed: {
     label: "Store confirmed",
@@ -77,29 +77,29 @@ export const consumerPhasePresentation: Record<
   },
   preparing: {
     label: "Preparing",
-    description: "Your order is being invoiced and prepared for a rider.",
-    badgeClassName: "border-blue-200 bg-blue-50 text-blue-800",
+    description: "The store is getting your order ready.",
+    badgeClassName: "border-violet-200 bg-violet-50 text-violet-700",
   },
   out_for_delivery: {
     label: "Out for delivery",
-    description: "Your rider is on the way. Keep your delivery OTP ready.",
-    badgeClassName: "border-blue-200 bg-blue-50 text-blue-800",
+    description: "Your rider is on the way. Keep your delivery code ready.",
+    badgeClassName: "border-amber-200 bg-amber-50 text-amber-800",
   },
   delivered: {
     label: "Delivered",
-    description: "Your order was received and delivery was verified.",
+    description: "You received this order.",
     badgeClassName: "border-emerald-200 bg-emerald-50 text-emerald-800",
   },
   cancelled: {
     label: "Cancelled",
-    description: "This order was cancelled before delivery preparation began.",
+    description: "This order was cancelled. Nothing will be delivered.",
     badgeClassName: "border-red-200 bg-red-50 text-red-800",
   },
   delivery_issue: {
     label: "Delivery issue",
     description:
       "The delivery could not be completed. The store can arrange another attempt.",
-    badgeClassName: "border-amber-200 bg-amber-50 text-amber-900",
+    badgeClassName: "border-red-200 bg-red-50 text-red-800",
   },
   returned: {
     label: "Returned",
@@ -136,6 +136,102 @@ export function getConsumerPhasePresentationForMode(
     };
   }
   return base;
+}
+
+type PresentedOrder = {
+  cancelKind?: string | null;
+  cancelledAt?: Date | string | null;
+};
+type PresentedJourney = {
+  phase: string;
+  fulfillmentMode: ConsumerFulfillmentMode | null;
+};
+
+/** An order's status for its buyer. A store's refusal is not "Cancelled". */
+export function getConsumerOrderPresentation(
+  order: PresentedOrder,
+  journey: PresentedJourney,
+) {
+  if (journey.phase === "cancelled" && order.cancelKind === "rejected") {
+    return {
+      ...consumerPhasePresentation.cancelled,
+      label: "Not accepted",
+      description: "The store could not accept this order.",
+    };
+  }
+  return getConsumerPhasePresentationForMode(
+    journey.phase,
+    journey.fulfillmentMode,
+  );
+}
+
+/**
+ * The tracking steps for the shared order stepper. An order that ended early
+ * stops at what happened to it, without the steps it never reached.
+ */
+export function getConsumerTrackingSteps(
+  order: PresentedOrder,
+  journey: PresentedJourney & {
+    steps: { key: string; state: string; completedAt: Date | string | null }[];
+  },
+) {
+  const copy = getConsumerJourneySteps(journey.fulfillmentMode);
+  const ended = ["cancelled", "returned"].includes(journey.phase);
+  const steps = journey.steps
+    .filter((step) => !ended || step.state !== "upcoming")
+    .map((step) => {
+      const failed =
+        journey.phase === "delivery_issue" && step.state === "current";
+      return {
+        key: step.key,
+        label: copy.find((item) => item.key === step.key)?.label ?? step.key,
+        // The last step is done as soon as it is reached.
+        completed: step.state === "complete" || journey.phase === "delivered",
+        date: step.completedAt,
+        tone: failed ? ("warning" as const) : ("default" as const),
+      };
+    });
+  if (!ended) return steps;
+  return [
+    ...steps,
+    {
+      key: journey.phase,
+      label: getConsumerOrderPresentation(order, journey).label,
+      completed: true,
+      date: order.cancelledAt ?? null,
+      tone: "danger" as const,
+    },
+  ];
+}
+
+type OrderLine = {
+  productName: string;
+  productSize?: string | null;
+  cylinderSaleMode?: string | null;
+  exchangeCreditAmount?: string | number | null;
+  quantity: number;
+  modifiedQty?: number | null;
+  totalPrice: string | number;
+};
+
+/** "12 KG cylinder · Exchange": New is said only where Exchange was offered. */
+export function consumerLineDetails(line: OrderLine) {
+  const saleType =
+    line.cylinderSaleMode === "exchange"
+      ? "Exchange"
+      : Number(line.exchangeCreditAmount ?? 0) > 0
+        ? "New"
+        : null;
+  return [line.productSize, saleType].filter(Boolean).join(" · ");
+}
+
+/** The product that names an order in the list: its largest amount. */
+export function mainOrderLine<T extends OrderLine>(lines: readonly T[]) {
+  return lines.reduce<T | null>(
+    (main, line) =>
+      !main || Number(line.totalPrice) > Number(main.totalPrice) ? line : main,
+    null,
+  );
 }
 
 export function isTerminalConsumerPhase(phase: string) {

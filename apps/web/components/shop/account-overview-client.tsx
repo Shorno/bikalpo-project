@@ -21,7 +21,7 @@ import {
   useProfile,
 } from "@/hooks/use-customer-api";
 import { useToLetPropertyNavigation } from "@/hooks/use-to-let-property-api";
-import { getConsumerPhasePresentationForMode } from "@/lib/consumer-order-presentation";
+import { getConsumerOrderPresentation } from "@/lib/consumer-order-presentation";
 import { formatPrice } from "@/utils/currency";
 
 export function AccountOverviewClient({
@@ -373,10 +373,7 @@ function RecentOrderRow({
 }: {
   order: NonNullable<ReturnType<typeof useMyOrders>["data"]>["orders"][number];
 }) {
-  const presentation = getConsumerPhasePresentationForMode(
-    order.journey.phase,
-    order.journey.fulfillmentMode,
-  );
+  const presentation = getConsumerOrderPresentation(order, order.journey);
 
   return (
     <Link

@@ -297,7 +297,7 @@ async function loadConsumerOrderJourney(orderData: typeof order.$inferSelect) {
       })
     : null;
 
-  return buildConsumerOrderJourney({
+  const journey = buildConsumerOrderJourney({
     order: orderData,
     invoices: orderInvoices,
     deliveryLinks,
@@ -309,6 +309,16 @@ async function loadConsumerOrderJourney(orderData: typeof order.$inferSelect) {
         }
       : null,
   });
+  return {
+    ...journey,
+    /** The shop that sells the order. */
+    store: shopProfile
+      ? {
+          name: shopProfile.shopName || shopProfile.name,
+          phone: shopProfile.phoneNumber,
+        }
+      : null,
+  };
 }
 
 type RetailerCartInventoryKey = {

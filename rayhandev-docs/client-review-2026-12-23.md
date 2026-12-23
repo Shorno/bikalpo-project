@@ -66,6 +66,11 @@ Build it in this order, each step tested with a real order before the next:
 
 **Watch out:** Profit & Loss and Balance Sheet already add up sales straight from orders. Once sales also post to finance, they would count twice unless both reports change in the same step (`profit-loss.ts:230-322`, `balance-sheet.ts:447-625`). W POS hit this before.
 
+### My Orders (item 8)
+
+Built 24 December. See
+[changes-2026-12-24-item-8](changes-2026-12-24-item-8/README.md).
+
 ### Detail pages to check (item 9)
 
 - [x] R: Purchase Orders, Purchase Return, Purchase Estimate, Order List, Delivery, Sales, Sales Return

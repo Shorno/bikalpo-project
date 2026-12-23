@@ -1,151 +1,98 @@
 "use client";
 
 import type { OrderWithItems } from "@bikalpo-project/db/schema";
-import { CheckCircle, Clock, List, Package, XCircle } from "lucide-react";
+import { useState } from "react";
+import {
+  LIST_PAGE_SIZE,
+  ListFooter,
+} from "@/components/features/lists/list-footer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { OrderCard } from "./order-card";
-
-interface OrderTabsProps {
-  orders: ConsumerOrder[];
-}
 
 export type ConsumerOrder = OrderWithItems & {
   journey: {
     phase: string;
     fulfillmentMode: "internal_delivery" | "self_pickup" | null;
-    pickupLocation: {
-      name: string | null;
-      address: string;
-      phone: string | null;
-    } | null;
   };
 };
 
-function filterOrders(orders: ConsumerOrder[], status: string) {
-  switch (status) {
-    case "pending":
-      return orders.filter((order) => order.journey.phase === "placed");
-    case "active":
-      return orders.filter((order) =>
-        [
-          "confirmed",
-          "preparing",
-          "out_for_delivery",
-          "delivery_issue",
-        ].includes(order.journey.phase),
-      );
-    case "delivered":
-      return orders.filter((order) => order.journey.phase === "delivered");
-    case "cancelled":
-      return orders.filter((order) =>
-        ["cancelled", "returned"].includes(order.journey.phase),
-      );
-    case "all":
-    default:
-      return orders;
-  }
-}
+const TABS = [
+  { key: "all", label: "All", phases: null },
+  { key: "pending", label: "Pending", phases: ["placed"] },
+  {
+    key: "active",
+    label: "Active",
+    phases: ["confirmed", "preparing", "out_for_delivery", "delivery_issue"],
+  },
+  { key: "delivered", label: "Delivered", phases: ["delivered"] },
+  { key: "closed", label: "Closed", phases: ["cancelled", "returned"] },
+] as const;
 
-function OrdersList({ orders }: { orders: ConsumerOrder[] }) {
-  if (orders.length === 0) {
-    return (
-      <div className="bg-white rounded-lg border border-gray-200 p-8 text-center">
-        <p className="text-gray-500">No orders found</p>
-      </div>
-    );
-  }
+type Tab = (typeof TABS)[number];
+
+const ordersIn = (orders: ConsumerOrder[], { phases }: Tab) =>
+  phases
+    ? orders.filter((order) =>
+        (phases as readonly string[]).includes(order.journey.phase),
+      )
+    : orders;
+
+/** My Orders: one list, newest first, with a tab for each group of stages. */
+export function OrderTabs({ orders }: { orders: ConsumerOrder[] }) {
+  const [active, setActive] = useState<string>("all");
+  const [page, setPage] = useState(1);
+  const tab = TABS.find((item) => item.key === active) ?? TABS[0];
+  const shown = ordersIn(orders, tab);
 
   return (
-    <div className="space-y-4">
-      {orders.map((order) => (
-        <OrderCard key={order.id} order={order} />
-      ))}
-    </div>
-  );
-}
-
-export function OrderTabs({ orders }: OrderTabsProps) {
-  const counts = {
-    all: orders.length,
-    pending: filterOrders(orders, "pending").length,
-    active: filterOrders(orders, "active").length,
-    delivered: filterOrders(orders, "delivered").length,
-    cancelled: filterOrders(orders, "cancelled").length,
-  };
-
-  return (
-    <Tabs defaultValue="all" className="w-full">
-      <TabsList className="w-full grid grid-cols-5 h-auto p-1 bg-muted/50 mb-6">
-        <TabsTrigger
-          value="all"
-          className="flex items-center gap-1.5 py-2.5 data-[state=active]:shadow-sm"
-        >
-          <List className="size-4" />
-          <span className="hidden sm:inline">All</span>
-          <span className="text-xs px-1.5 py-0.5 rounded-full bg-muted-foreground/20">
-            {counts.all}
-          </span>
-        </TabsTrigger>
-        <TabsTrigger
-          value="pending"
-          className="flex items-center gap-1.5 py-2.5 data-[state=active]:shadow-sm text-yellow-600 dark:text-yellow-400"
-        >
-          <Clock className="size-4" />
-          <span className="hidden sm:inline">Pending</span>
-          <span className="text-xs px-1.5 py-0.5 rounded-full bg-muted-foreground/20">
-            {counts.pending}
-          </span>
-        </TabsTrigger>
-        <TabsTrigger
-          value="active"
-          className="flex items-center gap-1.5 py-2.5 data-[state=active]:shadow-sm text-emerald-600 dark:text-emerald-400"
-        >
-          <Package className="size-4" />
-          <span className="hidden sm:inline">Active</span>
-          <span className="text-xs px-1.5 py-0.5 rounded-full bg-muted-foreground/20">
-            {counts.active}
-          </span>
-        </TabsTrigger>
-        <TabsTrigger
-          value="delivered"
-          className="flex items-center gap-1.5 py-2.5 data-[state=active]:shadow-sm text-green-600 dark:text-green-400"
-        >
-          <CheckCircle className="size-4" />
-          <span className="hidden sm:inline">Delivered</span>
-          <span className="text-xs px-1.5 py-0.5 rounded-full bg-muted-foreground/20">
-            {counts.delivered}
-          </span>
-        </TabsTrigger>
-        <TabsTrigger
-          value="cancelled"
-          className="flex items-center gap-1.5 py-2.5 data-[state=active]:shadow-sm text-red-600 dark:text-red-400"
-        >
-          <XCircle className="size-4" />
-          <span className="hidden sm:inline">Closed</span>
-          <span className="text-xs px-1.5 py-0.5 rounded-full bg-muted-foreground/20">
-            {counts.cancelled}
-          </span>
-        </TabsTrigger>
+    <Tabs
+      value={active}
+      onValueChange={(next) => {
+        setActive(next);
+        setPage(1);
+      }}
+      className="gap-3"
+    >
+      <TabsList className="h-10 w-full sm:w-fit">
+        {TABS.map((item) => (
+          <TabsTrigger
+            key={item.key}
+            value={item.key}
+            className="gap-1 px-1.5 text-xs sm:px-3 sm:text-sm"
+          >
+            {item.label}
+            <span className="text-muted-foreground tabular-nums">
+              {ordersIn(orders, item).length}
+            </span>
+          </TabsTrigger>
+        ))}
       </TabsList>
 
-      <TabsContent value="all">
-        <OrdersList orders={filterOrders(orders, "all")} />
-      </TabsContent>
-
-      <TabsContent value="pending">
-        <OrdersList orders={filterOrders(orders, "pending")} />
-      </TabsContent>
-
-      <TabsContent value="active">
-        <OrdersList orders={filterOrders(orders, "active")} />
-      </TabsContent>
-
-      <TabsContent value="delivered">
-        <OrdersList orders={filterOrders(orders, "delivered")} />
-      </TabsContent>
-
-      <TabsContent value="cancelled">
-        <OrdersList orders={filterOrders(orders, "cancelled")} />
+      <TabsContent
+        value={tab.key}
+        className="overflow-hidden rounded-lg border bg-card"
+      >
+        {shown.length === 0 ? (
+          <p className="p-10 text-center text-sm text-muted-foreground">
+            {tab.key === "all"
+              ? "You have not ordered anything yet."
+              : "No orders here."}
+          </p>
+        ) : (
+          <ul className="divide-y">
+            {shown
+              .slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE)
+              .map((order) => (
+                <OrderCard key={order.id} order={order} />
+              ))}
+          </ul>
+        )}
+        <ListFooter
+          page={page}
+          total={shown.length}
+          noun="order"
+          onPageChange={setPage}
+        />
       </TabsContent>
     </Tabs>
   );

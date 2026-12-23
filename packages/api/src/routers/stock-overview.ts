@@ -164,7 +164,12 @@ function getVariantMeasureInfo(input: {
         return { quantityPerPack: 1, quantityUnit: normalizedUnit || "KG", isLoose: true };
     }
 
-    if (isLpgContext) {
+    // Regulators, hoses and stoves are LPG products too, sold by the unit. A
+    // "unit" with a weight in its name is a cylinder saved the older way.
+    const isAccessory =
+        packType === "unit" &&
+        parseLabelMeasure(input.unitLabel)?.quantityUnit !== "KG";
+    if (isLpgContext && !isAccessory) {
         return { quantityPerPack: 1, quantityUnit: "CYLINDER", isLoose: false };
     }
 

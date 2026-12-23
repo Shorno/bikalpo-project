@@ -38,14 +38,7 @@ export function OrdersClient() {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">My Orders</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          Track and manage your orders
-        </p>
-      </div>
-
+      <h1 className="text-xl font-semibold tracking-tight">My Orders</h1>
       <OrderTabs orders={orders} />
     </div>
   );
