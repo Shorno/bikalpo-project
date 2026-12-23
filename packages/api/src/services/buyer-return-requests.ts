@@ -25,6 +25,7 @@ import {
   orderLineProductCode,
   orderLineSize,
 } from "../routers/helpers/product-codes";
+import { dhakaDateString } from "../utils/date";
 import {
   allocateReturnSettlement,
   computeInvoiceLineLeft,
@@ -890,7 +891,7 @@ export async function getBuyerReturnRequest(input: {
     returnId: row.id,
     returnNumber: returnNumber(row.id, row.createdAt),
     returnRef: row.returnRef ?? returnNumber(row.id, row.createdAt),
-    returnDate: row.returnDate ?? row.createdAt.toISOString().slice(0, 10),
+    returnDate: row.returnDate ?? dhakaDateString(row.createdAt),
     status: row.status,
     reason: row.reason,
     notes: row.notes,
@@ -1311,13 +1312,18 @@ export async function getSellerBuyerReturnRequest(input: {
   });
   const buyer = await db.query.user.findFirst({
     where: eq(user.id, row.userId),
-    columns: { name: true, shopName: true, phoneNumber: true },
+    columns: {
+      name: true,
+      shopName: true,
+      warehouseName: true,
+      phoneNumber: true,
+    },
   });
   return {
     returnId: row.id,
     returnNumber: returnNumber(row.id, row.createdAt),
     returnRef: row.returnRef ?? returnNumber(row.id, row.createdAt),
-    returnDate: row.returnDate ?? row.createdAt.toISOString().slice(0, 10),
+    returnDate: row.returnDate ?? dhakaDateString(row.createdAt),
     status: row.status,
     reason: row.reason,
     notes: row.notes,
@@ -1329,7 +1335,8 @@ export async function getSellerBuyerReturnRequest(input: {
       : null,
     adminNotes: row.adminNotes,
     buyer: {
-      name: buyer?.shopName || buyer?.name || "Customer",
+      name:
+        buyer?.warehouseName || buyer?.shopName || buyer?.name || "Customer",
       phone: buyer?.phoneNumber ?? null,
     },
     reference: publicCatalog(catalog),
@@ -1368,10 +1375,13 @@ export async function listPendingBuyerReturnRequests(warehouseId: string) {
   const names = await db.query.user.findMany({
     where: (table, { inArray: within }) =>
       within(table.id, rows.map((row) => row.buyerId)),
-    columns: { id: true, name: true, shopName: true },
+    columns: { id: true, name: true, shopName: true, warehouseName: true },
   });
   const buyerNames = new Map(
-    names.map((row) => [row.id, row.shopName || row.name]),
+    names.map((row) => [
+      row.id,
+      row.warehouseName || row.shopName || row.name,
+    ]),
   );
 
   return rows.map((row) => ({

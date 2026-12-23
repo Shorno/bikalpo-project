@@ -23,6 +23,8 @@ export type OrderRow = {
   status: string;
   /** Who cancelled (client rules 2026-12-20); null on older orders. */
   cancelKind?: string | null;
+  /** Submitted … Delivered, as the order's own page shows it. */
+  stage?: string | null;
   itemCount: number;
   /** Units ordered (edited quantity where the wholesaler changed it). */
   quantity: number;
@@ -76,6 +78,16 @@ function statusBadge(order: OrderRow) {
       label: "Buyer review",
       className: "border-orange-200 bg-orange-50 text-orange-700",
       icon: AlertCircle,
+    };
+  // One invoice delivered, another still to go.
+  if (
+    order.stage === "delivering" &&
+    (order.status === "invoiced" || order.status === "partially_invoiced")
+  )
+    return {
+      label: "Delivering",
+      className: "border-blue-200 bg-blue-50 text-blue-700",
+      icon: Truck,
     };
   if (
     order.status === "delivered" ||

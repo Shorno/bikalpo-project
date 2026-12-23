@@ -38,12 +38,16 @@ type StatusFilter =
   | "partially_invoiced"
   | "invoiced"
   | "processing"
+  | "delivering"
+  | "delivered"
+  | "cancelled"
+  | "cancel_order"
   | "rejected";
 
 /**
  * Order-type tabs. Salesman holds orders from customers with a salesman
- * assigned (client rule 2026-12-12); Estimate and Pre-Order stay off until
- * those flows exist.
+ * assigned (client rule 2026-12-12); Pre-Order stays off until that flow
+ * exists.
  */
 const sourceConfig: {
   key: Source;
@@ -54,7 +58,7 @@ const sourceConfig: {
   { key: "all", label: "All", emoji: "📦", enabled: true },
   { key: "direct", label: "Direct", emoji: "🔴", enabled: true },
   { key: "salesman", label: "Salesman", emoji: "🔵", enabled: true },
-  { key: "estimate", label: "Estimate", emoji: "🟣", enabled: false },
+  { key: "estimate", label: "Estimate", emoji: "🟣", enabled: true },
   { key: "pre_order", label: "Pre-Order", emoji: "🟡", enabled: false },
 ];
 
@@ -65,6 +69,10 @@ const STATUSES = [
   { id: "partially_invoiced", name: "Invoiced (Partial)" },
   { id: "invoiced", name: "Invoiced" },
   { id: "processing", name: "Processing" },
+  { id: "delivering", name: "Delivering" },
+  { id: "delivered", name: "Delivered" },
+  { id: "cancelled", name: "Cancelled" },
+  { id: "cancel_order", name: "Cancel Order" },
   { id: "rejected", name: "Rejected" },
 ];
 

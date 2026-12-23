@@ -65,9 +65,9 @@ export function EstimateStatusBadge({
   );
 }
 
-/** The phone list shows the ID without its "EST-" prefix, as POs do. */
+/** "261224-M5OH" on the phone list: the end is what tells two apart. */
 export function shortEstimateId(estimateNumber: string) {
-  return estimateNumber.replace(/^[A-Z]+-/, "");
+  return estimateNumber.replace(/^[A-Z]+-(20)?/, "");
 }
 
 /** Column widths of the phone list: the same as the Purchase Order list. */

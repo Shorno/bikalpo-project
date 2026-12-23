@@ -254,7 +254,8 @@ export async function listPurchaseOrders(
     db
       .selectDistinct({ warehouseId: order.warehouseId })
       .from(order)
-      .where(openPurchaseOrders(buyer)),
+      // Cancelled orders are listed too, so their suppliers need a name.
+      .where(listedPurchaseOrders(buyer)),
   ]);
 
   const orderIds = orders.map((row) => row.id);

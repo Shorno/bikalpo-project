@@ -234,9 +234,12 @@ export function purchaseOrderTracking(
       key: "delivered",
       label: "Delivered",
       completed: reached >= 4,
+      // No time while another invoice is still to be delivered.
       date:
-        toDate(order.deliveredAt) ??
-        latest(deliveredInvoices.map((invoice) => invoice.deliveredAt)),
+        reached >= 4
+          ? (toDate(order.deliveredAt) ??
+            latest(deliveredInvoices.map((invoice) => invoice.deliveredAt)))
+          : null,
     },
   ];
   steps = withCancelStep(order, invoices, steps);

@@ -249,7 +249,13 @@ async function orderInvoiceDetail(
       },
       order: true,
       customer: {
-        columns: { id: true, name: true, phoneNumber: true, shopName: true },
+        columns: {
+          id: true,
+          name: true,
+          phoneNumber: true,
+          shopName: true,
+          warehouseName: true,
+        },
       },
     },
   });
@@ -340,7 +346,11 @@ async function orderInvoiceDetail(
   const buyer =
     owner.kind === "warehouse"
       ? {
-          name: customer?.shopName || customer?.name || orderData.shippingName,
+          name:
+            customer?.warehouseName ||
+            customer?.shopName ||
+            customer?.name ||
+            orderData.shippingName,
           phone: customer?.phoneNumber || orderData.shippingPhone,
         }
       : {

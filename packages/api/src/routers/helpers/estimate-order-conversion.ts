@@ -308,6 +308,7 @@ export async function convertEstimateToB2bOrder(input: {
             ? { discount: Number(estimateData.discountPercent) }
             : null,
         total: estimateData.total,
+        dueAmount: estimateData.total,
         shippingCost: "0",
         status: "pending",
         paymentStatus: "pending",

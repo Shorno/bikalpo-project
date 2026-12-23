@@ -330,6 +330,7 @@ export const warehouseSalesRouter = {
 						customerName: user.name,
 						customerPhone: user.phoneNumber,
 						shopName: user.shopName,
+						warehouseName: user.warehouseName,
 					})
 					.from(invoice)
 					.innerJoin(order, eq(invoice.orderId, order.id))
@@ -469,7 +470,11 @@ export const warehouseSalesRouter = {
 					id: row.id,
 					invoiceNumber: row.invoiceNumber,
 					date: row.createdAt,
-					customerName: row.shopName || row.customerName || row.shippingName,
+					customerName:
+						row.warehouseName ||
+						row.shopName ||
+						row.customerName ||
+						row.shippingName,
 					customerPhone: row.customerPhone || row.shippingPhone,
 					type: source,
 					typeLabel: getOrderSourceLabel(row.orderSource),

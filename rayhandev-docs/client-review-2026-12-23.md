@@ -68,8 +68,11 @@ Build it in this order, each step tested with a real order before the next:
 
 ### Detail pages to check (item 9)
 
-- [ ] R: Purchase Orders, Purchase Return, Purchase Estimate, Order List, Delivery, Sales, Sales Return
-- [ ] W: Purchase Orders, Purchase Return, Purchase Estimate, Order List, Invoicing, Sales, Sales Return, Sales Estimate
+- [x] R: Purchase Orders, Purchase Return, Purchase Estimate, Order List, Delivery, Sales, Sales Return
+- [x] W: Purchase Orders, Purchase Return, Purchase Estimate, Order List, Invoicing, Sales, Sales Return, Sales Estimate
+
+Done 24 December: 12 mistakes fixed, 5 questions for Rony. See
+[changes-2026-12-24-item-9](changes-2026-12-24-item-9/README.md).
 
 On each: top filters, footer, then open one row and compare ID, date, customer, items, quantity, amount, paid, due and status with the real order.
 

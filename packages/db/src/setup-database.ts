@@ -54,6 +54,11 @@ async function main() {
     const covered = journal.entries.slice(0, last + 1);
 
     await client.query("begin");
+    // The app saves and reads every time as UTC. PostgreSQL takes the time zone
+    // of the PC it is installed on, which would put new rows hours ahead.
+    await client.query(
+      `do $$ begin execute format('alter database %I set timezone to %L', current_database(), 'UTC'); end $$`,
+    );
     for (const name of SEQUENCES) {
       await client.query(`create sequence "public"."${name}"`);
     }

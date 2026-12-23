@@ -7,6 +7,7 @@ import {
   orderLineSaleType,
   orderLineSize,
 } from "../routers/helpers/product-codes";
+import { dhakaDateString } from "../utils/date";
 
 /**
  * Returns listed per invoice (client 2026-12-18), on both sides of a
@@ -73,7 +74,7 @@ async function partyNames(ids: string[]) {
 }
 
 export function returnNumber(id: number, createdAt: Date) {
-  const day = createdAt.toISOString().slice(2, 10).replaceAll("-", "");
+  const day = dhakaDateString(createdAt).slice(2).replaceAll("-", "");
   return `RET-${day}-${String(id).padStart(5, "0")}`;
 }
 

@@ -200,6 +200,7 @@ import {
   listPurchaseOrders,
   purchaseOrderSummary,
   purchaseOverview,
+  stageCondition,
 } from "./helpers/purchase-order-board";
 import {
   proofSchema,
@@ -207,7 +208,10 @@ import {
   savePurchaseOrderNotes,
 } from "./helpers/purchase-order-notes";
 import { sellerCodes } from "./customer-pages";
-import { PURCHASE_ORDER_LIST_STATUSES } from "./helpers/purchase-order-stage";
+import {
+  PURCHASE_ORDER_LIST_STATUSES,
+  purchaseOrderStage,
+} from "./helpers/purchase-order-stage";
 import {
   buildOrderPricingSummary,
   orderChargeEntriesSchema,
@@ -2810,6 +2814,10 @@ const orderOverviewStatusInput = z
     "partially_invoiced",
     "invoiced",
     "processing",
+    "delivering",
+    "delivered",
+    "cancelled",
+    "cancel_order",
     "rejected",
   ])
   .default("all");
@@ -2865,13 +2873,31 @@ function getOrderStatusCondition(
     case "ready_for_dispatch":
       return eq(order.status, "ready_for_dispatch");
     case "partially_invoiced":
-      return eq(order.status, "partially_invoiced");
+      return and(
+        eq(order.status, "partially_invoiced"),
+        stageCondition("invoiced"),
+      )!;
     case "invoiced":
-      return eq(order.status, "invoiced");
+      return and(eq(order.status, "invoiced"), stageCondition("invoiced"))!;
     case "processing":
       return eq(order.status, "processing");
+    // An invoice is on its way or delivered and the order is not finished.
+    case "delivering":
+      return and(
+        inArray(order.status, ["invoiced", "partially_invoiced"]),
+        stageCondition("delivering"),
+      )!;
+    case "delivered":
+      return eq(order.status, "delivered");
+    case "cancelled":
+    case "cancel_order":
+      return and(eq(order.status, "cancelled"), eq(order.cancelKind, status))!;
+    // Orders cancelled before the kind was saved read "Rejected" on the list.
     case "rejected":
-      return eq(order.status, "cancelled");
+      return and(
+        eq(order.status, "cancelled"),
+        or(isNull(order.cancelKind), eq(order.cancelKind, "rejected")),
+      )!;
     default:
       return null;
   }
@@ -3257,6 +3283,10 @@ const orderQueries = {
       const invoiceByOrderId = new Map(
         orderInvoices.map((item) => [item.orderId, item]),
       );
+      const invoicesByOrderId = Map.groupBy(
+        orderInvoices,
+        (item) => item.orderId,
+      );
       const deliveryByInvoiceId = new Map(
         deliveryLinks.map((item) => [item.invoiceId, item]),
       );
@@ -3304,6 +3334,8 @@ const orderQueries = {
               !!o.modifiedByWarehouseAt &&
               !o.modificationAcceptedAt &&
               o.status !== "cancelled",
+            // The stage the order's own page shows, from all its invoices.
+            stage: purchaseOrderStage(o.status, invoicesByOrderId.get(o.id)),
             invoicePrepared: !!rowInvoice,
             invoiceNumber: rowInvoice?.invoiceNumber ?? null,
             invoiceDeliveryStatus: rowInvoice?.deliveryStatus ?? null,
@@ -3422,6 +3454,7 @@ const orderQueries = {
                 id: true,
                 estimateNumber: true,
                 discountPercent: true,
+                discountType: true,
               },
             })
           : null;
@@ -3921,6 +3954,7 @@ const orderQueries = {
               ),
               columns: {
                 discountPercent: true,
+                discountType: true,
               },
             })
           : null;
@@ -4183,6 +4217,7 @@ const orderQueries = {
           status: normalizedStatus,
           finished,
           orderStatus: orderRow.status,
+          total: orderRow.total,
           createdAt: orderRow.createdAt,
           readyAt: orderRow.readyAt,
           customer: {

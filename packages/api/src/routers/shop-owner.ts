@@ -377,7 +377,10 @@ function enrichPurchaseOrderItemsFulfillment<
 >(items: TItem[] | null | undefined) {
   return (items || []).map((item) => ({
     ...item,
-    supplyModeLabel: getFulfillmentModeLabel(item.supplyMode),
+    // An estimate's order has no unit until the wholesaler accepts it.
+    supplyModeLabel: item.supplyMode
+      ? getFulfillmentModeLabel(item.supplyMode)
+      : null,
   }));
 }
 

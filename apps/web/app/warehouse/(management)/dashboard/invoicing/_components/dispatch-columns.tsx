@@ -15,6 +15,8 @@ export type DispatchOrderRow = {
   status: DispatchStatus;
   /** Every invoice delivered, or cancelled/returned after invoicing. */
   finished?: boolean;
+  /** With delivery and other charges, as on the Order List. */
+  total: string;
   createdAt: string | Date;
   readyAt: string | Date | null;
   customer: {
@@ -154,11 +156,11 @@ export function getDispatchColumns(
       cell: ({ row }) => (
         <span className={cn(cell, "text-right tabular-nums")}>
           {isMobile
-            ? Number(row.original.progress.approvedTotal || 0).toLocaleString(
+            ? Number(row.original.total || 0).toLocaleString(
                 "en-IN",
                 { maximumFractionDigits: 0 },
               )
-            : money(row.original.progress.approvedTotal)}
+            : money(row.original.total)}
         </span>
       ),
     },

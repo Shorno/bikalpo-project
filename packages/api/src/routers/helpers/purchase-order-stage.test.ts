@@ -75,6 +75,8 @@ test("tracking marks an edited acceptance; Delivered has no partial state", () =
   assert.equal(steps[1]?.tone, "warning");
   assert.equal(steps[2]?.date?.toISOString(), "2026-03-26T11:40:00.000Z");
   assert.equal(steps[3]?.date?.toISOString(), "2026-03-27T15:06:00.000Z");
+  // The second invoice is still to go, so no delivered time yet.
+  assert.equal(steps[4]?.date, null);
 });
 
 test("a partly invoiced order reads Invoiced (Partial)", () => {

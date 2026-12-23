@@ -61,7 +61,10 @@ export function buildOrderPricingSummary({
     chargeRates: OrderChargeRates | null;
   };
   approvedSubtotal: number;
-  sourceEstimate?: { discountPercent: string | null } | null;
+  sourceEstimate?: {
+    discountPercent: string | null;
+    discountType?: "percent" | "amount" | null;
+  } | null;
   /** The seller's entries while confirming; otherwise the stored ones. */
   charges?: OrderChargeEntries;
 }) {
@@ -76,13 +79,18 @@ export function buildOrderPricingSummary({
     discount:
       rates.discount !== undefined
         ? { mode: "percent", value: rates.discount }
-        : {
-            mode: "percent",
-            value: Math.max(
-              0,
-              getOrderDiscountPercent(orderData, sourceEstimate),
-            ),
-          },
+        : // A Taka discount on the estimate stays that Taka: its rounded %
+          // comes back a few poisha off (৳200 as ৳199.91).
+          orderData.orderSource === "estimate" &&
+            sourceEstimate?.discountType === "amount"
+          ? { mode: "amount", value: storedDiscount }
+          : {
+              mode: "percent",
+              value: Math.max(
+                0,
+                getOrderDiscountPercent(orderData, sourceEstimate),
+              ),
+            },
     vat:
       rates.vat !== undefined
         ? { mode: "percent", value: rates.vat }
