@@ -27,6 +27,7 @@ import {
   type StorefrontProduct,
   StorefrontProductCard,
 } from "@/components/storefront/storefront-product-card";
+import { StoreOfferNotes } from "@/components/storefront/store-offer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -103,6 +104,7 @@ function buildStoreCards(products: PreviewProduct[]): StoreCard[] {
             quantitySelectorLabel: null,
             retailPrice: String(variant.retailPrice ?? 0),
             availableQty: String(variant.availableQty ?? 0),
+            offer: variant.offer,
           })),
         },
       });
@@ -161,7 +163,7 @@ export default function MyStorePage() {
     );
   }
 
-  const { store, categories } = data;
+  const { store, categories, offerNotes } = data;
   const customerPreviewUrl = store.slug
     ? getShopStorefrontUrl(store.slug, { previewMode: true })
     : null;
@@ -338,6 +340,9 @@ export default function MyStorePage() {
           </div>
         </div>
       </Card>
+
+      {/* What the public store says about offers no card can show. */}
+      <StoreOfferNotes notes={offerNotes} />
 
       {/* ── Category Navigation ── */}
       {categories.length > 0 && (

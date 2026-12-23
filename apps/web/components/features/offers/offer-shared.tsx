@@ -35,7 +35,19 @@ export function offerApi(portal: OfferPortal) {
   return OFFER_PORTALS[portal].api;
 }
 
-export type OfferStatus = "active" | "scheduled" | "expired" | "draft";
+export const OFFER_STATUS_LABEL = {
+  active: "Active",
+  scheduled: "Scheduled",
+  // Every use is taken; a higher limit runs the offer again.
+  limit_reached: "Limit reached",
+  expired: "Expired",
+  draft: "Draft",
+} as const;
+export type OfferStatus = keyof typeof OFFER_STATUS_LABEL;
+/** The status filter's choices; FilterSelect adds "All" itself. */
+export const OFFER_STATUS_OPTIONS = (
+  Object.keys(OFFER_STATUS_LABEL) as OfferStatus[]
+).map((id) => ({ id, name: OFFER_STATUS_LABEL[id] }));
 export type OfferType = "percentage" | "flat" | "buy_x_get_y";
 type ApplyTo = "product" | "category" | "all_products";
 type TargetType = "all_customers" | "specific_customers" | "area";
@@ -846,16 +858,17 @@ export function FieldLabel({ children }: { children: ReactNode }) {
   );
 }
 
-export function OfferStatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
+export function OfferStatusBadge({ status }: { status: OfferStatus }) {
+  const styles: Record<OfferStatus, string> = {
     active: "border-blue-200 bg-blue-50 text-blue-700",
     scheduled: "border-sky-200 bg-sky-50 text-sky-700",
+    limit_reached: "border-red-200 bg-red-50 text-red-700",
     expired: "border-zinc-200 bg-zinc-100 text-zinc-600",
     draft: "border-amber-200 bg-amber-50 text-amber-700",
   };
   return (
-    <Badge variant="outline" className={cn("capitalize", styles[status])}>
-      {status}
+    <Badge variant="outline" className={styles[status]}>
+      {OFFER_STATUS_LABEL[status]}
     </Badge>
   );
 }

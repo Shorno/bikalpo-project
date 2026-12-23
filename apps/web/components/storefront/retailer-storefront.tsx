@@ -1,14 +1,11 @@
 "use client";
 
 import {
-  ChevronLeft,
-  ChevronRight,
   Clock3,
   Filter,
   Flag,
   Heart,
   MapPin,
-  Megaphone,
   Package,
   Phone,
   RotateCcw,
@@ -197,124 +194,6 @@ export function StoreHeader({
         </div>
       </div>
     </header>
-  );
-}
-
-export interface StorefrontOffer {
-  id: number;
-  name: string;
-  summary: string;
-}
-
-export function StorefrontOfferBanner({
-  offers,
-}: {
-  offers: StorefrontOffer[];
-}) {
-  const [activeIndex, setActiveIndex] = useState(0);
-  if (offers.length === 0) {
-    return (
-      <section aria-label="Store offers" className="border-b bg-blue-50">
-        <div className="site-container px-3 py-5 sm:px-6 md:py-6 lg:px-8">
-          <div className="flex items-start gap-3 rounded-lg border border-dashed border-blue-200 bg-white/70 p-4 md:p-5">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Megaphone className="size-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary">
-                Store offers
-              </p>
-              <h2 className="mt-1 text-base font-semibold text-slate-950 md:text-lg">
-                Promotions coming soon
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Special offers and limited-time deals will appear here.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  const activeOffer = offers[Math.min(activeIndex, offers.length - 1)];
-  if (!activeOffer) return null;
-
-  return (
-    <section aria-label="Store offers" className="border-b bg-blue-50">
-      <div className="site-container px-3 py-5 sm:px-6 md:py-6 lg:px-8">
-        <div className="flex flex-col gap-4 rounded-lg border border-blue-200 bg-white p-4 md:flex-row md:items-center md:justify-between md:p-5">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Megaphone className="size-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-primary">
-                Today&apos;s special offer
-              </p>
-              <h2 className="mt-1 text-base font-semibold text-slate-950 md:text-lg">
-                {activeOffer.name}
-              </h2>
-              {activeOffer.summary && (
-                <p className="mt-1 text-sm text-slate-600">
-                  {activeOffer.summary}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {offers.length > 1 && (
-            <div className="flex shrink-0 items-center gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-9 bg-white"
-                onClick={() =>
-                  setActiveIndex((current) =>
-                    current === 0 ? offers.length - 1 : current - 1,
-                  )
-                }
-                aria-label="Previous offer"
-              >
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              </Button>
-              <div
-                className="flex items-center gap-1.5"
-                role="group"
-                aria-label={`${activeIndex + 1} of ${offers.length}`}
-              >
-                {offers.map((offer, index) => (
-                  <button
-                    key={offer.id}
-                    type="button"
-                    onClick={() => setActiveIndex(index)}
-                    className={cn(
-                      "size-2 rounded-full transition-colors",
-                      index === activeIndex ? "bg-primary" : "bg-slate-300",
-                    )}
-                    aria-label={`Show offer ${index + 1}`}
-                    aria-current={index === activeIndex ? "true" : undefined}
-                  />
-                ))}
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-9 bg-white"
-                onClick={() =>
-                  setActiveIndex((current) => (current + 1) % offers.length)
-                }
-                aria-label="Next offer"
-              >
-                <ChevronRight className="size-4" aria-hidden="true" />
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
   );
 }
 

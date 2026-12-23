@@ -1,3 +1,5 @@
+import { BadgePercent } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
 /**
@@ -89,5 +91,35 @@ export function OfferPrice({
         {money(price)}
       </span>
     </>
+  );
+}
+
+/**
+ * Offers no product card can show, one short line each: "৳200 off orders of
+ * ৳10,000 or more". Nothing when there are none.
+ */
+export function StoreOfferNotes({
+  notes,
+  className,
+}: {
+  notes: { offerId: number; text: string }[] | undefined;
+  className?: string;
+}) {
+  if (!notes?.length) return null;
+  return (
+    <ul
+      aria-label="Store offers"
+      className={cn("flex flex-wrap gap-x-5 gap-y-1.5 text-sm", className)}
+    >
+      {notes.map((note) => (
+        <li key={note.offerId} className="flex items-start gap-1.5 font-medium">
+          <BadgePercent
+            className="mt-0.5 size-4 shrink-0 text-emerald-600"
+            aria-hidden="true"
+          />
+          {note.text}
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -20,6 +20,7 @@ import {
 } from "@/components/storefront/retailer-storefront";
 import { HorizontalScrollRow } from "@/components/storefront/horizontal-scroll-row";
 import { StoreBrands } from "@/components/storefront/store-brands";
+import { StoreOfferNotes } from "@/components/storefront/store-offer";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -269,6 +270,7 @@ export default function ShopStorePage({
       />
 
       <main className="site-container px-3 py-6 sm:px-6 md:py-8 lg:px-8">
+        <StoreOfferNotes notes={data.offerNotes} className="mb-5" />
         <section aria-labelledby="store-catalog-heading" aria-busy={isFetching}>
           <div className="mb-5 border-b pb-5">
             <div className="flex items-center justify-between gap-4">

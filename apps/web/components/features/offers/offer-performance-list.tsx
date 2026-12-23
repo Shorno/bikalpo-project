@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 
 import {
   type OfferPortal,
+  OFFER_STATUS_OPTIONS,
   type OfferStatus,
   offerApi,
   offerMoney,
@@ -27,13 +28,6 @@ const ALL = "all";
 type OfferKind = "discount" | "combo" | "order_total";
 
 // FilterSelect adds the "All" choice itself.
-const STATUS_OPTIONS: Array<{ id: OfferStatus; name: string }> = [
-  { id: "active", name: "Active" },
-  { id: "scheduled", name: "Scheduled" },
-  { id: "expired", name: "Expired" },
-  { id: "draft", name: "Draft" },
-];
-
 const TYPE_OPTIONS: Array<{ id: OfferKind; name: string }> = [
   { id: "discount", name: "Discount" },
   { id: "combo", name: "Combo" },
@@ -201,7 +195,7 @@ export function OfferPerformanceList({ portal }: { portal: OfferPortal }) {
           compact={isMobile}
           label="Status"
           value={status}
-          options={STATUS_OPTIONS}
+          options={OFFER_STATUS_OPTIONS}
           onValueChange={setStatus}
         />
         <FilterSelect

@@ -39,6 +39,8 @@ import {
   type OfferDetail,
   OfferFormSteps,
   type OfferPortal,
+  OFFER_STATUS_LABEL,
+  OFFER_STATUS_OPTIONS,
   type OfferStatus,
   OfferStatusBadge,
   type OfferType,
@@ -63,13 +65,6 @@ type OfferListRow = {
 const ALL = "all";
 
 // FilterSelect adds the "All" choice itself.
-const STATUS_OPTIONS: Array<{ id: OfferStatus; name: string }> = [
-  { id: "active", name: "Active" },
-  { id: "scheduled", name: "Scheduled" },
-  { id: "expired", name: "Expired" },
-  { id: "draft", name: "Draft" },
-];
-
 const TYPE_OPTIONS: Array<{ id: OfferType; name: string }> = [
   { id: "percentage", name: "Discount %" },
   { id: "flat", name: "Flat Discount" },
@@ -229,7 +224,7 @@ export function OffersDashboard({ portal }: { portal: OfferPortal }) {
           compact={isMobile}
           label="Status"
           value={status}
-          options={STATUS_OPTIONS}
+          options={OFFER_STATUS_OPTIONS}
           onValueChange={setStatus}
         />
         <FilterSelect
@@ -425,9 +420,9 @@ function OfferViewDialog({
   );
 }
 
-/** Green while running; the word is kept for screen readers and a tooltip. */
+/** Green while running, red once its uses are taken; the word is kept for screen readers and a tooltip. */
 function StatusDot({ status }: { status: OfferStatus }) {
-  const label = status.charAt(0).toUpperCase() + status.slice(1);
+  const label = OFFER_STATUS_LABEL[status];
   return (
     <span
       title={label}
@@ -437,7 +432,9 @@ function StatusDot({ status }: { status: OfferStatus }) {
           ? "bg-emerald-500"
           : status === "scheduled"
             ? "bg-amber-400"
-            : "bg-zinc-300",
+            : status === "limit_reached"
+              ? "bg-red-500"
+              : "bg-zinc-300",
       )}
     >
       <span className="sr-only">{label}</span>

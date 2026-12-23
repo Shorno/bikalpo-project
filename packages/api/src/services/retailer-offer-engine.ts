@@ -9,6 +9,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getOwnerPosCatalog } from "./owner-pos-store";
 import { calculateBuyXGetYDiscount } from "./retailer-buy-x-get-y";
 import { resolveTemplateProductIdentities } from "./retailer-offer-variant-identity";
+import { storeOfferNote } from "./store-offer-note";
 
 export type OfferBasketLine = {
   variantId: number;
@@ -309,20 +310,44 @@ export type StoreOfferPrice = {
  * the cart. A Buy X Get Y offer is labelled on every product it can be
  * bought with.
  */
-export async function getStoreOfferPrices(input: {
+export async function getStoreOfferPrices(
+  input: StoreOffersInput,
+): Promise<Map<number, StoreOfferPrice>> {
+  return (await getStoreOffers(input)).prices;
+}
+
+export type StoreOfferNote = { offerId: number; text: string };
+
+type StoreOffersInput = {
   ownerId: string;
   ownerKind: OfferOwnerKind;
   items: { variantId: number; productId: number; unitPrice: number }[];
   now?: Date;
-}): Promise<Map<number, StoreOfferPrice>> {
+};
+
+/**
+ * The card prices, plus one line for each offer open to every buyer that a
+ * card can't show: ones needing an order total or several units.
+ */
+export async function getStoreOffers(input: StoreOffersInput): Promise<{
+  prices: Map<number, StoreOfferPrice>;
+  notes: StoreOfferNote[];
+}> {
   const prices = new Map<number, StoreOfferPrice>();
-  if (input.items.length === 0) return prices;
+  const notes: StoreOfferNote[] = [];
   const context = await loadOfferContext({
     ownerId: input.ownerId,
     ownerKind: input.ownerKind,
     now: input.now ?? new Date(),
   });
-  if (!context) return prices;
+  if (!context) return { prices, notes };
+
+  for (const offer of context.offers) {
+    if (!offerOpen(context, offer, {})) continue;
+    const text = storeOfferNote(offer);
+    if (text) notes.push({ offerId: offer.id, text });
+  }
+  notes.sort((left, right) => right.offerId - left.offerId);
 
   const comboLabels = new Map<number, { offerId: number; label: string }>();
   for (const offer of context.offers) {
@@ -392,5 +417,5 @@ export async function getStoreOfferPrices(input: {
       });
     }
   }
-  return prices;
+  return { prices, notes };
 }

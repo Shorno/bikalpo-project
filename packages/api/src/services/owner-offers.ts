@@ -12,8 +12,10 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { offerStatus } from "./offer-status";
 import { getOwnerPosCatalog } from "./owner-pos-store";
 import { resolveTemplateProductIdentities } from "./retailer-offer-variant-identity";
+import { withoutRepeatedBrand } from "./store-offer-note";
 
 /**
  * Offers a seller builds from an Admin offer template: the retailer's My
@@ -31,6 +33,7 @@ export type OfferOwner = {
 export const offerStatusSchema = z.enum([
   "active",
   "scheduled",
+  "limit_reached",
   "expired",
   "draft",
 ]);
@@ -235,14 +238,6 @@ function assertDiscountValue(
   }
 }
 
-function currentStatus(offer: typeof retailerOffer.$inferSelect) {
-  const now = Date.now();
-  if (offer.status === "draft") return "draft" as const;
-  if (offer.endDate.getTime() <= now) return "expired" as const;
-  if (offer.startDate.getTime() > now) return "scheduled" as const;
-  return "active" as const;
-}
-
 async function syncLifecycle(ownerId: string) {
   const now = new Date();
   await db
@@ -364,12 +359,6 @@ function productSummary(offer: typeof retailerOffer.$inferSelect) {
   if (offer.applyTo === "category") return offer.categoryName ?? "Category";
   // Product only: an offer covers all its variants (client 2026-12-20).
   return withoutRepeatedBrand(offer.productName) ?? "Product";
-}
-
-// "Omera Omera LPG Gas Cylinder" → "Omera LPG Gas Cylinder": the brand was
-// put in front of a name that already starts with it.
-function withoutRepeatedBrand(name: string | null) {
-  return name?.replace(/^(.+?) \1\b/i, "$1") ?? null;
 }
 
 function dateWindow(value: "today" | "week" | "month" | undefined) {
@@ -716,6 +705,8 @@ export async function getOfferDashboard(
       .where(eq(retailerOfferApplication.shopId, owner.id)),
   ]);
   const metrics = applicationMap(applications);
+  const currentStatus = (offer: typeof retailerOffer.$inferSelect) =>
+    offerStatus(offer, metrics.get(offer.id)?.ordersApplied ?? 0);
   const window = dateWindow(input?.dateRange);
   const term = input?.search?.toLocaleLowerCase();
   const filtered = allOffers.filter((offer) => {
@@ -856,7 +847,7 @@ export async function getOfferDetail(owner: OfferOwner, id: number) {
   };
   return {
     ...offer,
-    status: currentStatus(offer),
+    status: offerStatus(offer, totals.ordersApplied),
     typeLabel: typeLabel(
       offer.offerType as SupportedType,
       offer.templateSnapshot.type,

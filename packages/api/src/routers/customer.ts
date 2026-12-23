@@ -44,7 +44,6 @@ import {
   productType,
   productVariant,
   productVariantPrice,
-  retailerOffer,
   retailerOfferApplication,
   sellerApplication,
   sellerAreaMapping,
@@ -129,6 +128,7 @@ import { resolveRetailerCylinderSale } from "../services/retailer-cylinder-sale"
 import {
   evaluateRetailerOffer,
   getStoreOfferPrices,
+  getStoreOffers,
 } from "../services/retailer-offer-engine";
 import { buildStoreProductDetail } from "../services/retailer-store-product-detail";
 import { sellerCodes } from "./customer-pages";
@@ -4559,8 +4559,7 @@ const queries = {
       const allProductIds = completeCatalog.map((product) =>
         Number(product.id),
       );
-      const now = new Date();
-      const [soldOrderCountMap, storeOrderStats, storeReviewStats, offerRows] =
+      const [soldOrderCountMap, storeOrderStats, storeReviewStats] =
         await Promise.all([
           getShopProductSoldOrderCountMap(shopData.id, allProductIds),
           db
@@ -4585,46 +4584,12 @@ const queries = {
                 .from(productReview)
                 .where(inArray(productReview.productId, allProductIds))
             : Promise.resolve([]),
-          db
-            .select()
-            .from(retailerOffer)
-            .where(
-              and(
-                eq(retailerOffer.shopId, shopData.id),
-                inArray(retailerOffer.status, ["active", "scheduled"]),
-                eq(retailerOffer.targetType, "all_customers"),
-                lte(retailerOffer.startDate, now),
-                gte(retailerOffer.endDate, now),
-                isNull(retailerOffer.deactivatedAt),
-              ),
-            )
-            .orderBy(desc(retailerOffer.startDate))
-            .limit(8),
         ]);
 
       completeCatalog = completeCatalog.map((catalogProduct) => ({
         ...catalogProduct,
         soldOrderCount: soldOrderCountMap[catalogProduct.id] ?? 0,
       }));
-      const offerUsageRows =
-        offerRows.length > 0
-          ? await db
-              .select({
-                offerId: retailerOfferApplication.retailerOfferId,
-                totalUses: sql<number>`COUNT(*)::int`,
-              })
-              .from(retailerOfferApplication)
-              .where(
-                inArray(
-                  retailerOfferApplication.retailerOfferId,
-                  offerRows.map((offer) => offer.id),
-                ),
-              )
-              .groupBy(retailerOfferApplication.retailerOfferId)
-          : [];
-      const offerUseCount = new Map(
-        offerUsageRows.map((row) => [row.offerId, Number(row.totalUses)]),
-      );
       const facets = buildRetailerStorefrontFacets(completeCatalog);
       const filteredProducts = filterAndSortRetailerStorefrontProducts(
         completeCatalog,
@@ -4644,74 +4609,10 @@ const queries = {
       const pageProductIds = pageProducts.map((product) => Number(product.id));
       const reviewStatsMap = await getReferenceReviewStatsMap(pageProductIds);
 
-      const activeOffers = offerRows
-        .filter((offer) => {
-          if (
-            offer.maximumLimit != null &&
-            (offerUseCount.get(offer.id) ?? 0) >= offer.maximumLimit
-          ) {
-            return false;
-          }
-          if (offer.allDay) return true;
-          if (!offer.startTime || !offer.endTime) return false;
-          const currentTime = new Intl.DateTimeFormat("en-GB", {
-            timeZone: "Asia/Dhaka",
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: false,
-          }).format(now);
-          return offer.startTime <= offer.endTime
-            ? currentTime >= offer.startTime && currentTime <= offer.endTime
-            : currentTime >= offer.startTime || currentTime <= offer.endTime;
-        })
-        .map((offer) => {
-          const target =
-            offer.applyTo === "all_products"
-              ? "all products"
-              : offer.applyTo === "category"
-                ? offer.categoryName
-                : [offer.productName, offer.variantName]
-                    .filter(Boolean)
-                    .join(" · ");
-          const minimumQuantity = Number(offer.minimumQuantity);
-          let benefit = "";
-          if (offer.offerType === "percentage") {
-            benefit = `${Number(offer.discountValue ?? 0)}% off`;
-          } else if (offer.offerType === "flat") {
-            benefit = `৳${Number(offer.discountValue ?? 0).toLocaleString("en-BD")} off`;
-          } else {
-            const buyQuantity = offer.templateSnapshot.buyProducts.reduce(
-              (sum, item) => sum + item.quantity,
-              0,
-            );
-            const getQuantity = offer.templateSnapshot.getProducts.reduce(
-              (sum, item) => sum + item.quantity,
-              0,
-            );
-            benefit = `Buy ${buyQuantity || minimumQuantity}, get ${getQuantity || 1}`;
-          }
-          return {
-            id: offer.id,
-            name: offer.name,
-            summary: [
-              minimumQuantity > 1 && offer.offerType !== "buy_x_get_y"
-                ? `Buy ${minimumQuantity}+`
-                : "",
-              benefit,
-              target ? `on ${target}` : "",
-              // Order-total offers (item 17): "on orders of ৳10,000+".
-              Number(offer.minimumOrderAmount ?? 0) > 0
-                ? `on orders of ৳${Number(offer.minimumOrderAmount).toLocaleString("en-BD")}+`
-                : "",
-            ]
-              .filter(Boolean)
-              .join(" "),
-          };
-        });
-
       // Each variant's best offer for the store cards (client 2026-12-20,
-      // item 16); the card shows its cheapest variant's.
-      const offerPrices = await getStoreOfferPrices({
+      // item 16); the card shows its cheapest variant's. Offers no card can
+      // show come back as lines.
+      const { prices: offerPrices, notes: offerNotes } = await getStoreOffers({
         ownerId: shopData.id,
         ownerKind: "shop",
         items: pageProducts.flatMap((product) =>
@@ -4757,7 +4658,7 @@ const queries = {
           };
         }),
         facets,
-        activeOffers,
+        offerNotes,
         catalogProductCount: completeCatalog.length,
         followState: {
           followerCount: followerCountResult[0]?.count ?? 0,

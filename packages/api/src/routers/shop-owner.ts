@@ -142,6 +142,7 @@ import {
   RETAILER_DELIVERY_STATUSES,
   saveRetailerDeliveryNotes,
 } from "../services/retailer-delivery";
+import { getStoreOffers } from "../services/retailer-offer-engine";
 import { getProductDeliveryRates } from "../services/product-delivery-rates";
 import { reviewRetailerOrder } from "../services/retailer-order-review";
 import { lineCodeColumns } from "../services/sale-detail";
@@ -12574,7 +12575,20 @@ const shopProductEndpoints = {
         }
       }
 
-      // 5. Build product list
+      // 5. The offers a customer sees on the public store
+      const { prices: offerPrices, notes: offerNotes } = await getStoreOffers({
+        ownerId: userId,
+        ownerKind: "shop",
+        items: [...productMap.values()].flatMap((entry) =>
+          entry.variants.map((variant) => ({
+            variantId: variant.variantId,
+            productId: entry.product.id,
+            unitPrice: Number(variant.retailPrice ?? 0),
+          })),
+        ),
+      });
+
+      // 6. Build product list
       const REORDER_THRESHOLD = 10;
       const products = Array.from(productMap.values())
         .sort((a, b) => a.product.name.localeCompare(b.product.name))
@@ -12600,7 +12614,10 @@ const shopProductEndpoints = {
             isReturnablePack: entry.product.isReturnablePack,
             category: entry.product.category,
             brands: Array.from(entry.brands.values()),
-            variants: entry.variants,
+            variants: entry.variants.map((variant) => ({
+              ...variant,
+              offer: offerPrices.get(variant.variantId) ?? null,
+            })),
             totalStock: entry.totalStock,
             stockStatus,
             lowestPrice,
@@ -12622,6 +12639,7 @@ const shopProductEndpoints = {
         },
         categories: Array.from(categoryMap.values()),
         products,
+        offerNotes,
         totalProducts: products.length,
       };
     },
