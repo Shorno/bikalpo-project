@@ -3,6 +3,7 @@ import { order, payment } from "@bikalpo-project/db/schema";
 import { eq } from "drizzle-orm";
 import { localDateString } from "../utils/date";
 import { applyOrderPaymentToInvoices } from "./order-invoice-payment";
+import { bookOrderPayment, collectedOnOrder } from "./order-sale-accounting";
 import { postPurchaseJournal } from "./purchase-accounting";
 import { appendOrderPurchaseEvent } from "./purchase-history";
 import { money } from "./purchase-lifecycle";
@@ -99,6 +100,15 @@ export async function recordPurchaseSettlement(
     warehouseId: purchaseOrder.warehouseId,
     amount,
     paidAt: input.completedAt,
+  });
+
+  // The same money, in the books of the wholesaler who received it.
+  await bookOrderPayment(tx, {
+    source: { kind: "payment", id: created.id },
+    order: purchaseOrder,
+    amount: amount - (await collectedOnOrder(tx, input.orderId)),
+    paidAt: input.completedAt,
+    method: input.paymentMethod ?? "cash",
   });
 
   await appendOrderPurchaseEvent(tx, {

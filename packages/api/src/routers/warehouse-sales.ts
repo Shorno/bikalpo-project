@@ -16,6 +16,12 @@ import { z } from "zod";
 import { warehouseProcedure } from "../index";
 import { invoiceBalances } from "../services/invoice-balance";
 import {
+	bookOrderPayment,
+	bookPosDuePayment,
+	moneyAccountMethod,
+} from "../services/order-sale-accounting";
+import { ensurePosPaymentAccount } from "../services/owner-finance-accounts";
+import {
 	formatMethod,
 	getOrderSourceLabel,
 	getSaleDetail,
@@ -638,13 +644,30 @@ export const warehouseSalesRouter = {
 				const newDue = Math.max(0, currentDue - input.amount);
 
 				await db.transaction(async (tx) => {
-					await tx.insert(warehousePosPayment).values({
-						saleId: sale.id,
-						paymentMethod: input.paymentMethod,
-						amount: toMoney(input.amount),
-						transactionRef: input.transactionRef || null,
-						note: input.note || null,
-						createdById: warehouseId,
+					const account = await ensurePosPaymentAccount(tx, {
+						method: moneyAccountMethod(input.paymentMethod),
+						ownerId: warehouseId,
+						ownerType: "warehouse",
+					});
+					const [created] = await tx
+						.insert(warehousePosPayment)
+						.values({
+							saleId: sale.id,
+							paymentAccountId: account.id,
+							paymentMethod: input.paymentMethod,
+							amount: toMoney(input.amount),
+							transactionRef: input.transactionRef || null,
+							note: input.note || null,
+							createdById: warehouseId,
+						})
+						.returning({ id: warehousePosPayment.id });
+					await bookPosDuePayment(tx, {
+						amount: input.amount,
+						invoiceNo: sale.invoiceNo,
+						paidAt: new Date(),
+						paymentAccountId: account.id,
+						paymentId: created!.id,
+						warehouseId,
 					});
 
 					await tx
@@ -728,15 +751,27 @@ export const warehouseSalesRouter = {
 			const newPaid = paid + input.amount;
 			const newDue = Math.max(0, currentDue - input.amount);
 
+			const parentOrder = invoiceData.order;
 			await db.transaction(async (tx) => {
-				await tx.insert(warehouseDueCollection).values({
-					warehouseId,
-					invoiceId: invoiceData.id,
-					paymentMethod: input.paymentMethod,
-					amount: toMoney(input.amount),
-					transactionRef: input.transactionRef || null,
-					note: input.note || null,
-					collectedById: warehouseId,
+				const [created] = await tx
+					.insert(warehouseDueCollection)
+					.values({
+						warehouseId,
+						invoiceId: invoiceData.id,
+						paymentMethod: input.paymentMethod,
+						amount: toMoney(input.amount),
+						transactionRef: input.transactionRef || null,
+						note: input.note || null,
+						collectedById: warehouseId,
+					})
+					.returning({ id: warehouseDueCollection.id });
+				await bookOrderPayment(tx, {
+					source: { kind: "collection", id: created!.id },
+					order: parentOrder,
+					amount: input.amount,
+					paidAt: new Date(),
+					method: input.paymentMethod,
+					reference: invoiceData.invoiceNumber,
 				});
 
 				// If fully paid, update invoice payment status

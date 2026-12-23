@@ -1,0 +1,331 @@
+import {
+	deliveryGroupInvoice,
+	invoice,
+	journalEntry,
+	journalLine,
+	order,
+	orderReturn,
+	user,
+	warehouseDueCollection,
+} from "@bikalpo-project/db/schema";
+import { and, eq, gte, isNotNull, like, lte, sql } from "drizzle-orm";
+import { localDateString } from "../utils/date";
+import { ensurePosPaymentAccount } from "./owner-finance-accounts";
+import { postOwnerJournal } from "./purchase-accounting";
+
+/**
+ * A wholesaler's order sales in Finance (client 2026-12-23, item 10). A sale
+ * is booked when its invoice is delivered: the customer owes it. What the
+ * customer pays goes into Cash, Bank or Online and comes off what they owe,
+ * and returned goods come off both. Money paid before the delivery is on the
+ * customer's account until the sale is booked.
+ *
+ * Each journal's number names its source, so nothing is ever booked twice.
+ * The reports count the sales from the invoices themselves, not from these
+ * journals (see `warehouseInvoiceTotals`); what customers owe is the balance
+ * of Customer Receivable.
+ */
+const PREFIX = "ORDF-";
+
+const RECEIVABLE = "1101-accounts-receivable";
+const SALES = "4004-wholesale-sales";
+/** Stands for the payment account, see postOwnerJournal. */
+const MONEY = "1001-cash-on-hand";
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+type SourceOrder = Pick<
+	typeof order.$inferSelect,
+	"id" | "orderNumber" | "orderType" | "userId" | "warehouseId"
+>;
+
+/** Orders a wholesaler sold. Retailer sales to consumers are not here yet. */
+function sellerOf(source: SourceOrder) {
+	return source.orderType === "b2b" ? source.warehouseId : null;
+}
+
+async function customerName(tx: any, userId: string) {
+	const buyer = await tx.query.user.findFirst({
+		where: eq(user.id, userId),
+		columns: { name: true, shopName: true, warehouseName: true },
+	});
+	return buyer?.shopName || buyer?.warehouseName || buyer?.name || "Customer";
+}
+
+async function memoFor(tx: any, label: string, source: SourceOrder) {
+	// The Transactions page reads these parts by name.
+	return [
+		label,
+		`Customer: ${await customerName(tx, source.userId)}`,
+		`Reference: ${source.orderNumber}`,
+	].join(" | ");
+}
+
+/** The sale of a delivered invoice: the customer owes its total. */
+export async function bookInvoiceSale(tx: any, invoiceId: number) {
+	const row = await tx.query.invoice.findFirst({
+		where: eq(invoice.id, invoiceId),
+		with: { order: true },
+	});
+	const sellerId = row?.order ? sellerOf(row.order) : null;
+	const amount = round(Number(row?.grandTotal ?? 0));
+	if (!sellerId || row.deliveryStatus !== "delivered" || amount <= 0) return;
+	await postOwnerJournal(tx, {
+		actorId: sellerId,
+		journalNumber: `${PREFIX}S${row.id}`,
+		lines: [
+			{ accountCode: RECEIVABLE, debit: amount, credit: 0 },
+			{ accountCode: SALES, debit: 0, credit: amount },
+		],
+		memo: await memoFor(tx, `Sale: ${row.invoiceNumber}`, row.order),
+		ownerId: sellerId,
+		ownerType: "warehouse",
+		sourceId: String(row.id),
+		sourceType: "order",
+		transactionDate: localDateString(row.deliveredAt ?? new Date()),
+		transactionType: "product_sale_due",
+	});
+}
+
+/** Cash, Bank or Online for the way a customer paid. */
+export function moneyAccountMethod(method: string | null | undefined) {
+	if (!method || method.startsWith("cash")) return "cash" as const;
+	if (method.startsWith("bank")) return "bank" as const;
+	return "online" as const;
+}
+
+/**
+ * Money a customer paid on an order. `source` says where it was recorded: a
+ * payment, a due collection, or a rider's delivery.
+ */
+export async function bookOrderPayment(
+	tx: any,
+	input: {
+		source: { kind: "payment" | "collection" | "rider"; id: number };
+		order: SourceOrder;
+		amount: number;
+		paidAt: Date;
+		method?: string | null;
+		/** The seller's own account, when the seller chose one. */
+		paymentAccountId?: number | null;
+		/** What it paid, e.g. the invoice numbers. */
+		reference?: string | null;
+	},
+) {
+	const sellerId = sellerOf(input.order);
+	const amount = round(input.amount);
+	if (!sellerId || amount <= 0) return;
+	const paymentAccountId =
+		input.paymentAccountId ??
+		(
+			await ensurePosPaymentAccount(tx, {
+				method: moneyAccountMethod(input.method),
+				ownerId: sellerId,
+				ownerType: "warehouse",
+			})
+		).id;
+	const letter = { payment: "P", collection: "C", rider: "G" }[
+		input.source.kind
+	];
+	await postOwnerJournal(tx, {
+		actorId: sellerId,
+		journalNumber: `${PREFIX}${letter}${input.source.id}`,
+		lines: [
+			{ accountCode: MONEY, debit: amount, credit: 0 },
+			{ accountCode: RECEIVABLE, debit: 0, credit: amount },
+		],
+		memo: await memoFor(
+			tx,
+			`Customer payment: ${input.reference || input.order.orderNumber}`,
+			input.order,
+		),
+		ownerId: sellerId,
+		ownerType: "warehouse",
+		paymentAccountId,
+		sourceId: String(input.source.id),
+		sourceType: "payment",
+		transactionDate: localDateString(input.paidAt),
+		transactionType: "customer_payment",
+	});
+}
+
+/** What a customer paid later on a due of a wholesaler's POS sale. */
+export async function bookPosDuePayment(
+	tx: any,
+	input: {
+		amount: number;
+		invoiceNo: string;
+		paidAt: Date;
+		paymentAccountId: number;
+		paymentId: number;
+		warehouseId: string;
+	},
+) {
+	const amount = round(input.amount);
+	await postOwnerJournal(tx, {
+		actorId: input.warehouseId,
+		// Beside the sale's own WPOS- journal, which put the due there.
+		journalNumber: `WPOS-D${input.paymentId}`,
+		lines: [
+			{ accountCode: MONEY, debit: amount, credit: 0 },
+			{ accountCode: RECEIVABLE, debit: 0, credit: amount },
+		],
+		memo: `Customer payment: ${input.invoiceNo}`,
+		ownerId: input.warehouseId,
+		ownerType: "warehouse",
+		paymentAccountId: input.paymentAccountId,
+		sourceId: String(input.paymentId),
+		sourceType: "payment",
+		transactionDate: localDateString(input.paidAt),
+		transactionType: "customer_payment",
+	});
+}
+
+/**
+ * Money already taken on an order without a payment row: by the rider, or as
+ * a due collection. A cash-on-delivery settlement covers the whole due, so
+ * this part of it is in the books already.
+ */
+export async function collectedOnOrder(tx: any, orderId: number) {
+	const [row] = await tx
+		.select({
+			total: sql<string>`
+        COALESCE((SELECT SUM(${deliveryGroupInvoice.amountCollected})
+          FROM ${deliveryGroupInvoice}
+          WHERE ${deliveryGroupInvoice.invoiceId} IN (SELECT ${invoice.id} FROM ${invoice} WHERE ${invoice.orderId} = ${orderId})), 0)
+        + COALESCE((SELECT SUM(${warehouseDueCollection.amount})
+          FROM ${warehouseDueCollection}
+          WHERE ${warehouseDueCollection.invoiceId} IN (SELECT ${invoice.id} FROM ${invoice} WHERE ${invoice.orderId} = ${orderId})), 0)`,
+		})
+		.from(order)
+		.where(eq(order.id, orderId));
+	return Number(row?.total ?? 0);
+}
+
+/**
+ * A settled return: the goods come off the sales and off what the customer
+ * owes. A part they already paid is then owed back to them.
+ */
+export async function bookSaleReturn(tx: any, returnId: number) {
+	const row = await tx.query.orderReturn.findFirst({
+		where: eq(orderReturn.id, returnId),
+		with: { order: true },
+	});
+	const sellerId = row?.order ? sellerOf(row.order) : null;
+	const amount = round(Number(row?.settlementAmount ?? 0));
+	if (!sellerId || !row.settlement || amount <= 0) return;
+	await postOwnerJournal(tx, {
+		actorId: sellerId,
+		journalNumber: `${PREFIX}R${row.id}`,
+		lines: [
+			{ accountCode: SALES, debit: amount, credit: 0 },
+			{ accountCode: RECEIVABLE, debit: 0, credit: amount },
+		],
+		memo: await memoFor(
+			tx,
+			`Sale return: ${row.returnRef ?? `RET-${row.id}`}`,
+			row.order,
+		),
+		ownerId: sellerId,
+		ownerType: "warehouse",
+		sourceId: String(row.id),
+		sourceType: "order",
+		// The day the goods came back, as Profit & Loss counts it.
+		transactionDate: localDateString(row.collectedAt ?? new Date()),
+		transactionType: "sale_return",
+	});
+}
+
+/**
+ * A wholesaler's order sales for the reports, from the invoices: delivered in
+ * the period, less the goods that came back in it. `received` is what was
+ * paid on those invoices.
+ */
+export async function warehouseInvoiceTotals(input: {
+	warehouseId: string;
+	from: Date;
+	to: Date;
+}) {
+	const { db } = await import("@bikalpo-project/db");
+	const { invoiceBalances } = await import("./invoice-balance");
+	const [rows, [returned], [booked]] = await Promise.all([
+		db
+			.select({
+				id: invoice.id,
+				orderId: invoice.orderId,
+				total: invoice.grandTotal,
+				deliveredAt: invoice.deliveredAt,
+				createdAt: invoice.createdAt,
+				saleId: journalEntry.id,
+			})
+			.from(invoice)
+			.innerJoin(order, eq(invoice.orderId, order.id))
+			.leftJoin(
+				journalEntry,
+				sql`${journalEntry.journalNumber} = ${`${PREFIX}S`} || ${invoice.id}::text`,
+			)
+			.where(
+				and(
+					eq(order.warehouseId, input.warehouseId),
+					eq(order.orderType, "b2b"),
+					eq(invoice.deliveryStatus, "delivered"),
+				),
+			),
+		db
+			.select({
+				total: sql<string>`COALESCE(SUM(${orderReturn.settlementAmount}), 0)`,
+			})
+			.from(orderReturn)
+			.innerJoin(order, eq(orderReturn.orderId, order.id))
+			.where(
+				and(
+					eq(order.warehouseId, input.warehouseId),
+					eq(order.orderType, "b2b"),
+					isNotNull(orderReturn.settlement),
+					gte(orderReturn.collectedAt, input.from),
+					lte(orderReturn.collectedAt, input.to),
+				),
+			),
+		// What POS sales hold on Customer Receivable. The report counts their due
+		// from the sales themselves.
+		db
+			.select({
+				total: sql<string>`COALESCE(SUM(${journalLine.debit} - ${journalLine.credit}), 0)`,
+			})
+			.from(journalLine)
+			.innerJoin(journalEntry, eq(journalLine.journalEntryId, journalEntry.id))
+			.where(
+				and(
+					eq(journalEntry.ownerId, input.warehouseId),
+					eq(journalEntry.ownerType, "warehouse"),
+					eq(journalEntry.status, "posted"),
+					eq(journalLine.accountCode, RECEIVABLE),
+					like(journalEntry.journalNumber, "WPOS-%"),
+				),
+			),
+	]);
+	const balances = await invoiceBalances([
+		...new Set(rows.map((row) => row.orderId)),
+	]);
+
+	let sales = -Number(returned?.total ?? 0);
+	let received = 0;
+	let unbookedDue = 0;
+	for (const row of rows) {
+		const deliveredAt = row.deliveredAt ?? row.createdAt;
+		if (deliveredAt > input.to) continue;
+		const balance = balances.get(row.id);
+		// A booked sale's due is on Customer Receivable already.
+		if (!row.saleId) unbookedDue += balance?.due ?? 0;
+		if (deliveredAt < input.from) continue;
+		sales += Number(row.total);
+		received += balance?.paid ?? 0;
+	}
+	return {
+		sales: round(sales),
+		received: round(received),
+		/** Owed on invoices delivered before Finance booked these sales. */
+		unbookedDue: round(unbookedDue),
+		posReceivable: round(Number(booked?.total ?? 0)),
+	};
+}

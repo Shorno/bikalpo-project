@@ -1,5 +1,6 @@
 import { invoice, order, orderItem } from "@bikalpo-project/db/schema";
 import { eq } from "drizzle-orm";
+import { bookInvoiceSale } from "../../services/order-sale-accounting";
 import { convertB2bOrderToRetailInventory } from "./b2b-conversion";
 import { consumeB2bOrderReservations } from "./b2b-inventory-movement";
 import {
@@ -77,6 +78,9 @@ export async function syncOrderFromDeliveredInvoice(
 
         matchedItem.deliveredQty = nextDeliveredQty;
     }
+
+    // A wholesaler's sale reaches Finance the moment it is delivered.
+    await bookInvoiceSale(tx, invoiceId);
 
     return settleOrderProgress(tx, deliveredInvoice.order, options);
 }

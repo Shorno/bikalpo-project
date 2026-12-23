@@ -34,6 +34,7 @@ const purchasePermission = (action: "view" | "update" | "approve" | "delete") =>
   );
 
 import { applyOrderPaymentToInvoices } from "../services/order-invoice-payment";
+import { bookOrderPayment } from "../services/order-sale-accounting";
 import { postPurchaseJournal } from "../services/purchase-accounting";
 import { appendOrderPurchaseEvent } from "../services/purchase-history";
 import {
@@ -598,6 +599,14 @@ export const purchaseLifecycleRouter = {
           warehouseId: orderData.warehouseId,
           amount: input.amount,
           paidAt: completedAt,
+        });
+        // The same money, in the books of the wholesaler who received it.
+        await bookOrderPayment(tx, {
+          source: { kind: "payment", id: paymentId },
+          order: orderData,
+          amount: input.amount,
+          paidAt: completedAt,
+          method: input.paymentMethod,
         });
 
         await appendOrderPurchaseEvent(tx, {

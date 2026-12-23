@@ -12,6 +12,7 @@ import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
+import { warehouseInvoiceTotals } from "../services/order-sale-accounting";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -230,30 +231,13 @@ export const profitLossRouter = {
       let productPurchase = 0;
 
       if (ownerType === "warehouse") {
-        const [orderRevenueRows, posRevenueRows] = await Promise.all([
-          db
-            .select({
-              total: order.total,
-              paymentStatus: order.paymentStatus,
-              invoicePaymentStatus: invoice.paymentStatus,
-            })
-            .from(order)
-            .leftJoin(
-              invoice,
-              and(
-                eq(invoice.orderId, order.id),
-                eq(invoice.invoiceType, "main"),
-              ),
-            )
-            .where(
-              and(
-                eq(order.warehouseId, ownerId),
-                eq(order.orderType, "b2b"),
-                inArray(order.status, ACTIVE_ORDER_STATUSES),
-                gte(order.createdAt, startDateTime),
-                lte(order.createdAt, endDateTime),
-              ),
-            ),
+        const [invoices, posRevenueRows] = await Promise.all([
+          // Delivered invoices, as the Sales page and Finance count them.
+          warehouseInvoiceTotals({
+            warehouseId: ownerId,
+            from: startDateTime,
+            to: endDateTime,
+          }),
           db
             .select({
               paid: warehousePosSale.paid,
@@ -270,16 +254,7 @@ export const profitLossRouter = {
             ),
         ]);
 
-        productSales += orderRevenueRows.reduce((sum, row) => {
-          if (
-            isCashBasis &&
-            !isOrderPaid(row.paymentStatus, row.invoicePaymentStatus)
-          ) {
-            return sum;
-          }
-
-          return sum + toNumber(row.total);
-        }, 0);
+        productSales += isCashBasis ? invoices.received : invoices.sales;
         productSales += posRevenueRows.reduce(
           (sum, row) => sum + toNumber(isCashBasis ? row.paid : row.total),
           0,

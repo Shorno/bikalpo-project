@@ -1,13 +1,11 @@
 import { db } from "@bikalpo-project/db";
 import {
-  deliveryGroupInvoice,
   expense,
   financeAccount,
   financePaymentAccount,
   financialLedger,
   invoice,
   order,
-  warehouseDueCollection,
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
 import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
@@ -15,6 +13,7 @@ import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { mergeRowsByLabel } from "../services/finance-account-groups";
+import { warehouseInvoiceTotals } from "../services/order-sale-accounting";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -436,30 +435,13 @@ export const balanceSheetRouter = {
       let payable = 0;
 
       if (ownerType === "warehouse") {
-        const [orderRows, posRows] = await Promise.all([
-          db
-            .select({
-              total: order.total,
-              status: order.status,
-              paymentStatus: order.paymentStatus,
-              invoicePaymentStatus: invoice.paymentStatus,
-            })
-            .from(order)
-            .leftJoin(
-              invoice,
-              and(
-                eq(invoice.orderId, order.id),
-                eq(invoice.invoiceType, "main"),
-              ),
-            )
-            .where(
-              and(
-                eq(order.warehouseId, ownerId),
-                eq(order.orderType, "b2b"),
-                gte(order.createdAt, startDateTime),
-                lte(order.createdAt, asOfEnd),
-              ),
-            ),
+        const [invoices, posRows] = await Promise.all([
+          // Delivered invoices, as the Sales page and Finance count them.
+          warehouseInvoiceTotals({
+            warehouseId: ownerId,
+            from: startDateTime,
+            to: asOfEnd,
+          }),
           db
             .select({
               due: warehousePosSale.due,
@@ -477,100 +459,6 @@ export const balanceSheetRouter = {
             ),
         ]);
 
-        const invoiceRows = await db
-          .select({
-            id: invoice.id,
-            grandTotal: invoice.grandTotal,
-            paymentStatus: invoice.paymentStatus,
-          })
-          .from(invoice)
-          .innerJoin(order, eq(invoice.orderId, order.id))
-          .where(
-            and(
-              eq(order.warehouseId, ownerId),
-              eq(order.orderType, "b2b"),
-              eq(invoice.invoiceType, "main"),
-              gte(invoice.createdAt, startDateTime),
-              lte(invoice.createdAt, asOfEnd),
-            ),
-          );
-
-        const invoiceIds = invoiceRows.map((row) => row.id);
-        const [deliveryPayments, dueCollections] = await Promise.all([
-          invoiceIds.length
-            ? db
-                .select({
-                  invoiceId: deliveryGroupInvoice.invoiceId,
-                  amount: deliveryGroupInvoice.amountCollected,
-                })
-                .from(deliveryGroupInvoice)
-                .where(
-                  and(
-                    inArray(deliveryGroupInvoice.invoiceId, invoiceIds),
-                    gte(deliveryGroupInvoice.createdAt, startDateTime),
-                    lte(deliveryGroupInvoice.createdAt, asOfEnd),
-                  ),
-                )
-            : Promise.resolve([]),
-          invoiceIds.length
-            ? db
-                .select({
-                  invoiceId: warehouseDueCollection.invoiceId,
-                  amount: warehouseDueCollection.amount,
-                })
-                .from(warehouseDueCollection)
-                .where(
-                  and(
-                    inArray(warehouseDueCollection.invoiceId, invoiceIds),
-                    gte(warehouseDueCollection.createdAt, startDateTime),
-                    lte(warehouseDueCollection.createdAt, asOfEnd),
-                  ),
-                )
-            : Promise.resolve([]),
-        ]);
-
-        const paidByInvoice = new Map<number, number>();
-        for (const payment of deliveryPayments) {
-          const amount = toNumber(payment.amount);
-          if (amount <= 0) {
-            continue;
-          }
-          paidByInvoice.set(
-            payment.invoiceId,
-            (paidByInvoice.get(payment.invoiceId) ?? 0) + amount,
-          );
-        }
-        for (const collection of dueCollections) {
-          const amount = toNumber(collection.amount);
-          if (amount <= 0) {
-            continue;
-          }
-          paidByInvoice.set(
-            collection.invoiceId,
-            (paidByInvoice.get(collection.invoiceId) ?? 0) + amount,
-          );
-        }
-
-        const invoiceDue = invoiceRows.reduce((sum, row) => {
-          const total = toNumber(row.grandTotal);
-          const paid = PAID_INVOICE_STATUSES.has(row.paymentStatus)
-            ? total
-            : (paidByInvoice.get(row.id) ?? 0);
-          return sum + Math.max(0, total - paid);
-        }, 0);
-
-        const orderRevenue = orderRows.reduce((sum, row) => {
-          if (!withinActiveSales(row.status)) {
-            return sum;
-          }
-          if (
-            isCashBasis &&
-            !isOrderPaid(row.paymentStatus, row.invoicePaymentStatus)
-          ) {
-            return sum;
-          }
-          return sum + toNumber(row.total);
-        }, 0);
         const posRevenue = posRows.reduce(
           (sum, row) => sum + toNumber(isCashBasis ? row.paid : row.total),
           0,
@@ -580,8 +468,12 @@ export const balanceSheetRouter = {
           0,
         );
 
-        revenue = orderRevenue + posRevenue;
-        receivable = isCashBasis ? 0 : invoiceDue + posDue;
+        revenue =
+          (isCashBasis ? invoices.received : invoices.sales) + posRevenue;
+        // Customer Receivable, added below, holds the booked sales.
+        receivable = isCashBasis
+          ? 0
+          : invoices.unbookedDue + posDue - invoices.posReceivable;
       } else {
         const salesRows = await db
           .select({

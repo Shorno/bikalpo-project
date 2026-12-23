@@ -241,6 +241,8 @@ export const ACCOUNTING_TRANSACTION_TYPES = [
   "product_sale_cash",
   "product_sale_due",
   "customer_advance_payment",
+  "customer_payment",
+  "sale_return",
   "operating_expense",
   "owner_drawing",
 ] as const;
@@ -342,6 +344,16 @@ export const ACCOUNTING_TRANSACTION_TYPE_METADATA: Record<
     label: "Customer Advance Payment",
     phase: "balance_sheet_only",
     sortOrder: 100,
+  },
+  customer_payment: {
+    label: "Customer Payment",
+    phase: "balance_sheet_only",
+    sortOrder: 102,
+  },
+  sale_return: {
+    label: "Sale Return",
+    phase: "profit_and_balance",
+    sortOrder: 106,
   },
   operating_expense: {
     label: "Operating Expense",
@@ -611,6 +623,34 @@ export const ACCOUNTING_POSTING_RULES: Record<
       },
     ],
     transactionType: "customer_advance_payment",
+  },
+  customer_payment: {
+    description: "Customer payment increases cash and reduces the receivable.",
+    lines: [
+      { accountCode: "1001-cash-on-hand", amountField: "amount", side: "debit" },
+      {
+        accountCode: "1101-accounts-receivable",
+        amountField: "amount",
+        side: "credit",
+      },
+    ],
+    transactionType: "customer_payment",
+  },
+  sale_return: {
+    description: "Returned goods reduce sales and the receivable.",
+    lines: [
+      {
+        accountCode: "4004-wholesale-sales",
+        amountField: "amount",
+        side: "debit",
+      },
+      {
+        accountCode: "1101-accounts-receivable",
+        amountField: "amount",
+        side: "credit",
+      },
+    ],
+    transactionType: "sale_return",
   },
   operating_expense: {
     description: "Paid expense reduces cash and increases operating expenses.",

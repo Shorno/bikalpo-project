@@ -876,6 +876,13 @@
       "when": 1798063250772,
       "tag": "0125_expense_number_per_store",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1798068165582,
+      "tag": "0126_order_sales_in_finance",
+      "breakpoints": true
     }
   ]
 }

@@ -169,6 +169,14 @@ function businessTransactionKind(
     return "income";
   }
 
+  // Goods that came back take their amount off the sales.
+  if (
+    transaction.transactionType === "Sale Return" &&
+    accountType === "income"
+  ) {
+    return "expense";
+  }
+
   if (
     (accountType === "expense" || accountType === "cogs") &&
     transaction.direction === "debit"
@@ -211,6 +219,8 @@ function expenseCategory(
   transaction: LedgerTransaction,
   account: LedgerAccount,
 ) {
+  if (transaction.transactionType === "Sale Return") return "Sale Return";
+
   if (["expense", "cogs"].includes(account.accountType.toLowerCase())) {
     return account.name;
   }
@@ -270,6 +280,7 @@ function transactionRecord(
     descriptionValue(transaction.description, "Money In No") ||
     descriptionValue(transaction.description, "Money Out No") ||
     descriptionValue(transaction.description, "Sale") ||
+    descriptionValue(transaction.description, "Sale return") ||
     descriptionValue(transaction.description, "Bill") ||
     descriptionValue(transaction.description, "Advance") ||
     transaction.description.split("|")[0]?.trim() ||

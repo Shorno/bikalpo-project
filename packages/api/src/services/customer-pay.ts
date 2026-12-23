@@ -8,6 +8,7 @@ import {
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { bookOrderPayment, bookPosDuePayment } from "./order-sale-accounting";
 import { appendOrderPurchaseEvent } from "./purchase-history";
 import {
   lockPaymentBillNo,
@@ -23,7 +24,7 @@ import {
  * supplier Pay: an online order's due invoices are the Reference, and the
  * payment goes into the same payment tables the buyer reads, so it shows on
  * the buyer's side too. A walk-in (POS) sale is its own single reference.
- * Finance postings wait until Finance is connected (client 2026-12-18).
+ * A wholesaler's payment is booked in Finance too (client 2026-12-23).
  */
 
 export type CustomerPayScope = {
@@ -250,6 +251,17 @@ export async function payCustomerOrder(
     })
     .where(eq(order.id, found.id));
 
+  if (scope.ownerType === "warehouse") {
+    await bookOrderPayment(tx, {
+      source: { kind: "payment", id: created.id },
+      order: found,
+      amount,
+      paidAt: completedAt,
+      paymentAccountId: input.paymentAccountId,
+      reference,
+    });
+  }
+
   // On a business buyer's purchase timeline, saying the supplier recorded it.
   if (found.orderType !== "b2b") return created;
   await appendOrderPurchaseEvent(tx, {
@@ -341,5 +353,15 @@ export async function payCustomerSale(
       due: toMoney(Math.max(0, due - amount)).toFixed(2),
     })
     .where(eq(warehousePosSale.id, sale.id));
+  if (scope.ownerType === "warehouse") {
+    await bookPosDuePayment(tx, {
+      amount,
+      invoiceNo: sale.invoiceNo,
+      paidAt,
+      paymentAccountId: input.paymentAccountId,
+      paymentId: created!.id,
+      warehouseId: scope.ownerId,
+    });
+  }
   return { id: created!.id as number, billNo: null as string | null };
 }

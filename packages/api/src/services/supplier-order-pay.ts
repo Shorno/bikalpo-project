@@ -15,6 +15,7 @@ import {
 import { localDateString } from "../utils/date";
 import { billIdPrefix, formatBillId, maxBillSerial } from "./bill-id";
 import type { ManualPurchaseScope } from "./manual-purchase";
+import { bookOrderPayment } from "./order-sale-accounting";
 import { postPurchaseJournal } from "./purchase-accounting";
 import { appendOrderPurchaseEvent } from "./purchase-history";
 
@@ -398,6 +399,15 @@ export async function payOrderInvoices(
     sourceType: "payment",
     transactionDate: localDateString(completedAt),
     transactionType: "supplier_payment",
+  });
+  // The same money, in the books of the wholesaler who received it.
+  await bookOrderPayment(tx, {
+    source: { kind: "payment", id: created.id },
+    order: purchaseOrder,
+    amount,
+    paidAt: completedAt,
+    method: input.paymentMethod,
+    reference,
   });
 
   await appendOrderPurchaseEvent(tx, {

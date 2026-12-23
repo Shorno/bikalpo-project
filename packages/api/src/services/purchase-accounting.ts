@@ -19,6 +19,12 @@ export type PurchaseAccountingTransaction =
   | "purchase_return_paid"
   | "supplier_refund_received";
 
+/** Order sales use the same posting, with their own lines and number. */
+export type SaleAccountingTransaction =
+  | "product_sale_due"
+  | "customer_payment"
+  | "sale_return";
+
 export type PurchasePostingLine = {
   accountCode: string;
   credit: number;
@@ -89,8 +95,40 @@ export async function postPurchaseJournal(
     transactionType: PurchaseAccountingTransaction;
   },
 ) {
-  const posting = buildPurchasePosting(input);
-  const journalNumber = `PJ-${shortHash(`${input.ownerType}:${input.ownerId}`)}-${shortHash(input.idempotencyKey)}`;
+  return postOwnerJournal(tx, {
+    ...input,
+    journalNumber: `PJ-${shortHash(`${input.ownerType}:${input.ownerId}`)}-${shortHash(input.idempotencyKey)}`,
+    lines: buildPurchasePosting(input),
+  });
+}
+
+/**
+ * Writes one balanced journal for an owner and moves the balances with it. A
+ * journal number is only ever written once. The Cash on Hand line stands for
+ * the money: it goes to the payment account when one is given.
+ */
+export async function postOwnerJournal(
+  tx: any,
+  input: {
+    actorId?: string | null;
+    journalNumber: string;
+    lines: PurchasePostingLine[];
+    memo: string;
+    ownerId: string;
+    ownerType: AccountingOwnerType;
+    paymentAccountId?: number | null;
+    sourceId: string;
+    sourceType:
+      | "order"
+      | "payment"
+      | "purchase"
+      | "purchase_event"
+      | "purchase_return";
+    transactionDate: string;
+    transactionType: PurchaseAccountingTransaction | SaleAccountingTransaction;
+  },
+) {
+  const { journalNumber, lines: posting } = input;
 
   const existing = await tx.query.journalEntry.findFirst({
     where: eq(journalEntry.journalNumber, journalNumber),
@@ -187,7 +225,7 @@ export async function postPurchaseJournal(
       createdById: input.actorId ?? null,
     })
     .returning();
-  if (!created) throw new Error("Failed to create purchase journal");
+  if (!created) throw new Error("Failed to create the journal");
 
   await tx.insert(journalLine).values(
     resolvedLines.map((line, index) => ({
