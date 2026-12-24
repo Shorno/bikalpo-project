@@ -59,7 +59,7 @@ test(
       productVariant,
       user,
     } = schema;
-    const { and, eq } = drizzle;
+    const { and, eq, inArray } = drizzle;
     const { customerRouter } = customerModule;
     const { shopOwnerRouter } = shopOwnerModule;
     const { deliverymanRouter } = deliverymanModule;
@@ -627,11 +627,12 @@ test(
         where: eq(invoice.id, pickupInvoice.invoice.id),
       });
       assert.equal(completedPickupInvoice?.deliveryStatus, "delivered");
-      assert.equal(completedPickupInvoice?.paymentStatus, "collected");
+      // Due until the shop records the payment.
+      assert.equal(completedPickupInvoice?.paymentStatus, "unpaid");
       const completedPickupOrder = await db.query.order.findFirst({
         where: eq(order.id, pickupPlacement.order.id),
       });
-      assert.equal(completedPickupOrder?.paymentStatus, "paid");
+      assert.notEqual(completedPickupOrder?.paymentStatus, "paid");
       assert.equal(completedPickupOrder?.status, "delivered");
       assert.ok(completedPickupOrder?.receivedAt);
       const completedPickupJourney = await invokeProcedure<{
@@ -763,6 +764,19 @@ test(
           handoffBalancePaid: true,
         },
       );
+      // Handed over without the money: only the Handoff Balance is paid.
+      const dueInvoice = await db.query.invoice.findFirst({
+        where: eq(invoice.id, unpaidEmptyInvoice.invoice.id),
+        with: { order: true },
+      });
+      assert.equal(dueInvoice?.deliveryStatus, "delivered");
+      assert.equal(dueInvoice?.paymentStatus, "unpaid");
+      assert.ok(Number(dueInvoice?.dueAmount) > 0);
+      assert.equal(
+        Number(dueInvoice?.paidAmount),
+        Number(dueInvoice?.handoffBalance),
+      );
+      assert.notEqual(dueInvoice?.order.paymentStatus, "paid");
       const [emptyStockAfterZeroReturn] = await db
         .select({ availableQty: emptyPackStock.availableQty })
         .from(emptyPackStock)
@@ -787,6 +801,21 @@ test(
         .delete(emptyPackMovement)
         .where(eq(emptyPackMovement.ownerId, shopId));
       await db.delete(emptyPackStock).where(eq(emptyPackStock.ownerId, shopId));
+      // Handing an order over books its sale and records its payment.
+      await db
+        .delete(schema.journalEntry)
+        .where(eq(schema.journalEntry.ownerId, shopId));
+      await db
+        .delete(schema.payment)
+        .where(
+          inArray(
+            schema.payment.orderId,
+            db
+              .select({ id: order.id })
+              .from(order)
+              .where(eq(order.shopId, shopId)),
+          ),
+        );
       await db.delete(invoice).where(eq(invoice.customerId, consumerId));
             await db.delete(invoice).where(eq(invoice.customerId, secondConsumerId));
       await db.delete(invoice).where(eq(invoice.customerId, pickupConsumerId));

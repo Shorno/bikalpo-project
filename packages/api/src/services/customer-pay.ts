@@ -24,7 +24,7 @@ import {
  * supplier Pay: an online order's due invoices are the Reference, and the
  * payment goes into the same payment tables the buyer reads, so it shows on
  * the buyer's side too. A walk-in (POS) sale is its own single reference.
- * A wholesaler's payment is booked in Finance too (client 2026-12-23).
+ * The payment is booked in the seller's Finance too (client 2026-12-23).
  */
 
 export type CustomerPayScope = {
@@ -251,16 +251,14 @@ export async function payCustomerOrder(
     })
     .where(eq(order.id, found.id));
 
-  if (scope.ownerType === "warehouse") {
-    await bookOrderPayment(tx, {
-      source: { kind: "payment", id: created.id },
-      order: found,
-      amount,
-      paidAt: completedAt,
-      paymentAccountId: input.paymentAccountId,
-      reference,
-    });
-  }
+  await bookOrderPayment(tx, {
+    source: { kind: "payment", id: created.id },
+    order: found,
+    amount,
+    paidAt: completedAt,
+    paymentAccountId: input.paymentAccountId,
+    reference,
+  });
 
   // On a business buyer's purchase timeline, saying the supplier recorded it.
   if (found.orderType !== "b2b") return created;

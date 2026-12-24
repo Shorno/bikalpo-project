@@ -40,7 +40,7 @@ Footers before the change (item 3):
 | 7 | Finance pages, phone | Fewer columns and simpler filters | Transactions already uses cards on a phone. Ledger (900px wide), Receivable (820px), Profit & Loss and Balance Sheet (680px) scroll sideways. Payable squeezes 4 columns. Max 5 columns, as on every list | M |
 | 8 | Consumer → My Orders and order detail | Bring in line with the new order pages, but simpler and nicer than the business screens. Order information and items; no payment details block | Old design: 5 icon-only tabs on a phone, cards with small product boxes, and a detail page with a Payment box (`order-tabs.tsx`, `order-card.tsx`, `order-detail-client.tsx:538`) | M |
 | 9 | Detail pages of the yellow-marked lists, W + R | Shorno checks each one: is any information missing or wrong? | Browser check, page by page. List below | M |
-| 10 | **Sales → Finance** | Orders and sales must reach Transactions by themselves. Today only manual entries do | See "What reaches finance today". Consumer orders, wholesaler orders, customer payments, due collection and sales returns write nothing. **Wholesaler side built 2026-12-24** ([before/after](changes-2026-12-24-item-10/README.md)); retailer side waits for Rony | L |
+| 10 | **Sales → Finance** | Orders and sales must reach Transactions by themselves. Today only manual entries do | See "What reaches finance today". Consumer orders, wholesaler orders, customer payments, due collection and sales returns write nothing. **Built 2026-12-24, both sides** ([before/after](changes-2026-12-24-item-10/README.md)) | L |
 | 11 | Receivable, W + R | On Rony's list | R lists **POS sales only**, so invoices from orders are missing. W has a link but no page (404) | M |
 | 12 | Reports, W + R | Rony did not know if they work | R Purchase and Payable read real data. **R Sales, Receivable and Profit & Loss show made-up rows** (Noor Store, Rahman Traders...). W has none of the five | L |
 
@@ -52,10 +52,10 @@ Footers before the change (item 3):
 | POS sale, W + R | Yes |
 | Buying: goods received, supplier paid, received purchase returned | Yes |
 | Wholesaler sells to a retailer (invoice) | Yes, since 2026-12-24, when delivered |
-| Retailer sells to a consumer (invoice) | **No** |
-| Customer pays the seller (Pay on the customer page) | W: yes, since 2026-12-24 (in the Ledger). R: **No**, and the retailer's own books miss it when the wholesaler records it |
+| Retailer sells to a consumer (invoice) | Yes, since 2026-12-24, when delivered |
+| Customer pays the seller (Pay on the customer page) | Yes, since 2026-12-24 (in the Ledger). **Still missing:** the buying retailer's own books when the wholesaler records it |
 | Wholesaler due collection | Yes, since 2026-12-24 |
-| Sales return, refund or adjustment | W: yes, since 2026-12-24. R: **No** |
+| Sales return, refund or adjustment | W: yes, since 2026-12-24. R: cancelled invoices need nothing; a consumer return after delivery is done by the admin with no amount, so **no** |
 
 Build it in this order, each step tested with a real order before the next:
 1. Wholesaler invoice delivered: sale and customer due.
@@ -121,6 +121,6 @@ Do this **after item 10**. Before that, income would show only POS and manual en
 - Item 4: Income and Expenses are not on Rony's list. Remove only the links and keep the working Expenses pages? (Suggested: yes.)
 - Item 6: is Accounts the same page as today's Categories? Rony said "that list is the accounts". (Suggested: yes.)
 - Item 8: does "no payment information" mean removing the Payment box completely, or keeping one line such as "Cash on delivery"? (Suggested: one line.)
-- Item 10: when does a sale count as income: when invoiced or when delivered? (Built for W: delivered, as Sales works now.)
-- Item 10, retailer: does Order Complete mean the cash was received? If yes, a consumer order is booked as paid; if no, as a due.
+- Item 10: when does a sale count as income: when invoiced or when delivered? (Answered: delivered. Built.)
+- Item 10, retailer: does Order Complete mean the cash was received? (Answered by Shorno 2026-12-24: no. It stays due until the shop records it with Pay on the customer's page. POS is always paid in full. Built.)
 - Item 10: add older orders to finance, or start from the day it goes live? (New suggestion: add them once with `book-order-sales.ts`. Starting from that day would make Customer Receivable too low when an old due is paid.)

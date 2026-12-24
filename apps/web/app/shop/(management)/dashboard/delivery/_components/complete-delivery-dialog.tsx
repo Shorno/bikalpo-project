@@ -53,7 +53,7 @@ export function CompleteDeliveryDialog({
             : "It will be marked delivered without a delivery man"}{" "}
           and shows in Sales.
           {payment.due > 0
-            ? ` ৳${payment.due.toLocaleString("en-IN")} stays due on the customer until you take the payment.`
+            ? ` ৳${payment.due.toLocaleString("en-IN")} stays due. Record the payment with Pay on the customer's page.`
             : ""}
         </>
       }

@@ -1,10 +1,14 @@
-# Item 10, wholesaler side: order sales reach Finance (24 December 2026)
+# Item 10: order sales reach Finance (24 December 2026)
 
 From the 23 December meeting: orders and sales must appear in Transactions by
 themselves. Plan: [client-review-2026-12-23.md](../client-review-2026-12-23.md).
 
-This part covers what a **wholesaler** sells to retailers and other
-wholesalers. Retailer sales to consumers are the next part.
+A sale counts when it is **delivered** (confirmed 24 December).
+
+- [Wholesaler](#wholesaler): sales to retailers and other wholesalers
+- [Retailer](#retailer): sales to consumers
+
+# Wholesaler
 
 ## What is recorded now
 
@@ -54,11 +58,52 @@ goods still on the way are not a sale. For the test wholesaler, Profit & Loss
 No "before" pictures: the older test sales were already added to Finance when
 these were taken. Before, Transactions showed only the three POS sales.
 
-## To know
+# Retailer
+
+**Order Complete** and pickup record the sale and leave the amount due. The
+shop records the money with **Pay** on the customer's page (Contacts →
+Customers → View → the card button on the order), in full or in part, as the
+wholesaler does. POS sales are always paid in full, as before. Until now the
+order was saved as paid while its invoice still read Due.
+
+| What happens | Transactions | Ledger |
+|--------------|--------------|--------|
+| Order Complete, pickup, or a delivery man delivers | Income (Sale) | Retail Sales up, Customer Receivable up |
+| Pay on the customer's page | Not listed: the sale was already the income | Cash or Bank up, Customer Receivable down |
+| An empty cylinder does not come back | The sale is higher by that amount | Taken at the door, so it goes to Cash or Online at once |
+| Invoice cancelled before delivery | Nothing | Nothing |
+
+## Tested with LPG orders, in the browser
+
+| Step | Due on the order | Ledger: Customer Receivable |
+|------|------|------|
+| Order Complete (৳145) | ৳145 | +145 |
+| Pay ৳145 on the customer's page | ৳0, Paid | -145 |
+| Pay ৳3,000 on an order of ৳5,901 | ৳2,901, Partial | -3,000 |
+
+A pickup, a delivery man's delivery, a missing empty cylinder and a cancelled
+invoice were tried as well. Profit & Loss equals Retail Sales in the ledger, the
+Balance Sheet and the ledger both show ৳6,785 owed, and the Daybook's collection
+counts only the money received.
+
+| | |
+|---|---|
+| Order Complete window | ![Order Complete](6-retailer-order-complete.png) |
+| Pay on the customer's page | ![Pay](7-retailer-pay.png) |
+| Transactions | ![Transactions](8-retailer-transactions.png) |
+| Balance Sheet | ![Balance Sheet](9-retailer-balance-sheet.png) |
+
+# To know
+
+- **bKash or Nagad:** the Pay window offers Cash and Bank only, so money that
+  came by bKash has no Online choice there.
+- **Consumer returns after delivery** are handled by the admin, with no amount
+  saved, so they do not reach Finance.
 
 - **When this goes live:** run migration 0126, then once
   `packages/api/src/scripts/book-order-sales.ts`. It adds the sales, payments
-  and returns from before, and is safe to repeat. Without it, paying an old due
+  and returns from before, for both sides. Consumer orders completed earlier
+  with no payment recorded stay due. It is safe to repeat. Without it, paying an old due
   makes Customer Receivable too low.
 - A return on an invoice that is already paid leaves the customer in credit
   (they owe less than nothing). Giving the money back is still entered by hand.

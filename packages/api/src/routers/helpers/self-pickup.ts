@@ -2,6 +2,7 @@ import { db } from "@bikalpo-project/db";
 import { invoice, order, user } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
+import { recordHandoverPayment } from "../../services/handover-payment";
 import { recordPurchaseSettlement } from "../../services/purchase-payment";
 import { recognizePlatformPurchaseReceipt } from "../../services/purchase-receipt";
 import {
@@ -169,6 +170,12 @@ export async function completeSelfPickupInvoice(
           .update(order)
           .set({ paymentStatus: "paid" })
           .where(eq(order.id, existingInvoice.order.id));
+      }
+      if (input.owner.kind === "shop") {
+        await recordHandoverPayment(tx, {
+          shopId: input.owner.id,
+          invoiceId: input.invoiceId,
+        });
       }
 
       return {

@@ -14,7 +14,8 @@ import { ensurePosPaymentAccount } from "./owner-finance-accounts";
 import { postOwnerJournal } from "./purchase-accounting";
 
 /**
- * A wholesaler's order sales in Finance (client 2026-12-23, item 10). A sale
+ * A seller's order sales in Finance (client 2026-12-23, item 10): a
+ * wholesaler's to retailers, a retailer's to consumers. A sale
  * is booked when its invoice is delivered: the customer owes it. What the
  * customer pays goes into Cash, Bank or Online and comes off what they owe,
  * and returned goods come off both. Money paid before the delivery is on the
@@ -22,13 +23,17 @@ import { postOwnerJournal } from "./purchase-accounting";
  *
  * Each journal's number names its source, so nothing is ever booked twice.
  * The reports count the sales from the invoices themselves, not from these
- * journals (see `warehouseInvoiceTotals`); what customers owe is the balance
+ * journals (see `sellerInvoiceTotals`); what customers owe is the balance
  * of Customer Receivable.
  */
 const PREFIX = "ORDF-";
 
 const RECEIVABLE = "1101-accounts-receivable";
-const SALES = "4004-wholesale-sales";
+/** Wholesale Sales or Retail Sales, as each side's POS uses. */
+const SALES = {
+	shop: "4005-retail-sales",
+	warehouse: "4004-wholesale-sales",
+} as const;
 /** Stands for the payment account, see postOwnerJournal. */
 const MONEY = "1001-cash-on-hand";
 
@@ -36,12 +41,19 @@ const round = (value: number) => Math.round(value * 100) / 100;
 
 type SourceOrder = Pick<
 	typeof order.$inferSelect,
-	"id" | "orderNumber" | "orderType" | "userId" | "warehouseId"
+	"id" | "orderNumber" | "orderType" | "shopId" | "userId" | "warehouseId"
 >;
 
-/** Orders a wholesaler sold. Retailer sales to consumers are not here yet. */
-function sellerOf(source: SourceOrder) {
-	return source.orderType === "b2b" ? source.warehouseId : null;
+type Seller = { ownerId: string; ownerType: "shop" | "warehouse" };
+
+/** The wholesaler of a business order, the retailer of a consumer order. */
+function sellerOf(source: SourceOrder): Seller | null {
+	if (source.orderType === "b2b") {
+		return source.warehouseId
+			? { ownerId: source.warehouseId, ownerType: "warehouse" }
+			: null;
+	}
+	return source.shopId ? { ownerId: source.shopId, ownerType: "shop" } : null;
 }
 
 async function customerName(tx: any, userId: string) {
@@ -67,19 +79,18 @@ export async function bookInvoiceSale(tx: any, invoiceId: number) {
 		where: eq(invoice.id, invoiceId),
 		with: { order: true },
 	});
-	const sellerId = row?.order ? sellerOf(row.order) : null;
+	const seller = row?.order ? sellerOf(row.order) : null;
 	const amount = round(Number(row?.grandTotal ?? 0));
-	if (!sellerId || row.deliveryStatus !== "delivered" || amount <= 0) return;
+	if (!seller || row.deliveryStatus !== "delivered" || amount <= 0) return;
 	await postOwnerJournal(tx, {
-		actorId: sellerId,
+		actorId: seller.ownerId,
 		journalNumber: `${PREFIX}S${row.id}`,
 		lines: [
 			{ accountCode: RECEIVABLE, debit: amount, credit: 0 },
-			{ accountCode: SALES, debit: 0, credit: amount },
+			{ accountCode: SALES[seller.ownerType], debit: 0, credit: amount },
 		],
 		memo: await memoFor(tx, `Sale: ${row.invoiceNumber}`, row.order),
-		ownerId: sellerId,
-		ownerType: "warehouse",
+		...seller,
 		sourceId: String(row.id),
 		sourceType: "order",
 		transactionDate: localDateString(row.deliveredAt ?? new Date()),
@@ -112,23 +123,22 @@ export async function bookOrderPayment(
 		reference?: string | null;
 	},
 ) {
-	const sellerId = sellerOf(input.order);
+	const seller = sellerOf(input.order);
 	const amount = round(input.amount);
-	if (!sellerId || amount <= 0) return;
+	if (!seller || amount <= 0) return;
 	const paymentAccountId =
 		input.paymentAccountId ??
 		(
 			await ensurePosPaymentAccount(tx, {
 				method: moneyAccountMethod(input.method),
-				ownerId: sellerId,
-				ownerType: "warehouse",
+				...seller,
 			})
 		).id;
 	const letter = { payment: "P", collection: "C", rider: "G" }[
 		input.source.kind
 	];
 	await postOwnerJournal(tx, {
-		actorId: sellerId,
+		actorId: seller.ownerId,
 		journalNumber: `${PREFIX}${letter}${input.source.id}`,
 		lines: [
 			{ accountCode: MONEY, debit: amount, credit: 0 },
@@ -139,8 +149,7 @@ export async function bookOrderPayment(
 			`Customer payment: ${input.reference || input.order.orderNumber}`,
 			input.order,
 		),
-		ownerId: sellerId,
-		ownerType: "warehouse",
+		...seller,
 		paymentAccountId,
 		sourceId: String(input.source.id),
 		sourceType: "payment",
@@ -211,14 +220,14 @@ export async function bookSaleReturn(tx: any, returnId: number) {
 		where: eq(orderReturn.id, returnId),
 		with: { order: true },
 	});
-	const sellerId = row?.order ? sellerOf(row.order) : null;
+	const seller = row?.order ? sellerOf(row.order) : null;
 	const amount = round(Number(row?.settlementAmount ?? 0));
-	if (!sellerId || !row.settlement || amount <= 0) return;
+	if (!seller || !row.settlement || amount <= 0) return;
 	await postOwnerJournal(tx, {
-		actorId: sellerId,
+		actorId: seller.ownerId,
 		journalNumber: `${PREFIX}R${row.id}`,
 		lines: [
-			{ accountCode: SALES, debit: amount, credit: 0 },
+			{ accountCode: SALES[seller.ownerType], debit: amount, credit: 0 },
 			{ accountCode: RECEIVABLE, debit: 0, credit: amount },
 		],
 		memo: await memoFor(
@@ -226,8 +235,7 @@ export async function bookSaleReturn(tx: any, returnId: number) {
 			`Sale return: ${row.returnRef ?? `RET-${row.id}`}`,
 			row.order,
 		),
-		ownerId: sellerId,
-		ownerType: "warehouse",
+		...seller,
 		sourceId: String(row.id),
 		sourceType: "order",
 		// The day the goods came back, as Profit & Loss counts it.
@@ -237,15 +245,17 @@ export async function bookSaleReturn(tx: any, returnId: number) {
 }
 
 /**
- * A wholesaler's order sales for the reports, from the invoices: delivered in
+ * A seller's order sales for the reports, from the invoices: delivered in
  * the period, less the goods that came back in it. `received` is what was
  * paid on those invoices.
  */
-export async function warehouseInvoiceTotals(input: {
-	warehouseId: string;
-	from: Date;
-	to: Date;
-}) {
+export async function sellerInvoiceTotals(
+	input: Seller & { from: Date; to: Date },
+) {
+	const sold =
+		input.ownerType === "shop"
+			? and(eq(order.shopId, input.ownerId), eq(order.orderType, "b2c"))
+			: and(eq(order.warehouseId, input.ownerId), eq(order.orderType, "b2b"));
 	const { db } = await import("@bikalpo-project/db");
 	const { invoiceBalances } = await import("./invoice-balance");
 	const [rows, [returned], [booked]] = await Promise.all([
@@ -264,13 +274,7 @@ export async function warehouseInvoiceTotals(input: {
 				journalEntry,
 				sql`${journalEntry.journalNumber} = ${`${PREFIX}S`} || ${invoice.id}::text`,
 			)
-			.where(
-				and(
-					eq(order.warehouseId, input.warehouseId),
-					eq(order.orderType, "b2b"),
-					eq(invoice.deliveryStatus, "delivered"),
-				),
-			),
+			.where(and(sold, eq(invoice.deliveryStatus, "delivered"))),
 		db
 			.select({
 				total: sql<string>`COALESCE(SUM(${orderReturn.settlementAmount}), 0)`,
@@ -279,14 +283,13 @@ export async function warehouseInvoiceTotals(input: {
 			.innerJoin(order, eq(orderReturn.orderId, order.id))
 			.where(
 				and(
-					eq(order.warehouseId, input.warehouseId),
-					eq(order.orderType, "b2b"),
+					sold,
 					isNotNull(orderReturn.settlement),
 					gte(orderReturn.collectedAt, input.from),
 					lte(orderReturn.collectedAt, input.to),
 				),
 			),
-		// What POS sales hold on Customer Receivable. The report counts their due
+		// What a wholesaler's POS sales hold on Customer Receivable. The report counts their due
 		// from the sales themselves.
 		db
 			.select({
@@ -296,7 +299,7 @@ export async function warehouseInvoiceTotals(input: {
 			.innerJoin(journalEntry, eq(journalLine.journalEntryId, journalEntry.id))
 			.where(
 				and(
-					eq(journalEntry.ownerId, input.warehouseId),
+					eq(journalEntry.ownerId, input.ownerId),
 					eq(journalEntry.ownerType, "warehouse"),
 					eq(journalEntry.status, "posted"),
 					eq(journalLine.accountCode, RECEIVABLE),

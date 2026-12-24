@@ -17,6 +17,7 @@ import { and, asc, count, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { adminProcedure, deliverymanProcedure, fulfillmentManagerProcedure, protectedProcedure, warehouseOrAdminProcedure } from "../index";
+import { recordHandoverPayment } from "../services/handover-payment";
 import { bookOrderPayment } from "../services/order-sale-accounting";
 import { markOrderCartonsDispatched } from "./helpers/b2b-inventory-movement";
 import {
@@ -704,6 +705,12 @@ export const deliverymanRouter = {
                 await syncOrderFromDeliveredInvoice(tx, deliveryInv.invoiceId, {
                     markReceived: deliveryInv.invoice?.order?.orderType === "b2c",
                 });
+                if (deliveryInv.group.shopId) {
+                    await recordHandoverPayment(tx, {
+                        shopId: deliveryInv.group.shopId,
+                        invoiceId: deliveryInv.invoiceId,
+                    });
+                }
                 if (deliveryInv.invoice?.order && input.amountCollected) {
                     await bookOrderPayment(tx, {
                         source: { kind: "rider", id: deliveryInv.id },

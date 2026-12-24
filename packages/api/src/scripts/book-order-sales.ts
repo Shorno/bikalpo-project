@@ -1,6 +1,7 @@
 /**
- * Books a wholesaler's order sales that were delivered, paid or returned
- * before Finance recorded them by itself (client 2026-12-23, item 10).
+ * Books the order sales of wholesalers and retailers that were delivered,
+ * paid or returned before Finance recorded them by itself (client 2026-12-23,
+ * item 10). A consumer order completed with no payment recorded stays due.
  *
  *   bun --env-file=../../apps/server/.env src/scripts/book-order-sales.ts
  *
@@ -15,7 +16,8 @@ import {
 	payment,
 	warehouseDueCollection,
 } from "@bikalpo-project/db/schema";
-import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, or } from "drizzle-orm";
+import { recordHandoverPayment } from "../services/handover-payment";
 import {
 	bookInvoiceSale,
 	bookOrderPayment,
@@ -23,14 +25,43 @@ import {
 	collectedOnOrder,
 } from "../services/order-sale-accounting";
 
-const wholesale = and(eq(order.orderType, "b2b"), isNotNull(order.warehouseId));
+const sold = or(
+	and(eq(order.orderType, "b2b"), isNotNull(order.warehouseId)),
+	and(eq(order.orderType, "b2c"), isNotNull(order.shopId)),
+);
+
+// First, so the payments below include them.
+const handovers = await db
+	.select({
+		invoiceId: invoice.id,
+		shopId: order.shopId,
+	})
+	.from(invoice)
+	.innerJoin(order, eq(invoice.orderId, order.id))
+	.where(
+		and(
+			eq(order.orderType, "b2c"),
+			isNotNull(order.shopId),
+			eq(invoice.deliveryStatus, "delivered"),
+		),
+	)
+	.orderBy(asc(invoice.id));
+await db.transaction(async (tx) => {
+	for (const row of handovers) {
+		if (!row.shopId) continue;
+		await recordHandoverPayment(tx, {
+			shopId: row.shopId,
+			invoiceId: row.invoiceId,
+		});
+	}
+});
 
 const [sales, payments, collections, riders, returns] = await Promise.all([
 	db
 		.select({ id: invoice.id })
 		.from(invoice)
 		.innerJoin(order, eq(invoice.orderId, order.id))
-		.where(and(wholesale, eq(invoice.deliveryStatus, "delivered")))
+		.where(and(sold, eq(invoice.deliveryStatus, "delivered")))
 		.orderBy(asc(invoice.id)),
 	db
 		.select({ payment, order })
@@ -38,7 +69,7 @@ const [sales, payments, collections, riders, returns] = await Promise.all([
 		.innerJoin(order, eq(payment.orderId, order.id))
 		.where(
 			and(
-				wholesale,
+				sold,
 				eq(payment.status, "completed"),
 				eq(payment.entryType, "payment"),
 			),
@@ -53,7 +84,7 @@ const [sales, payments, collections, riders, returns] = await Promise.all([
 		.from(warehouseDueCollection)
 		.innerJoin(invoice, eq(warehouseDueCollection.invoiceId, invoice.id))
 		.innerJoin(order, eq(invoice.orderId, order.id))
-		.where(wholesale),
+		.where(sold),
 	db
 		.select({
 			row: deliveryGroupInvoice,
@@ -63,12 +94,12 @@ const [sales, payments, collections, riders, returns] = await Promise.all([
 		.from(deliveryGroupInvoice)
 		.innerJoin(invoice, eq(deliveryGroupInvoice.invoiceId, invoice.id))
 		.innerJoin(order, eq(invoice.orderId, order.id))
-		.where(and(wholesale, gt(deliveryGroupInvoice.amountCollected, "0"))),
+		.where(and(sold, gt(deliveryGroupInvoice.amountCollected, "0"))),
 	db
 		.select({ id: orderReturn.id })
 		.from(orderReturn)
 		.innerJoin(order, eq(orderReturn.orderId, order.id))
-		.where(and(wholesale, isNotNull(orderReturn.settlement))),
+		.where(and(sold, isNotNull(orderReturn.settlement))),
 ]);
 
 await db.transaction(async (tx) => {

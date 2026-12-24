@@ -79,7 +79,7 @@ export async function syncOrderFromDeliveredInvoice(
         matchedItem.deliveredQty = nextDeliveredQty;
     }
 
-    // A wholesaler's sale reaches Finance the moment it is delivered.
+    // The seller's sale reaches Finance the moment it is delivered.
     await bookInvoiceSale(tx, invoiceId);
 
     return settleOrderProgress(tx, deliveredInvoice.order, options);

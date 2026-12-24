@@ -4,8 +4,6 @@ import {
   financeAccount,
   financePaymentAccount,
   financialLedger,
-  invoice,
-  order,
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
 import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
@@ -13,12 +11,9 @@ import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { mergeRowsByLabel } from "../services/finance-account-groups";
-import { warehouseInvoiceTotals } from "../services/order-sale-accounting";
+import { sellerInvoiceTotals } from "../services/order-sale-accounting";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
-
-const ACTIVE_SALE_STATUSES = new Set(["confirmed", "processing", "delivered"]);
-const PAID_INVOICE_STATUSES = new Set(["collected", "settled"]);
 
 function toNumber(value: number | string | null | undefined) {
   if (typeof value === "number") {
@@ -45,16 +40,6 @@ function getCashAndBankRows(rows: Array<{ amount: number; label: string }>) {
   return rows.length > 0 ? rows : [{ amount: 0, label: "Cash on Hand" }];
 }
 
-function isOrderPaid(
-  orderPaymentStatus: string | null | undefined,
-  invoicePaymentStatus: string | null | undefined,
-) {
-  return (
-    orderPaymentStatus === "paid" ||
-    PAID_INVOICE_STATUSES.has(invoicePaymentStatus || "")
-  );
-}
-
 function formatReportDate(value: string) {
   const [rawYear, rawMonth, rawDay] = value.split("-");
   const year = Number.parseInt(rawYear ?? "", 10);
@@ -74,10 +59,6 @@ function formatReportDate(value: string) {
     month: "short",
     year: "numeric",
   }).format(new Date(year, month - 1, day));
-}
-
-function withinActiveSales(status: string | null | undefined) {
-  return ACTIVE_SALE_STATUSES.has(status || "");
 }
 
 export const balanceSheetRouter = {
@@ -437,8 +418,9 @@ export const balanceSheetRouter = {
       if (ownerType === "warehouse") {
         const [invoices, posRows] = await Promise.all([
           // Delivered invoices, as the Sales page and Finance count them.
-          warehouseInvoiceTotals({
-            warehouseId: ownerId,
+          sellerInvoiceTotals({
+            ownerId,
+            ownerType,
             from: startDateTime,
             to: asOfEnd,
           }),
@@ -475,56 +457,21 @@ export const balanceSheetRouter = {
           ? 0
           : invoices.unbookedDue + posDue - invoices.posReceivable;
       } else {
-        const salesRows = await db
-          .select({
-            total: order.total,
-            status: order.status,
-            paymentStatus: order.paymentStatus,
-            invoicePaymentStatus: invoice.paymentStatus,
-          })
-          .from(order)
-          .leftJoin(
-            invoice,
-            and(eq(invoice.orderId, order.id), eq(invoice.invoiceType, "main")),
-          )
-          .where(
-            and(
-              eq(order.shopId, ownerId),
-              eq(order.orderType, "b2c"),
-              gte(order.createdAt, startDateTime),
-              lte(order.createdAt, asOfEnd),
-            ),
-          );
-
-        revenue = salesRows.reduce((sum, row) => {
-          if (!withinActiveSales(row.status)) {
-            return sum;
-          }
-          if (
-            isCashBasis &&
-            !isOrderPaid(row.paymentStatus, row.invoicePaymentStatus)
-          ) {
-            return sum;
-          }
-          return sum + toNumber(row.total);
-        }, 0);
+        const invoices = await sellerInvoiceTotals({
+          ownerId,
+          ownerType,
+          from: startDateTime,
+          to: asOfEnd,
+        });
+        revenue = isCashBasis ? invoices.received : invoices.sales;
         revenue += await getRetailerPosJournalRevenue({
           endDate,
           ownerId,
           startDate,
         });
 
-        receivable = isCashBasis
-          ? 0
-          : salesRows.reduce((sum, row) => {
-              if (!withinActiveSales(row.status)) {
-                return sum;
-              }
-              if (isOrderPaid(row.paymentStatus, row.invoicePaymentStatus)) {
-                return sum;
-              }
-              return sum + toNumber(row.total);
-            }, 0);
+        // Customer Receivable, added below, holds the booked sales.
+        receivable = isCashBasis ? 0 : invoices.unbookedDue;
       }
 
       payable += manualAccountsPayable;

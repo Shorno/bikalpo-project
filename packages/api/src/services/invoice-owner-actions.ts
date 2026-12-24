@@ -21,6 +21,7 @@ import {
   type RetailerCylinderHandoffInput,
   settleRetailerCylinderHandoff,
 } from "../routers/helpers/retailer-cylinder-handoff";
+import { recordHandoverPayment } from "./handover-payment";
 
 /**
  * What the owner can do to an invoice himself, without a rider (client
@@ -162,7 +163,6 @@ export async function completeInvoiceByOwnerTx(
       .set({
         deliveryStatus: "delivered",
         deliveredAt: new Date(),
-        ...(retailer ? { paymentStatus: "collected" as const } : {}),
       })
       .where(eq(invoice.id, row.id));
     const sync = await syncOrderFromDeliveredInvoice(tx, row.id, {
@@ -170,10 +170,10 @@ export async function completeInvoiceByOwnerTx(
       markReceived: retailer,
     });
     if (retailer) {
-      await tx
-        .update(order)
-        .set({ paymentStatus: "paid" })
-        .where(eq(order.id, row.order.id));
+      await recordHandoverPayment(tx, {
+        shopId: input.owner.id,
+        invoiceId: row.id,
+      });
     }
 
     return {

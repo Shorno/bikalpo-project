@@ -4,20 +4,15 @@ import {
   expenseCategory,
   financeAccount,
   financialLedger,
-  invoice,
-  order,
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
-import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
-import { warehouseInvoiceTotals } from "../services/order-sale-accounting";
+import { sellerInvoiceTotals } from "../services/order-sale-accounting";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
-
-const ACTIVE_ORDER_STATUSES = ["confirmed", "processing", "delivered"] as const;
-const PAID_INVOICE_STATUSES = new Set(["collected", "settled"]);
 
 function toNumber(value: number | string | null | undefined) {
   if (typeof value === "number") {
@@ -30,16 +25,6 @@ function toNumber(value: number | string | null | undefined) {
 
 function toMoney(value: number) {
   return value.toFixed(2);
-}
-
-function isOrderPaid(
-  orderPaymentStatus: string | null | undefined,
-  invoicePaymentStatus: string | null | undefined,
-) {
-  return (
-    orderPaymentStatus === "paid" ||
-    PAID_INVOICE_STATUSES.has(invoicePaymentStatus || "")
-  );
 }
 
 function endOfMonth(year: number, month: number) {
@@ -233,8 +218,9 @@ export const profitLossRouter = {
       if (ownerType === "warehouse") {
         const [invoices, posRevenueRows] = await Promise.all([
           // Delivered invoices, as the Sales page and Finance count them.
-          warehouseInvoiceTotals({
-            warehouseId: ownerId,
+          sellerInvoiceTotals({
+            ownerId,
+            ownerType,
             from: startDateTime,
             to: endDateTime,
           }),
@@ -260,37 +246,13 @@ export const profitLossRouter = {
           0,
         );
       } else {
-        const salesRows = await db
-          .select({
-            total: order.total,
-            paymentStatus: order.paymentStatus,
-            invoicePaymentStatus: invoice.paymentStatus,
-          })
-          .from(order)
-          .leftJoin(
-            invoice,
-            and(eq(invoice.orderId, order.id), eq(invoice.invoiceType, "main")),
-          )
-          .where(
-            and(
-              eq(order.shopId, ownerId),
-              eq(order.orderType, "b2c"),
-              inArray(order.status, ACTIVE_ORDER_STATUSES),
-              gte(order.createdAt, startDateTime),
-              lte(order.createdAt, endDateTime),
-            ),
-          );
-
-        productSales = salesRows.reduce((sum, row) => {
-          if (
-            isCashBasis &&
-            !isOrderPaid(row.paymentStatus, row.invoicePaymentStatus)
-          ) {
-            return sum;
-          }
-
-          return sum + toNumber(row.total);
-        }, 0);
+        const invoices = await sellerInvoiceTotals({
+          ownerId,
+          ownerType,
+          from: startDateTime,
+          to: endDateTime,
+        });
+        productSales = isCashBasis ? invoices.received : invoices.sales;
         productSales += await getRetailerPosJournalRevenue({
           endDate,
           ownerId,

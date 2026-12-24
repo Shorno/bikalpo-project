@@ -11,6 +11,7 @@ import {
 	user,
 } from "@bikalpo-project/db/schema";
 import { eq, inArray } from "drizzle-orm";
+import { recordHandoverPayment } from "./handover-payment";
 import {
 	bookInvoiceSale,
 	bookOrderPayment,
@@ -24,7 +25,7 @@ class Rollback extends Error {}
 const skip = process.env.ORDER_SALE_DB_TEST !== "1";
 
 test(
-	"a wholesaler's sale, payment and return are booked once each",
+	"sales, payments and returns are booked once each, both sellers",
 	{ skip },
 	async () => {
 		const suffix = randomUUID();
@@ -131,14 +132,53 @@ test(
 					"Wholesale Sales": -900,
 				});
 
-				// A retailer's sale to a consumer is not booked here yet.
-				await bookOrderPayment(tx, {
-					source: { kind: "payment", id: 2_000_000_002 },
-					order: { ...parent!, orderType: "b2c" },
-					amount: 50,
-					paidAt: new Date(),
+				// The same for a retailer's sale to a consumer, in the shop's books.
+				await tx
+					.update(order)
+					.set({ orderType: "b2c", shopId: sellerId, warehouseId: null })
+					.where(eq(order.id, parent!.id));
+				const [consumerBill] = await tx
+					.insert(invoice)
+					.values({
+						customerId: buyerId,
+						deliveredAt: new Date(),
+						deliveryStatus: "delivered",
+						dueAmount: "300.00",
+						grandTotal: "350.00",
+						handoffBalance: "50.00",
+						handoffPaymentMethod: "bkash",
+						invoiceNumber: `C-${suffix.slice(0, 20)}`,
+						orderId: parent!.id,
+						subtotal: "350.00",
+					})
+					.returning();
+				await tx.delete(orderReturn).where(eq(orderReturn.id, back!.id));
+				await tx.delete(invoice).where(eq(invoice.id, bill!.id));
+				await tx
+					.update(order)
+					.set({ dueAmount: "300.00" })
+					.where(eq(order.id, parent!.id));
+				// Twice: the second time changes nothing.
+				for (let time = 0; time < 2; time += 1) {
+					await bookInvoiceSale(tx, consumerBill!.id);
+					await recordHandoverPayment(tx, {
+						shopId: sellerId,
+						invoiceId: consumerBill!.id,
+					});
+				}
+				assert.deepEqual(await totals(), {
+					"Bank Account": 400,
+					"Customer Receivable": 800,
+					"Online Banking": 50,
+					"Retail Sales": -350,
+					"Wholesale Sales": -900,
 				});
-				assert.equal((await totals())["Customer Receivable"], 500);
+				const [paid] = await tx
+					.select()
+					.from(invoice)
+					.where(eq(invoice.id, consumerBill!.id));
+				assert.equal(paid!.dueAmount, "300.00");
+				assert.equal(paid!.paidAmount, "50.00");
 				throw new Rollback();
 			});
 		} catch (error) {
