@@ -85,7 +85,8 @@ function coveredDates(startDate: string, endDate: string) {
 /**
  * Finance > Financial Overview for the retailer and the wholesaler, as drawn
  * in the client's CONSUMER document (2026-12-24): one period, three totals
- * and the Cash Flow Trend.
+ * and the Cash Flow Trend. A phone shows only the three amounts, in the header
+ * of the graph (user 2026-12-24).
  */
 export function FinancialOverview() {
   const [period, setPeriod] = useState<Period>("today");
@@ -129,7 +130,12 @@ export function FinancialOverview() {
             <PeriodSelect value={period} onChange={changePeriod} />
           </div>
         </div>
-        <div className="flex items-center gap-2 empty:hidden max-sm:w-full">
+        <div
+          className={cn(
+            "flex items-center gap-2",
+            period !== "custom" && "max-sm:hidden",
+          )}
+        >
           {period === "custom" ? (
             <div className="grid grid-cols-2 gap-2 max-sm:w-full">
               <DatePicker
@@ -190,7 +196,7 @@ export function FinancialOverview() {
           <section
             aria-label="Totals"
             className={cn(
-              "grid gap-3 sm:grid-cols-3 sm:gap-4",
+              "grid grid-cols-3 gap-4 max-sm:hidden",
               overview.isPlaceholderData && "opacity-60",
             )}
           >
@@ -251,6 +257,13 @@ export function FinancialOverview() {
 
           <CashFlowTrend
             points={data?.trend}
+            totals={
+              data && {
+                income: data.income.total,
+                expense: data.expense.total,
+                profit: data.net.total,
+              }
+            }
             faded={overview.isPlaceholderData}
           />
         </>
@@ -338,11 +351,24 @@ type Point = {
   profit: number | null;
 };
 
+/** The third line is Balance beside its amount on a phone, Profit on a desktop. */
+function SeriesName({ series }: { series: (typeof SERIES)[number] }) {
+  if (series !== "profit") return chartConfig[series].label;
+  return (
+    <>
+      <span className="sm:hidden">Balance</span>
+      <span className="max-sm:hidden">{chartConfig.profit.label}</span>
+    </>
+  );
+}
+
 function CashFlowTrend({
   points,
+  totals,
   faded,
 }: {
   points: Point[] | undefined;
+  totals: Record<(typeof SERIES)[number], number> | undefined;
   faded: boolean;
 }) {
   // A single day or month has no line to draw, so its points are shown.
@@ -353,7 +379,7 @@ function CashFlowTrend({
       <CardContent className="px-3 sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-1">
           <h2 className="text-sm font-semibold">Cash Flow Trend</h2>
-          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs max-sm:hidden">
             {SERIES.map((key) => (
               <li key={key} className="flex items-center gap-1.5">
                 <span
@@ -366,6 +392,32 @@ function CashFlowTrend({
             ))}
           </ul>
         </div>
+        <ul
+          className={cn(
+            "mt-2 flex flex-wrap justify-between gap-x-2 gap-y-1 px-1 sm:hidden",
+            faded && "opacity-60",
+          )}
+        >
+          {SERIES.map((key) => (
+            <li key={key}>
+              <span className="flex items-center gap-1.5 text-xs">
+                <span
+                  className="size-2.5 rounded-[3px]"
+                  style={{ backgroundColor: chartConfig[key].color }}
+                  aria-hidden="true"
+                />
+                <SeriesName series={key} />
+              </span>
+              {totals ? (
+                <span className="text-sm font-semibold tabular-nums tracking-tight">
+                  {money(totals[key])}
+                </span>
+              ) : (
+                <Skeleton className="h-5 w-20" />
+              )}
+            </li>
+          ))}
+        </ul>
 
         {points ? (
           <>
@@ -420,7 +472,7 @@ function CashFlowTrend({
                                   backgroundColor: chartConfig[key].color,
                                 }}
                               />
-                              {chartConfig[key].label}
+                              <SeriesName series={key} />
                             </span>
                             <span className="font-medium tabular-nums">
                               {money(point[key] ?? 0)}
