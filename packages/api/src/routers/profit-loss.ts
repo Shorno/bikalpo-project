@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { cashOverShort, isCashDifference } from "../services/daybook-day";
+import { stockPurchaseCost } from "../services/financial-overview";
 import { sellerInvoiceTotals } from "../services/order-sale-accounting";
 import {
   addSaleParts,
@@ -98,8 +99,8 @@ export const profitLossRouter = {
       const endDate =
         input.endDate ??
         dateValue(input.year, month, endOfMonth(input.year, month));
-      const startDateTime = new Date(`${startDate}T00:00:00.000`);
-      const endDateTime = new Date(`${endDate}T23:59:59.999`);
+      const startDateTime = new Date(`${startDate}T00:00:00.000+06:00`);
+      const endDateTime = new Date(`${endDate}T23:59:59.999+06:00`);
       const { ownerId, ownerType } = shopOrWarehouseOwnerScope(
         context.session.user,
         "finance",
@@ -149,11 +150,6 @@ export const profitLossRouter = {
       const manualProductSales = recognizedManualSales.reduce(
         (sum, row) =>
           row.direction === "credit" ? sum + toNumber(row.total) : sum,
-        0,
-      );
-      const manualProductSaleCost = recognizedManualSales.reduce(
-        (sum, row) =>
-          row.direction === "debit" ? sum + toNumber(row.total) : sum,
         0,
       );
       const centralProfitLossRows = await db
@@ -249,7 +245,6 @@ export const profitLossRouter = {
         other: 0,
       });
       const sales: SaleParts[] = [];
-      let productPurchase = 0;
 
       if (ownerType === "warehouse") {
         const [invoices, posRevenueRows] = await Promise.all([
@@ -313,9 +308,13 @@ export const profitLossRouter = {
         salesDiscount +
         otherIncome +
         uncategorizedIncome;
-      productPurchase += manualProductSaleCost + centralTotals.productPurchase;
-
-      const cogs = productPurchase;
+      // Bought stock is a cost the day it arrives, so the cost typed with a
+      // Daybook sale is left out: it was counted then.
+      const cogs =
+        (await stockPurchaseCost(
+          { ownerId, ownerType },
+          { from: startDateTime, to: endDateTime },
+        )) + centralTotals.productPurchase;
       const grossProfit = revenue - cogs;
       const totalExpenses =
         expenseRows.reduce((sum, row) => sum + toNumber(row.total), 0) +
@@ -387,9 +386,9 @@ export const profitLossRouter = {
         costOfGoods: {
           breakdown: [
             {
-              category: "Cost of Goods Sold",
-              slug: "cost-of-goods-sold",
-              amount: toMoney(productPurchase),
+              category: "Product Purchase",
+              slug: "product-purchase",
+              amount: toMoney(cogs),
             },
           ],
           total: toMoney(cogs),

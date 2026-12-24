@@ -1,6 +1,6 @@
 # Finance.pdf compared with what we built (24 December 2026)
 
-Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test data. A1–A5 are fixed: [changes-2026-12-24-finance-fixes](changes-2026-12-24-finance-fixes/README.md). B1, B2 and B5 are done: [changes-2026-12-24-accounts](changes-2026-12-24-accounts/README.md). B3 and B4 are done: [changes-2026-12-24-step-3](changes-2026-12-24-step-3/README.md). C and questions 1 and 3 are open.
+Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test data. A1–A5 are fixed: [changes-2026-12-24-finance-fixes](changes-2026-12-24-finance-fixes/README.md). B1, B2 and B5 are done: [changes-2026-12-24-accounts](changes-2026-12-24-accounts/README.md). B3 and B4 are done: [changes-2026-12-24-step-3](changes-2026-12-24-step-3/README.md). Question 1 is decided and built: [changes-2026-12-25-step-4](changes-2026-12-25-step-4/README.md). C and question 3 are open.
 **W** = wholesaler, **R** = retailer.
 
 ## Right already
@@ -40,15 +40,15 @@ Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test dat
 
 ## Questions for Rony
 1. **When do goods bought become a cost?** His PDF does not say, and his CONSUMER document says both: on the day they are bought (purchase cases, Profit & Loss drawing) and on the day they are sold (sales step 15: sold 1,034, cost 700, profit 334). Doing both counts it twice. Today the Overview uses the day of buying and Profit & Loss has no cost at all, so W shows −৳15.35 crore on one page and +৳2.08 lakh on the other.
-   Suggested: the day of selling. Unsold stock stays Product Inventory, an asset on his own list.
+   Suggested: the day of selling. Unsold stock stays Product Inventory, an asset on his own list. **Decided 25 December (Shorno): the day of buying, for now.**
 2. **Accounts of ours that are not on his list** (Shop Rent, Fuel, Facebook Ads...): remove, or keep and add his? **Decided 24 December (Shorno): use his list, keep any account that already has entries.**
 3. **Transactions on a phone:** the column list has no Date, the note beside it says Date stays. Suggested: no Date column, the date under the name.
 
 ## Order
 1. ~~A1–A5, with a one-time correction of orders already delivered.~~ Done.
 2. ~~B1, B2, B5.~~ Done.
-3. B3, B4. Done.
-4. Cost of goods and Profit & Loss (needs answer 1).
+3. ~~B3, B4.~~ Done.
+4. ~~Cost of goods and Profit & Loss.~~ Done.
 5. C1–C4 (this includes item 7, finance on a phone).
 6. Back to item 12: Purchase, Payable and Receivable reports.
 

@@ -34,7 +34,8 @@ import { SALES_DISCOUNT_CODE } from "./sale-income";
 import { RETAILER_POS_JOURNAL_PREFIX } from "./warehouse-pos-accounting";
 
 type Owner = { ownerId: string; ownerType: "shop" | "warehouse" };
-type Range = { startDate: string; endDate: string; from: Date; to: Date };
+type Instants = { from: Date; to: Date };
+type Range = Instants & { startDate: string; endDate: string };
 
 /**
  * Finance > Financial Overview (client's CONSUMER document, 2026-12-24).
@@ -65,14 +66,9 @@ async function financialEntries(owner: Owner, range: Range) {
     owner.ownerType === "shop"
       ? and(eq(order.shopId, owner.ownerId), eq(order.orderType, "b2c"))
       : and(eq(order.warehouseId, owner.ownerId), eq(order.orderType, "b2b"));
-  const bought = and(
-    eq(order.userId, owner.ownerId),
-    eq(order.orderType, "b2b"),
-  );
   const lists = await Promise.all([
     deliveredInvoices(sold, range, "income"),
-    deliveredInvoices(bought, range, "purchase"),
-    manualPurchases(owner, range),
+    stockPurchases(owner, range),
     owner.ownerType === "shop"
       ? retailerPosSales(owner, range)
       : wholesalerPosSales(owner, range),
@@ -83,10 +79,36 @@ async function financialEntries(owner: Owner, range: Range) {
   return lists.flat();
 }
 
+/**
+ * Stock bought, less what was sent back. It is a cost the day it arrives, not
+ * the day it is sold (user 2026-12-25).
+ */
+async function stockPurchases(
+  owner: Owner,
+  range: Instants,
+): Promise<FinancialEntry[]> {
+  const bought = and(
+    eq(order.userId, owner.ownerId),
+    eq(order.orderType, "b2b"),
+  );
+  const lists = await Promise.all([
+    deliveredInvoices(bought, range, "purchase"),
+    manualPurchases(owner, range),
+    daybookPurchases(owner, range),
+  ]);
+  return lists.flat();
+}
+
+/** The same cost for Profit & Loss and the Balance Sheet. */
+export async function stockPurchaseCost(owner: Owner, range: Instants) {
+  const entries = await stockPurchases(owner, range);
+  return entries.reduce((sum, entry) => sum + entry.amount, 0);
+}
+
 /** Delivered order invoices, less the returns settled in the same dates. */
 async function deliveredInvoices(
   orders: SQL | undefined,
-  range: Range,
+  range: Instants,
   kind: "income" | "purchase",
 ): Promise<FinancialEntry[]> {
   const deliveredAt = sql`COALESCE(${invoice.deliveredAt}, ${invoice.createdAt})`;
@@ -142,7 +164,7 @@ async function deliveredInvoices(
 /** Stock received from suppliers the owner added by hand. */
 async function manualPurchases(
   owner: Owner,
-  range: Range,
+  range: Instants,
 ): Promise<FinancialEntry[]> {
   const rows = await db
     .select({ amount: purchase.total, receivedAt: purchase.receivedAt })
@@ -158,6 +180,38 @@ async function manualPurchases(
     );
   return rows.map((row) => ({
     day: dhakaDateString(row.receivedAt ?? undefined),
+    kind: "purchase",
+    amount: Number(row.amount) || 0,
+    document: true,
+  }));
+}
+
+/** Daybook > Create Purchase. */
+async function daybookPurchases(
+  owner: Owner,
+  range: Instants,
+): Promise<FinancialEntry[]> {
+  const rows = await db
+    .select({
+      amount: financialLedger.amount,
+      createdAt: financialLedger.createdAt,
+    })
+    .from(financialLedger)
+    .where(
+      and(
+        eq(financialLedger.ownerId, owner.ownerId),
+        eq(financialLedger.ownerType, owner.ownerType),
+        inArray(financialLedger.entryType, [
+          "purchase_cash",
+          "purchase_credit",
+        ]),
+        eq(financialLedger.referenceType, "adjustment"),
+        gte(financialLedger.createdAt, range.from),
+        lte(financialLedger.createdAt, range.to),
+      ),
+    );
+  return rows.map((row) => ({
+    day: dhakaDateString(row.createdAt),
     kind: "purchase",
     amount: Number(row.amount) || 0,
     document: true,

@@ -6,12 +6,23 @@ import {
   financialLedger,
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
-import { and, asc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lte,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { mergeRowsByLabel } from "../services/finance-account-groups";
 import { moneyTotals } from "../services/finance-account-tree";
+import { stockPurchaseCost } from "../services/financial-overview";
 import { sellerInvoiceTotals } from "../services/order-sale-accounting";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
@@ -100,8 +111,8 @@ export const balanceSheetRouter = {
       );
       const startDate = input.startDate ?? `${input.year}-01-01`;
       const endDate = input.endDate ?? input.asOfDate ?? `${input.year}-12-31`;
-      const startDateTime = new Date(`${startDate}T00:00:00.000`);
-      const asOfEnd = new Date(`${endDate}T23:59:59.999`);
+      const startDateTime = new Date(`${startDate}T00:00:00.000+06:00`);
+      const asOfEnd = new Date(`${endDate}T23:59:59.999+06:00`);
       const isCashBasis = input.reportType === "cash";
       const cashBankRows = await db
         .select({
@@ -140,6 +151,9 @@ export const balanceSheetRouter = {
           and(
             eq(financeAccount.ownerId, ownerId),
             eq(financeAccount.ownerType, ownerType),
+            // Bought stock is a cost already (see stockPurchaseCost), and the
+            // client's Balance Sheet draws no stock.
+            ne(financeAccount.code, "1003-inventory"),
             inArray(financeAccount.balanceSheetLine, [
               "fixed_assets",
               "supplier_advance",
@@ -348,11 +362,6 @@ export const balanceSheetRouter = {
           row.direction === "credit" ? sum + toNumber(row.total) : sum,
         0,
       );
-      const manualProductSaleCost = recognizedManualSales.reduce(
-        (sum, row) =>
-          row.direction === "debit" ? sum + toNumber(row.total) : sum,
-        0,
-      );
       const centralProfitLossRows = await db
         .select({
           direction: financialLedger.direction,
@@ -472,7 +481,11 @@ export const balanceSheetRouter = {
       payable += manualAccountsPayable;
       receivable += manualAccountsReceivable;
       revenue += manualProductSales + centralProfitLoss.revenue;
-      expenseTotal += manualProductSaleCost + centralProfitLoss.expense;
+      expenseTotal +=
+        (await stockPurchaseCost(
+          { ownerId, ownerType },
+          { from: startDateTime, to: asOfEnd },
+        )) + centralProfitLoss.expense;
 
       const retainedEarnings = revenue - expenseTotal;
       const displayedCashBankRows = getCashAndBankRows(currentCashBankRows);

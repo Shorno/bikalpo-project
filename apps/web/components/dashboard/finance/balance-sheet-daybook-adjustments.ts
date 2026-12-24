@@ -181,32 +181,6 @@ function adjustReceivableGroup(group: AccountGroup, totalAddition: number) {
   };
 }
 
-function adjustInventoryGroup(group: AccountGroup, totalDeduction: number) {
-  if (totalDeduction <= 0) {
-    return group;
-  }
-
-  let foundInventoryRow = false;
-  const rows = group.rows.map((row) => {
-    if (row.label.toLowerCase() === "inventory") {
-      foundInventoryRow = true;
-      return { ...row, amount: adjustAmount(row.amount, -totalDeduction) };
-    }
-
-    return row;
-  });
-
-  if (!foundInventoryRow) {
-    rows.push({ amount: String(-totalDeduction), label: "Inventory" });
-  }
-
-  return {
-    ...group,
-    rows,
-    total: adjustAmount(group.total, -totalDeduction),
-  };
-}
-
 function adjustRetainedEarningsGroup(
   group: AccountGroup,
   totalDeduction: number,
@@ -343,13 +317,10 @@ export function applyUnsyncedDaybookProductSalesToBalanceSheet<
     range,
   );
   const totals = summarizeDaybookProductSales(reportSales);
-  const netAssetChange = totals.totalSales - totals.totalCost;
+  // What the goods cost was counted when they were bought.
+  const netAssetChange = totals.totalSales;
 
-  if (
-    netAssetChange === 0 &&
-    totals.totalSales === 0 &&
-    totals.totalCost === 0
-  ) {
+  if (netAssetChange === 0) {
     return report;
   }
 
@@ -367,10 +338,6 @@ export function applyUnsyncedDaybookProductSalesToBalanceSheet<
 
           if (group.title === "Other Current Assets") {
             return adjustReceivableGroup(group, totals.dueSales);
-          }
-
-          if (group.title === "Inventory") {
-            return adjustInventoryGroup(group, totals.totalCost);
           }
 
           return group;
@@ -400,7 +367,6 @@ export function applyUnsyncedDaybookProductSalesToBalanceSheet<
     summary: {
       ...report.summary,
       cashAndBank: adjustAmount(report.summary.cashAndBank, totals.cashSales),
-      inventory: adjustAmount(report.summary.inventory, -totals.totalCost),
       netAssets: adjustAmount(report.summary.netAssets, netAssetChange),
       receivable: adjustAmount(report.summary.receivable, totals.dueSales),
       retainedEarnings: adjustAmount(

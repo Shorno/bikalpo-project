@@ -821,16 +821,29 @@ test(
         ),
         sheet.summary.receivable,
       );
+      // Goods bought through the Daybook are a cost the day they are bought.
+      await db.insert(schema.financialLedger).values({
+        amount: "250.00",
+        description: "Product purchase | Items: Test (Product Purchased)",
+        direction: "debit",
+        entryType: "purchase_cash",
+        ownerId: shopId,
+        ownerType: "shop",
+        referenceId: 0,
+        referenceType: "adjustment",
+      });
       // Financial Overview counts income and other expenses as Profit & Loss.
       const year = new Date().getFullYear();
       const overview = await invokeProcedure<{
         income: { total: number; invoices: number };
-        expense: { other: number };
+        expense: { other: number; purchases: number };
         net: { total: number };
         trend: Array<{ profit: number | null }>;
       }>(financialOverviewRouter.get, shopContext, { period: "this_year" });
       const statement = await invokeProcedure<{
         revenue: string;
+        cogs: string;
+        netProfit: string;
         expenses: { total: string };
       }>(profitLossRouter.getMonthlyPnL, shopContext, {
         year,
@@ -841,6 +854,9 @@ test(
       assert.ok(overview.income.invoices > 0);
       assert.equal(overview.income.total.toFixed(2), statement.revenue);
       assert.equal(overview.expense.other.toFixed(2), statement.expenses.total);
+      assert.ok(overview.expense.purchases >= 250);
+      assert.equal(overview.expense.purchases.toFixed(2), statement.cogs);
+      assert.equal(overview.net.total.toFixed(2), statement.netProfit);
       assert.equal(
         overview.trend
           .reduce((sum, point) => sum + (point.profit ?? 0), 0)
@@ -883,6 +899,9 @@ test(
         .delete(emptyPackMovement)
         .where(eq(emptyPackMovement.ownerId, shopId));
       await db.delete(emptyPackStock).where(eq(emptyPackStock.ownerId, shopId));
+      await db
+        .delete(schema.financialLedger)
+        .where(eq(schema.financialLedger.ownerId, shopId));
       // Handing an order over books its sale and records its payment.
       await db
         .delete(schema.journalEntry)

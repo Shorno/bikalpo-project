@@ -296,12 +296,6 @@ export function ProfitLossReport() {
       "Product Sales",
       productSaleTotals.totalSales,
     );
-    const adjustedCogsRows = addToBreakdownRow(
-      cogsRows,
-      "product-purchase",
-      "Product Purchase",
-      productSaleTotals.totalCost,
-    );
     const operatingExpenseRows = mergeBreakdownRows(
       [...(pnl?.expenses?.breakdown ?? []), ...daybookExpenseRows],
       {
@@ -318,15 +312,13 @@ export function ProfitLossReport() {
     const income =
       toNumber(pnl?.income?.total ?? pnl?.revenue) +
       productSaleTotals.totalSales;
-    const cogs =
-      toNumber(pnl?.costOfGoods?.total ?? pnl?.cogs) +
-      productSaleTotals.totalCost;
+    const cogs = toNumber(pnl?.costOfGoods?.total ?? pnl?.cogs);
     const grossProfit = income - cogs;
     const netProfit = grossProfit - operatingExpenses;
 
     return {
       cogs,
-      cogsRows: adjustedCogsRows,
+      cogsRows,
       grossProfit,
       grossProfitPercent: toNumber(
         pnl?.grossProfitPercent ?? toPercent(grossProfit, income),
@@ -610,7 +602,7 @@ function AccountRow({ row }: { row: BreakdownRow }) {
           </span>
         )}
       </td>
-      <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-950">
+      <td className="px-3 py-3 whitespace-nowrap text-right font-medium tabular-nums text-slate-950">
         {money(row.amount)}
       </td>
     </tr>
@@ -621,7 +613,7 @@ function TotalRow({ label, value }: { label: string; value: number }) {
   return (
     <tr className="border-b border-slate-300">
       <td className="px-3 py-3 font-bold text-slate-950">{label}</td>
-      <td className="px-3 py-3 text-right font-bold tabular-nums text-slate-950">
+      <td className="px-3 py-3 whitespace-nowrap text-right font-bold tabular-nums text-slate-950">
         {money(value)}
       </td>
     </tr>

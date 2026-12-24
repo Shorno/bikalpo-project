@@ -400,7 +400,7 @@ function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
       </div>
 
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[680px] border-collapse text-sm">
+        <table className="w-full sm:min-w-[680px] border-collapse text-sm">
           <tbody>
             {report.sections.map((section) => (
               <Fragment key={section.title}>
@@ -436,7 +436,7 @@ function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
                         >
                           {row.label}
                         </td>
-                        <td className="px-4 py-3 text-right font-medium tabular-nums text-slate-950">
+                        <td className="px-4 py-3 whitespace-nowrap text-right font-medium tabular-nums text-slate-950">
                           {money(row.amount)}
                         </td>
                       </tr>
@@ -445,7 +445,7 @@ function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
                       <td className="px-8 py-3 font-bold text-slate-950">
                         {group.totalLabel}
                       </td>
-                      <td className="px-4 py-3 text-right font-bold tabular-nums text-slate-950">
+                      <td className="px-4 py-3 whitespace-nowrap text-right font-bold tabular-nums text-slate-950">
                         {money(group.total)}
                       </td>
                     </tr>
@@ -455,7 +455,7 @@ function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
                   <td className="px-4 py-3 font-bold text-slate-950">
                     {section.totalLabel}
                   </td>
-                  <td className="px-4 py-3 text-right font-bold tabular-nums text-slate-950">
+                  <td className="px-4 py-3 whitespace-nowrap text-right font-bold tabular-nums text-slate-950">
                     {money(section.total)}
                   </td>
                 </tr>
