@@ -1,8 +1,11 @@
 import { db } from "@bikalpo-project/db";
 import {
   invoice,
+  journalEntry,
+  journalLine,
   order,
   orderItem,
+  orderReturn,
   payment,
   paymentAllocation,
   sellerApplication,
@@ -14,7 +17,17 @@ import {
   warehousePosSaleItem,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, count, desc, eq, inArray, type SQL } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  notLike,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import { shopOrWarehousePermissionProcedure } from "../index";
 import {
@@ -27,6 +40,7 @@ import {
   payCustomerOrder,
   payCustomerSale,
 } from "../services/customer-pay";
+import { invoiceBalances } from "../services/invoice-balance";
 import { normalizePosPhone } from "../services/owner-pos";
 import { orderInvoiceDues } from "../services/supplier-order-pay";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
@@ -58,6 +72,16 @@ const BILLED_STATUSES = new Set([
  * online order's invoice, or a POS sale's receipt (client 2026-12-12).
  */
 type InvoiceLink = { kind: "invoice" | "pos"; id: number; number: string };
+
+/** An unpaid bill on Receivable: total less returned less paid is the due. */
+type UnpaidBill = InvoiceLink & {
+  date: Date;
+  orderNumber: string | null;
+  total: number;
+  returned: number;
+  paid: number;
+  due: number;
+};
 
 const OPEN_STATUSES = new Set([
   "pending",
@@ -189,8 +213,15 @@ export async function sellerCodes(userIds: string[]) {
   return codes;
 }
 
-/** Every customer of this seller, with their online orders. */
-async function loadCustomers(owner: Owner): Promise<Customer[]> {
+/**
+ * Every customer of this seller, with their online orders. An online buyer
+ * counts once an order is completed; `everyBuyer` takes the others as well,
+ * for a due on a part of an order delivered before the rest.
+ */
+async function loadCustomers(
+  owner: Owner,
+  { everyBuyer = false } = {},
+): Promise<Customer[]> {
   const [manual, orders] = await Promise.all([
     db.query.warehousePosCustomer.findMany({
       where: and(
@@ -313,7 +344,7 @@ async function loadCustomers(owner: Owner): Promise<Customer[]> {
     if (claimed.has(buyerId)) continue;
     const joinedAt = firstCompleted(list);
     // Only a completed online order makes an online buyer a customer.
-    if (!joinedAt) continue;
+    if (!joinedAt && !everyBuyer) continue;
     const info = buyers.get(buyerId);
     const latest = list[0];
     if (!latest) continue;
@@ -438,6 +469,232 @@ export const customerPagesRouter = {
       };
     }),
 
+  /**
+   * Finance > Receivable (client 2026-12-23): the customers who owe money,
+   * the most first. Owed means delivered, as on the Balance Sheet; invoices
+   * not delivered yet are a total of their own. Dues are paid with Pay on the
+   * customer's page (user 2026-12-24).
+   */
+  receivables: shopOrWarehousePermissionProcedure(
+    "shop_receivables",
+    "view",
+    "finance",
+  )
+    .route({
+      method: "POST",
+      path: "/customer-page/receivables",
+      tags: ["Customers"],
+      summary: "Customers who owe the retailer or wholesaler money",
+    })
+    .input(z.object({ search: z.string().trim().max(100).optional() }))
+    .handler(async ({ context, input }) => {
+      const owner = shopOrWarehouseOwnerScope(
+        context.session.user,
+        "finance",
+      ) as Owner;
+      const customers = await loadCustomers(owner, { everyBuyer: true });
+      const orderIds = customers.flatMap((row) =>
+        row.orders.map((item) => item.id),
+      );
+      const [invoices, balances, sales, [daybook], [returned]] =
+        await Promise.all([
+        orderIds.length
+          ? db
+              .select({
+                id: invoice.id,
+                orderId: invoice.orderId,
+                number: invoice.invoiceNumber,
+                deliveryStatus: invoice.deliveryStatus,
+                deliveredAt: invoice.deliveredAt,
+                createdAt: invoice.createdAt,
+                total: invoice.grandTotal,
+              })
+              .from(invoice)
+              .where(inArray(invoice.orderId, orderIds))
+          : [],
+        invoiceBalances(orderIds),
+        db
+          .select({
+            id: warehousePosSale.id,
+            customerId: warehousePosSale.customerId,
+            number: warehousePosSale.invoiceNo,
+            createdAt: warehousePosSale.createdAt,
+            total: warehousePosSale.total,
+            paid: warehousePosSale.paid,
+            due: warehousePosSale.due,
+          })
+          .from(warehousePosSale)
+          .where(
+            and(
+              posSaleOwnerCondition(owner),
+              eq(warehousePosSale.status, "completed"),
+            ),
+          ),
+        // A due sale entered in the Daybook has a name only, no customer.
+        db
+          .select({
+            total: sql<string>`COALESCE(SUM(${journalLine.debit} - ${journalLine.credit}), 0)`,
+          })
+          .from(journalLine)
+          .innerJoin(
+            journalEntry,
+            eq(journalLine.journalEntryId, journalEntry.id),
+          )
+          .where(
+            and(
+              eq(journalEntry.ownerId, owner.ownerId),
+              eq(journalEntry.ownerType, owner.ownerType),
+              eq(journalEntry.status, "posted"),
+              eq(journalLine.accountCode, "1101-accounts-receivable"),
+              notLike(journalEntry.journalNumber, "ORDF-%"),
+              notLike(journalEntry.journalNumber, "WPOS-%"),
+              notLike(journalEntry.journalNumber, "RPOS-%"),
+            ),
+          ),
+        orderIds.length
+          ? db
+              .select({
+                total: sql<string>`COALESCE(SUM(${orderReturn.settlementAmount}), 0)`,
+              })
+              .from(orderReturn)
+              .where(
+                and(
+                  inArray(orderReturn.orderId, orderIds),
+                  isNotNull(orderReturn.settlement),
+                ),
+              )
+          : [],
+      ]);
+
+      const saleIds = sales.map((sale) => sale.id);
+      const salePayments = saleIds.length
+        ? await db
+            .select({
+              saleId: warehousePosPayment.saleId,
+              paidAt: warehousePosPayment.paidAt,
+            })
+            .from(warehousePosPayment)
+            .where(
+              and(
+                inArray(warehousePosPayment.saleId, saleIds),
+                eq(warehousePosPayment.entryType, "payment"),
+              ),
+            )
+        : [];
+      const paidAtBySale = new Map<number, Date[]>();
+      for (const row of salePayments) {
+        const list = paidAtBySale.get(row.saleId) ?? [];
+        list.push(row.paidAt);
+        paidAtBySale.set(row.saleId, list);
+      }
+      const invoicesByOrder = new Map<number, typeof invoices>();
+      for (const row of invoices) {
+        const list = invoicesByOrder.get(row.orderId) ?? [];
+        list.push(row);
+        invoicesByOrder.set(row.orderId, list);
+      }
+
+      const round = (value: number) => Math.round(value * 100) / 100;
+      let notDelivered = 0;
+      // Paid before delivery, or goods returned after they were paid for. The
+      // Balance Sheet takes this off what customers owe. A delivered invoice
+      // is short of its total only by returns, so the returns' whole value
+      // leaves the part that was already paid.
+      let credit = toNumber(returned?.total);
+      const rows = customers.flatMap((customer) => {
+        const bills: UnpaidBill[] = [];
+        const paidAt: Date[] = [];
+        for (const item of customer.orders) {
+          for (const row of invoicesByOrder.get(item.id) ?? []) {
+            const balance = balances.get(row.id);
+            if (!balance) continue;
+            paidAt.push(...balance.payments.map((payment) => payment.date));
+            if (row.deliveryStatus === "delivered") {
+              if (balance.due > 0) {
+                bills.push({
+                  kind: "invoice",
+                  id: row.id,
+                  number: row.number,
+                  date: row.deliveredAt ?? row.createdAt,
+                  orderNumber: item.orderNumber,
+                  total: toNumber(row.total),
+                  returned: balance.returned,
+                  paid: balance.paid,
+                  due: balance.due,
+                });
+              }
+              credit += balance.paid + balance.due - toNumber(row.total);
+            } else {
+              credit += balance.paid;
+              // "returned" is a cancelled invoice.
+              if (
+                item.status !== "cancelled" &&
+                row.deliveryStatus !== "returned"
+              ) {
+                notDelivered += balance.due;
+              }
+            }
+          }
+        }
+        if (customer.posId !== null) {
+          for (const sale of sales) {
+            if (sale.customerId !== customer.posId) continue;
+            if (toNumber(sale.due) > 0) {
+              bills.push({
+                kind: "pos",
+                id: sale.id,
+                number: sale.number,
+                date: sale.createdAt,
+                orderNumber: null,
+                total: toNumber(sale.total),
+                returned: 0,
+                paid: toNumber(sale.paid),
+                due: toNumber(sale.due),
+              });
+            }
+            paidAt.push(...(paidAtBySale.get(sale.id) ?? []));
+          }
+        }
+        if (bills.length === 0) return [];
+        return [
+          {
+            key: customer.key,
+            code: customer.code,
+            name: customer.name,
+            phone: customer.phone,
+            invoices: bills.length,
+            due: round(bills.reduce((sum, bill) => sum + bill.due, 0)),
+            // The oldest first: the one to collect first.
+            bills: bills.sort((a, b) => a.date.getTime() - b.date.getTime()),
+            lastPaymentAt: paidAt.length
+              ? new Date(Math.max(...paidAt.map((date) => date.getTime())))
+              : null,
+          },
+        ];
+      });
+
+      const term = input.search?.toLowerCase();
+      return {
+        customers: rows
+          .filter(
+            (row) =>
+              !term ||
+              [row.name, row.code, row.phone].some((value) =>
+                value?.toLowerCase().includes(term),
+              ),
+          )
+          .sort((a, b) => b.due - a.due || a.name.localeCompare(b.name)),
+        summary: {
+          customers: rows.length,
+          invoices: rows.reduce((sum, row) => sum + row.invoices, 0),
+          due: round(rows.reduce((sum, row) => sum + row.due, 0)),
+          notDelivered: round(notDelivered),
+          credit: round(credit),
+          daybook: round(toNumber(daybook?.total)),
+        },
+      };
+    }),
+
   /** Customer detail in the client's section order (2026-12-12). */
   detail: shopOrWarehousePermissionProcedure(
     "shop_customers",
@@ -454,7 +711,7 @@ export const customerPagesRouter = {
     .input(z.object({ key: z.string().min(3).max(200) }))
     .handler(async ({ context, input }) => {
       const owner = ownerScope(context.session.user);
-      const customers = await loadCustomers(owner);
+      const customers = await loadCustomers(owner, { everyBuyer: true });
       const customer = customers.find((row) => row.key === input.key);
       if (!customer) {
         throw new ORPCError("NOT_FOUND", { message: "Customer not found" });

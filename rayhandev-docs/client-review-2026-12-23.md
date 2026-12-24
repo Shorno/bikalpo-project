@@ -123,4 +123,5 @@ Do this **after item 10**. Before that, income would show only POS and manual en
 - Item 8: does "no payment information" mean removing the Payment box completely, or keeping one line such as "Cash on delivery"? (Suggested: one line.)
 - Item 10: when does a sale count as income: when invoiced or when delivered? (Answered: delivered. Built.)
 - Item 10, retailer: does Order Complete mean the cash was received? (Answered by Shorno 2026-12-24: no. It stays due until the shop records it with Pay on the customer's page. POS is always paid in full. Built.)
+- Item 11 (built, see changes-2026-12-24-item-11): how many days after delivery does a due count as Overdue? His dashboard design shows an Overdue amount without a rule.
 - Item 10: add older orders to finance, or start from the day it goes live? (New suggestion: add them once with `book-order-sales.ts`. Starting from that day would make Customer Receivable too low when an old due is paid.)

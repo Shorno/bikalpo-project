@@ -23,7 +23,7 @@ async function invokeProcedure<Result>(
 
 test(
     "batches two retailer invoices through the shared owner-scoped delivery flow",
-  { skip: !runDatabaseIntegration },
+  { skip: !runDatabaseIntegration, timeout: 30_000 },
   async () => {
         const [
             { db },
@@ -63,6 +63,8 @@ test(
     const { customerRouter } = customerModule;
     const { shopOwnerRouter } = shopOwnerModule;
     const { deliverymanRouter } = deliverymanModule;
+    const { customerPagesRouter } = await import("../customer-pages");
+    const { balanceSheetRouter } = await import("../balance-sheet");
     const {
       createRetailerOrderStockWriter,
       deductRetailerOrderStock,
@@ -777,6 +779,43 @@ test(
         Number(dueInvoice?.handoffBalance),
       );
       assert.notEqual(dueInvoice?.order.paymentStatus, "paid");
+      // Receivable lists who owes it, and agrees with the Balance Sheet.
+      type Receivables = {
+        customers: Array<{
+          key: string;
+          due: number;
+          bills: Array<{ id: number; due: number }>;
+        }>;
+        summary: { credit: number; daybook: number; due: number };
+      };
+      const owed = await invokeProcedure<Receivables>(
+        customerPagesRouter.receivables,
+        shopContext,
+        {},
+      );
+      const debtor = owed.customers.find(
+        (row) => row.key === `user:${pickupConsumerId}`,
+      );
+      // Its unpaid bills name this invoice and add up to what is owed.
+      assert.equal(
+        debtor?.bills.find((bill) => bill.id === dueInvoice?.id)?.due,
+        Number(dueInvoice?.dueAmount),
+      );
+      assert.equal(
+        debtor?.bills.reduce((sum, bill) => sum + bill.due, 0).toFixed(2),
+        debtor?.due.toFixed(2),
+      );
+      const sheet = await invokeProcedure<{ summary: { receivable: string } }>(
+        balanceSheetRouter.getBalanceSheet,
+        shopContext,
+        { year: new Date().getFullYear(), reportType: "accrual" },
+      );
+      assert.equal(
+        (owed.summary.due + owed.summary.daybook - owed.summary.credit).toFixed(
+          2,
+        ),
+        sheet.summary.receivable,
+      );
       const [emptyStockAfterZeroReturn] = await db
         .select({ availableQty: emptyPackStock.availableQty })
         .from(emptyPackStock)

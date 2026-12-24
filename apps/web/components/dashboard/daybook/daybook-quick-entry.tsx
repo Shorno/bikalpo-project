@@ -69,7 +69,7 @@ const entryGroups = (portal: DashboardPortal): EntryGroup[] => {
         {
           icon: HandCoinsIcon,
           label: "Collect",
-          path: isWarehouse ? "transactions" : "finance/receivable",
+          path: "finance/receivable",
         },
         { dialog: "moneyIn", icon: ArrowDownLeftIcon, label: "Money In" },
         {
