@@ -1,0 +1,41 @@
+import { z } from "zod";
+import { shopOrWarehousePermissionProcedure } from "../index";
+import { salesReport } from "../services/sales-report";
+import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
+
+/** Five years with its leap days. */
+const MAX_RANGE_MS = 1827 * 86_400_000;
+
+const reportDates = z
+  .object({ startDate: z.iso.date(), endDate: z.iso.date() })
+  .refine((input) => input.startDate <= input.endDate, {
+    message: "The start date must be before the end date",
+  })
+  .refine(
+    (input) =>
+      Date.parse(input.endDate) - Date.parse(input.startDate) <= MAX_RANGE_MS,
+    { message: "Choose five years or less" },
+  );
+
+/** Reports of the retailer and the wholesaler, one page for both. */
+export const ownerReportsRouter = {
+  sales: shopOrWarehousePermissionProcedure(
+    "shop_sales_report",
+    "view",
+    "finance",
+  )
+    .route({
+      method: "POST",
+      path: "/reports/sales",
+      tags: ["Reports"],
+      summary: "Delivered invoices and POS sales with discount and return",
+    })
+    .input(reportDates)
+    .handler(async ({ context, input }) => ({
+      ...input,
+      rows: await salesReport(
+        shopOrWarehouseOwnerScope(context.session.user, "finance"),
+        input,
+      ),
+    })),
+};

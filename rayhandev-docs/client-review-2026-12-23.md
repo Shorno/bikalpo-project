@@ -42,7 +42,7 @@ Footers before the change (item 3):
 | 9 | Detail pages of the yellow-marked lists, W + R | Shorno checks each one: is any information missing or wrong? | Browser check, page by page. List below | M |
 | 10 | **Sales → Finance** | Orders and sales must reach Transactions by themselves. Today only manual entries do | See "What reaches finance today". Consumer orders, wholesaler orders, customer payments, due collection and sales returns write nothing. **Built 2026-12-24, both sides** ([before/after](changes-2026-12-24-item-10/README.md)) | L |
 | 11 | Receivable, W + R | On Rony's list | R lists **POS sales only**, so invoices from orders are missing. W has a link but no page (404) | M |
-| 12 | Reports, W + R | Rony did not know if they work | R Purchase and Payable read real data. **R Sales, Receivable and Profit & Loss show made-up rows** (Noor Store, Rahman Traders...). W has none of the five | L |
+| 12 | Reports, W + R | Rony did not know if they work | R Purchase and Payable read real data. **R Sales, Receivable and Profit & Loss show made-up rows** (Noor Store, Rahman Traders...). W has none of the five. **Sales Report built 2026-12-24 for both** (changes-2026-12-24-item-12-sales); next Purchase, Payable, Receivable, Profit & Loss | L |
 
 ### What reaches finance today (item 10)
 

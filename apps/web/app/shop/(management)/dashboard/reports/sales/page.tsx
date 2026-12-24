@@ -1,5 +1,15 @@
-import { SalesReportPage as SalesReport } from "@/components/dashboard/reports/financial-report-pages";
+"use client";
 
-export default function SalesReportPage() {
-  return <SalesReport />;
+import { SalesReport } from "@/components/features/reports/sales-report";
+import { orpc } from "@/utils/orpc";
+
+export default function RetailerSalesReportPage() {
+  return (
+    <SalesReport
+      detailKey={(sale) =>
+        orpc.retailerPos.getSaleDetail.queryKey({ input: sale })
+      }
+      loadDetail={(sale) => orpc.retailerPos.getSaleDetail.call(sale)}
+    />
+  );
 }

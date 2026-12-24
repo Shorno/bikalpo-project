@@ -193,12 +193,6 @@ export function SalesPage({
     placeholderData: (previous) => previous,
   });
 
-  const detailQuery = useQuery({
-    queryKey: detailKey(selectedSale ?? { kind: "pos", id: 0 }),
-    queryFn: () => loadDetail(selectedSale!),
-    enabled: !!selectedSale,
-  });
-
   const rows = data?.rows ?? [];
   const totalCount = data?.totalCount ?? 0;
 
@@ -380,58 +374,80 @@ export function SalesPage({
         ) : null}
       </section>
 
-      {/* Not a new page: nothing is edited here (client 2026-12-18). Full
-          screen on phone, a compact modal on desktop. */}
-      <Dialog
-        open={!!selectedSale}
-        onOpenChange={(open) => {
-          if (!open) setSelectedSale(null);
-        }}
-      >
-        <DialogContent
-          showCloseButton={false}
-          className={
-            isMobile
-              ? "top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none"
-              : "flex h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
-          }
-        >
-          <DialogTitle className="sr-only">Sales Detail</DialogTitle>
-          <DialogDescription className="sr-only">
-            {detailQuery.data?.basic.invoiceNumber ?? "Loading..."}
-          </DialogDescription>
-          {detailQuery.isLoading ? (
-            <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-              Loading sale details...
-            </div>
-          ) : detailQuery.isError || !detailQuery.data ? (
-            <div className="grid flex-1 place-items-center px-6 text-center">
-              <div>
-                <AlertCircle className="mx-auto h-10 w-10 text-red-500" />
-                <h3 className="mt-3 text-sm font-semibold">
-                  Detail unavailable
-                </h3>
-                <Button
-                  variant="outline"
-                  className="mt-4"
-                  onClick={() => setSelectedSale(null)}
-                >
-                  Close
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <SalesDetailPanel
-              detail={detailQuery.data}
-              selectedSale={selectedSale}
-              isMobile={isMobile}
-              onClose={() => setSelectedSale(null)}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <SaleDetailDialog
+        sale={selectedSale}
+        detailKey={detailKey}
+        loadDetail={loadDetail}
+        onClose={() => setSelectedSale(null)}
+      />
     </div>
+  );
+}
+
+/**
+ * One sale. Not a new page: nothing is edited here (client 2026-12-18). Full
+ * screen on phone, a compact modal on desktop. The Sales Report opens it too.
+ */
+export function SaleDetailDialog({
+  sale,
+  detailKey,
+  loadDetail,
+  onClose,
+}: Pick<SalesPageProps, "detailKey" | "loadDetail"> & {
+  sale: SaleRef | null;
+  onClose: () => void;
+}) {
+  const isMobile = useIsMobile();
+  const detailQuery = useQuery({
+    queryKey: detailKey(sale ?? { kind: "pos", id: 0 }),
+    queryFn: () => loadDetail(sale!),
+    enabled: !!sale,
+  });
+
+  return (
+    <Dialog
+      open={!!sale}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        className={
+          isMobile
+            ? "top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none"
+            : "flex h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+        }
+      >
+        <DialogTitle className="sr-only">Sales Detail</DialogTitle>
+        <DialogDescription className="sr-only">
+          {detailQuery.data?.basic.invoiceNumber ?? "Loading..."}
+        </DialogDescription>
+        {detailQuery.isLoading ? (
+          <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+            Loading sale details...
+          </div>
+        ) : detailQuery.isError || !detailQuery.data ? (
+          <div className="grid flex-1 place-items-center px-6 text-center">
+            <div>
+              <AlertCircle className="mx-auto h-10 w-10 text-red-500" />
+              <h3 className="mt-3 text-sm font-semibold">Detail unavailable</h3>
+              <Button variant="outline" className="mt-4" onClick={onClose}>
+                Close
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <SalesDetailPanel
+            detail={detailQuery.data}
+            selectedSale={sale}
+            isMobile={isMobile}
+            onClose={onClose}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

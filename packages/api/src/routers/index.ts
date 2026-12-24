@@ -65,6 +65,7 @@ import { marketingRouter } from "./marketing";
 import { payeeRouter } from "./payee";
 import { productRouter } from "./product";
 import { financialOverviewRouter } from "./financial-overview";
+import { ownerReportsRouter } from "./owner-reports";
 import { profitLossRouter } from "./profit-loss";
 import { purchaseRouter } from "./purchase";
 import { purchaseLifecycleRouter } from "./purchase-lifecycle";
@@ -188,6 +189,7 @@ export const appRouter = {
   balanceSheet: balanceSheetRouter,
   profitLoss: profitLossRouter,
   financialOverview: financialOverviewRouter,
+  ownerReports: ownerReportsRouter,
   purchase: purchaseRouter,
   purchaseLifecycle: purchaseLifecycleRouter,
   stockOverview: stockOverviewRouter,

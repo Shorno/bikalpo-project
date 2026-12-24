@@ -54,7 +54,8 @@ const LONGEST_DAILY_GRAPH = 62;
 const utcDay = (year: number, month: number, day: number) =>
   new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
 
-function periodDates(input: FinancialOverviewInput, today: string) {
+/** Also fills the two date boxes of a report. */
+export function periodDates(input: FinancialOverviewInput, today: string) {
   const [year = 0, month = 1, day = 1] = today.split("-").map(Number);
   // Months count from 0 here; day 0 is the last day of the month before.
   const thisMonth = month - 1;

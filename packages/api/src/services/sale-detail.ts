@@ -19,6 +19,7 @@ import {
 } from "../routers/helpers/product-codes";
 import { invoiceBalances } from "./invoice-balance";
 import { saleCustomerCode, saleLocation, salePaymentLabel } from "./sale-info";
+import { settledReturns } from "./sales-report";
 
 /**
  * The Sales View of one sale. The wholesaler and the retailer share it, so
@@ -270,37 +271,39 @@ async function orderInvoiceDetail(
     throw new ORPCError("NOT_FOUND", { message: "Invoice not found" });
   }
 
-  const [balances, payments, estimateData, dueCollections] = await Promise.all([
-    invoiceBalances([invoiceData.orderId]),
-    db
-      .select({
-        method: deliveryGroupInvoice.paymentMethod,
-        amount: deliveryGroupInvoice.amountCollected,
-        transactionId: deliveryGroupInvoice.transactionId,
-        paidAt: deliveryGroupInvoice.deliveredAt,
-        createdAt: deliveryGroupInvoice.createdAt,
-      })
-      .from(deliveryGroupInvoice)
-      .where(eq(deliveryGroupInvoice.invoiceId, invoiceData.id)),
-    db
-      .select({
-        estimateNumber: estimate.estimateNumber,
-        salesmanName: user.name,
-      })
-      .from(estimate)
-      .leftJoin(user, eq(estimate.salesmanId, user.id))
-      .where(eq(estimate.convertedOrderId, invoiceData.orderId))
-      .limit(1),
-    db
-      .select({
-        amount: warehouseDueCollection.amount,
-        paymentMethod: warehouseDueCollection.paymentMethod,
-        transactionRef: warehouseDueCollection.transactionRef,
-        collectedAt: warehouseDueCollection.collectedAt,
-      })
-      .from(warehouseDueCollection)
-      .where(eq(warehouseDueCollection.invoiceId, invoiceData.id)),
-  ]);
+  const [balances, settled, payments, estimateData, dueCollections] =
+    await Promise.all([
+      invoiceBalances([invoiceData.orderId]),
+      settledReturns([invoiceData.orderId]),
+      db
+        .select({
+          method: deliveryGroupInvoice.paymentMethod,
+          amount: deliveryGroupInvoice.amountCollected,
+          transactionId: deliveryGroupInvoice.transactionId,
+          paidAt: deliveryGroupInvoice.deliveredAt,
+          createdAt: deliveryGroupInvoice.createdAt,
+        })
+        .from(deliveryGroupInvoice)
+        .where(eq(deliveryGroupInvoice.invoiceId, invoiceData.id)),
+      db
+        .select({
+          estimateNumber: estimate.estimateNumber,
+          salesmanName: user.name,
+        })
+        .from(estimate)
+        .leftJoin(user, eq(estimate.salesmanId, user.id))
+        .where(eq(estimate.convertedOrderId, invoiceData.orderId))
+        .limit(1),
+      db
+        .select({
+          amount: warehouseDueCollection.amount,
+          paymentMethod: warehouseDueCollection.paymentMethod,
+          transactionRef: warehouseDueCollection.transactionRef,
+          collectedAt: warehouseDueCollection.collectedAt,
+        })
+        .from(warehouseDueCollection)
+        .where(eq(warehouseDueCollection.invoiceId, invoiceData.id)),
+    ]);
 
   const balance = balances.get(invoiceData.id);
   const paymentHistory: PaymentHistoryRow[] = [
@@ -414,7 +417,11 @@ async function orderInvoiceDetail(
       ),
       other: toMoney(invoiceData.otherCharge),
       total: toMoney(invoiceData.grandTotal),
-      returned: toMoney(balance?.returned),
+      // The invoice keeps only what came off its due; a refund is on the
+      // return itself. The same amount as in the Sales Report.
+      returned: toMoney(
+        Math.max(balance?.returned ?? 0, settled.get(invoiceData.id) ?? 0),
+      ),
       paid: toMoney(paid),
       due: toMoney(due),
     },

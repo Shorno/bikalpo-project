@@ -114,18 +114,6 @@ type ReportTableRow = {
   values: Record<string, string>;
 };
 
-type SalesRow = {
-  amount: number;
-  customer: string;
-  date: string;
-  dateIso: string;
-  discount: number;
-  id: string;
-  invoiceNo: string;
-  net: number;
-  returnAmount: number;
-};
-
 type PurchaseRow = {
   amount: number;
   date: string;
@@ -192,53 +180,6 @@ type EditableEntry = {
 };
 
 type EditableEntryKind = "payable" | "receivable";
-
-const salesRows: SalesRow[] = [
-  {
-    amount: 25000,
-    customer: "Noor Store",
-    date: "17 Jul",
-    dateIso: "2026-07-17",
-    discount: 500,
-    id: "sales-100245",
-    invoiceNo: "INV-100245",
-    net: 24500,
-    returnAmount: 0,
-  },
-  {
-    amount: 18000,
-    customer: "Bismillah Store",
-    date: "17 Jul",
-    dateIso: "2026-07-17",
-    discount: 0,
-    id: "sales-100246",
-    invoiceNo: "INV-100246",
-    net: 18000,
-    returnAmount: 0,
-  },
-  {
-    amount: 32000,
-    customer: "Hasan Traders",
-    date: "18 Jul",
-    dateIso: "2026-07-18",
-    discount: 1000,
-    id: "sales-100247",
-    invoiceNo: "INV-100247",
-    net: 30500,
-    returnAmount: 500,
-  },
-  {
-    amount: 45000,
-    customer: "Amin Enterprise",
-    date: "18 Jul",
-    dateIso: "2026-07-18",
-    discount: 0,
-    id: "sales-100248",
-    invoiceNo: "INV-100248",
-    net: 45000,
-    returnAmount: 0,
-  },
-];
 
 const receivableRows: ReceivableRow[] = [
   {
@@ -388,16 +329,6 @@ function shortReportDate(dateIso: string) {
   }).format(date);
 }
 
-const salesColumns: ReportColumn[] = [
-  { key: "invoiceNo", label: "Invoice No" },
-  { key: "date", label: "Date" },
-  { key: "customer", label: "Customer" },
-  { align: "right", key: "amount", label: "Amount" },
-  { align: "right", key: "discount", label: "Discount" },
-  { align: "right", key: "returnAmount", label: "Return" },
-  { align: "right", key: "net", label: "Net" },
-];
-
 const purchaseColumns: ReportColumn[] = [
   { key: "poNo", label: "PO No." },
   { key: "date", label: "Date" },
@@ -525,24 +456,6 @@ function exportMatrixCsv(filename: string, rows: PnlDisplayRow[]) {
   URL.revokeObjectURL(url);
 }
 
-function mapSalesRows(rows: SalesRow[]): ReportTableRow[] {
-  return rows.map((row) => ({
-    id: row.id,
-    links: {
-      invoiceNo: `/dashboard/sales?invoice=${encodeURIComponent(row.invoiceNo)}`,
-    },
-    values: {
-      amount: money(row.amount),
-      customer: row.customer,
-      date: row.date,
-      discount: money(row.discount),
-      invoiceNo: row.invoiceNo,
-      net: money(row.net),
-      returnAmount: money(row.returnAmount),
-    },
-  }));
-}
-
 function mapPurchaseRows(rows: PurchaseRow[]): ReportTableRow[] {
   return rows.map((row) => ({
     id: row.id,
@@ -606,50 +519,6 @@ function mapReceivableRows(
       },
     };
   });
-}
-
-export function SalesReportPage() {
-  const { filters, updateFilter } = useReportFilters();
-  const filteredRows = useMemo(
-    () =>
-      salesRows.filter(
-        (row) =>
-          isWithinRange(row.dateIso, filters) &&
-          (filters.party === "all" || row.customer === filters.party),
-      ),
-    [filters],
-  );
-  const tableRows = mapSalesRows(filteredRows);
-  const partyOptions = [
-    { label: "All Customer", value: "all" },
-    ...salesRows.map((row) => ({ label: row.customer, value: row.customer })),
-  ];
-
-  return (
-    <ReportShell
-      exportLabel="sales-report.csv"
-      icon={BarChart3Icon}
-      onExport={() => downloadCsv("sales-report.csv", salesColumns, tableRows)}
-      title="Sales Report"
-    >
-      <ReportFilters
-        filters={filters}
-        onChange={updateFilter}
-        partyLabel="Customer"
-        partyOptions={partyOptions}
-      />
-      <SummaryStrip
-        metrics={[
-          { label: "Total Invoice", tone: "blue", value: "145 Invoice" },
-          { label: "Total Sales", tone: "emerald", value: money(1250000) },
-          { label: "Discount", tone: "amber", value: money(25000) },
-          { label: "Return", tone: "rose", value: money(15000) },
-          { label: "Net Sales", tone: "slate", value: money(1210000) },
-        ]}
-      />
-      <ReportTable columns={salesColumns} rows={tableRows} />
-    </ReportShell>
-  );
 }
 
 export function ReportsIndexPage() {

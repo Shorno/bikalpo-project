@@ -68,6 +68,7 @@ test(
     const { financialOverviewRouter } = await import(
       "../financial-overview"
     );
+    const { ownerReportsRouter } = await import("../owner-reports");
     const { profitLossRouter } = await import("../profit-loss");
     const {
       createRetailerOrderStockWriter,
@@ -845,6 +846,18 @@ test(
           .reduce((sum, point) => sum + (point.profit ?? 0), 0)
           .toFixed(2),
         overview.net.total.toFixed(2),
+      );
+      // The Sales Report lists the same sales as the income.
+      const report = await invokeProcedure<{
+        rows: Array<{ net: number }>;
+      }>(ownerReportsRouter.sales, shopContext, {
+        startDate: `${year}-01-01`,
+        endDate: `${year}-12-31`,
+      });
+      assert.equal(report.rows.length, overview.income.invoices);
+      assert.equal(
+        report.rows.reduce((sum, row) => sum + row.net, 0).toFixed(2),
+        overview.income.total.toFixed(2),
       );
       const [emptyStockAfterZeroReturn] = await db
         .select({ availableQty: emptyPackStock.availableQty })

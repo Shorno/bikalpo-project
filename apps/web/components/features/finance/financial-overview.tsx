@@ -59,7 +59,7 @@ function shortMoney(value: number) {
 }
 
 /** The ready-made dates (user 2026-12-24); Custom asks for two. */
-const PERIODS = [
+export const PERIODS = [
   { value: "today", label: "Today" },
   { value: "last_7_days", label: "Last 7 Days" },
   { value: "last_30_days", label: "Last 30 Days" },
@@ -71,7 +71,7 @@ const PERIODS = [
   { value: "custom", label: "Custom" },
 ] as const;
 
-type Period = (typeof PERIODS)[number]["value"];
+export type Period = (typeof PERIODS)[number]["value"];
 
 const dayKey = (date: Date) => format(date, "yyyy-MM-dd");
 

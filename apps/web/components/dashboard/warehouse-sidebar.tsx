@@ -266,10 +266,15 @@ const warehouseNavGroups: NavGroup[] = [
     ],
   },
   {
-    // Sales, Profit & Loss, Receivable and Payable join it with their pages
+    // Profit & Loss, Receivable and Payable join it with their pages
     // (client 2026-12-23).
     label: "Reports",
     items: [
+      {
+        title: "Sales Report",
+        url: `${WH}/reports/sales`,
+        icon: FileTextIcon,
+      },
       {
         title: "Purchase Report",
         url: `${WH}/reports/purchase`,

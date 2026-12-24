@@ -1,0 +1,69 @@
+import { test } from "bun:test";
+import assert from "node:assert/strict";
+import {
+  returnsByInvoice,
+  type SalesReportRow,
+  salesReportNet,
+  salesReportTotals,
+} from "./sales-report-figures";
+
+test("the totals add up like the client's example", () => {
+  const rows = [
+    [25_000, 500, 0],
+    [18_000, 0, 0],
+    [32_000, 1_000, 500],
+    [45_000, 0, 0],
+  ].map(
+    ([amount = 0, discount = 0, returned = 0], id): SalesReportRow => ({
+      kind: "invoice",
+      id,
+      invoiceNumber: `INV-${id}`,
+      day: "2026-07-17",
+      customerKey: "user:1",
+      customer: "Noor Store",
+      phone: null,
+      amount,
+      discount,
+      returned,
+      net: salesReportNet({ amount, discount, returned }),
+    }),
+  );
+  assert.deepEqual(
+    rows.map((row) => row.net),
+    [24_500, 18_000, 30_500, 45_000],
+  );
+  assert.deepEqual(salesReportTotals(rows), {
+    invoices: 4,
+    amount: 120_000,
+    discount: 1_500,
+    returned: 500,
+    net: 118_000,
+  });
+});
+
+test("a return goes to its invoice, or over the order's invoices", () => {
+  const invoices = [
+    { id: 1, orderId: 10, total: 100 },
+    { id: 2, orderId: 10, total: 50 },
+    { id: 3, orderId: 11, total: 80 },
+  ];
+  const returned = returnsByInvoice(invoices, [
+    { orderId: 10, invoiceId: null, amount: 90 },
+    { orderId: 10, invoiceId: 1, amount: 30 },
+    { orderId: 11, invoiceId: 3, amount: 5 },
+  ]);
+  // Invoice 1 has room for 70 more, the other 20 come off invoice 2.
+  assert.deepEqual([...returned].sort(), [
+    [1, 100],
+    [2, 20],
+    [3, 5],
+  ]);
+});
+
+test("a return bigger than the order still counts in full", () => {
+  const returned = returnsByInvoice(
+    [{ id: 1, orderId: 10, total: 100 }],
+    [{ orderId: 10, invoiceId: 99, amount: 130 }],
+  );
+  assert.equal(returned.get(1), 130);
+});
