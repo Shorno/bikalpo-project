@@ -88,7 +88,7 @@ In the R doc, Low Stock is marked under Inventory but has no link in the R sideb
 
 | # | Page | What the client asked | What the code does now | Size |
 |---|------|------------------------|------------------------|------|
-| 13 | Finance → Financial Overview, W + R | The page described below | R shows four link cards. W shows "Coming Soon" | M |
+| 13 | Finance → Financial Overview, W + R | The page described below | **Built 2026-12-24**, see [changes-2026-12-24-item-13](changes-2026-12-24-item-13/README.md). Was: R four link cards, W "Coming Soon" | M |
 
 - Period: Today, This Month, This Year, or a chosen month.
 - **Total Income** with the number of invoices behind it.
@@ -114,7 +114,7 @@ Do this **after item 10**. Before that, income would show only POS and manual en
 - Close Day difference goes to its own account and shows in Transactions.
 
 ## Needed from Rony
-1. **The Consumer file.** The Financial Overview and My Orders designs are in it. Item 8 was built without it, so compare the pages when it arrives. Only Admin, Retailer, Wholeseller and SALESMAN DASHBOARD are visible to us.
+1. ~~The Consumer file.~~ Received 2026-12-24. It has the finance designs, including all five Reports (item 12), and My Orders: item 8 still has to be compared with it.
 2. **The finance corrections** he said he would send after the meeting. They may change items 4 and 7.
 
 ## Open questions

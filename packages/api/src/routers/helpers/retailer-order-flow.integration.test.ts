@@ -65,6 +65,10 @@ test(
     const { deliverymanRouter } = deliverymanModule;
     const { customerPagesRouter } = await import("../customer-pages");
     const { balanceSheetRouter } = await import("../balance-sheet");
+    const { financialOverviewRouter } = await import(
+      "../financial-overview"
+    );
+    const { profitLossRouter } = await import("../profit-loss");
     const {
       createRetailerOrderStockWriter,
       deductRetailerOrderStock,
@@ -815,6 +819,32 @@ test(
           2,
         ),
         sheet.summary.receivable,
+      );
+      // Financial Overview counts income and other expenses as Profit & Loss.
+      const year = new Date().getFullYear();
+      const overview = await invokeProcedure<{
+        income: { total: number; invoices: number };
+        expense: { other: number };
+        net: { total: number };
+        trend: Array<{ profit: number | null }>;
+      }>(financialOverviewRouter.get, shopContext, { period: "this_year" });
+      const statement = await invokeProcedure<{
+        revenue: string;
+        expenses: { total: string };
+      }>(profitLossRouter.getMonthlyPnL, shopContext, {
+        year,
+        startDate: `${year}-01-01`,
+        endDate: `${year}-12-31`,
+        reportType: "accrual",
+      });
+      assert.ok(overview.income.invoices > 0);
+      assert.equal(overview.income.total.toFixed(2), statement.revenue);
+      assert.equal(overview.expense.other.toFixed(2), statement.expenses.total);
+      assert.equal(
+        overview.trend
+          .reduce((sum, point) => sum + (point.profit ?? 0), 0)
+          .toFixed(2),
+        overview.net.total.toFixed(2),
       );
       const [emptyStockAfterZeroReturn] = await db
         .select({ availableQty: emptyPackStock.availableQty })
