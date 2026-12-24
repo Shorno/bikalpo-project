@@ -9,7 +9,6 @@ import {
 
 import {
   accountEdit,
-  assertReceivesMoney,
   formerNameCode,
   moneyTotals,
   paymentAccountChoices,
@@ -55,14 +54,6 @@ test("what the app records on keeps its type; the totals keep their place", () =
   });
 });
 
-test("money can't come in on the banks' total", () => {
-  assert.throws(
-    () => assertReceivesMoney({ code: BANK_PARENT_CODE, name: "Bank Account" }),
-    /which bank/,
-  );
-  assertReceivesMoney({ code: "1005-islami-bank", name: "Islami Bank" });
-});
-
 const row = (
   id: number,
   code: string,
@@ -84,26 +75,17 @@ const row = (
   ...more,
 });
 
-test("a payment offers the accounts in use first, a total only with money", () => {
+test("a payment offers Cash on Hand, Bank Account, then the banks in use", () => {
   const rows = [
-    row(1, BANK_PARENT_CODE, "bank", 3700),
-    row(2, MOBILE_BANKING_PARENT_CODE, "mobile_banking", 0),
+    row(1, BANK_PARENT_CODE, "bank", 0),
+    row(2, MOBILE_BANKING_PARENT_CODE, "mobile_banking", 10),
     row(3, "bank-a", "bank", 0),
     row(4, "bank-b", "bank", 50),
     row(5, "1001-cash-on-hand", "cash", 0, { isDefault: true }),
   ];
   assert.deepEqual(
-    paymentAccountChoices(rows).map((choice) => [
-      choice.name,
-      choice.isUsed,
-      choice.isParent,
-    ]),
-    [
-      ["1001-cash-on-hand", false, false],
-      [BANK_PARENT_CODE, true, true],
-      ["bank-b", true, false],
-      ["bank-a", false, false],
-    ],
+    paymentAccountChoices(rows).map((choice) => choice.name),
+    ["1001-cash-on-hand", BANK_PARENT_CODE, "bank-b", "bank-a"],
   );
 });
 

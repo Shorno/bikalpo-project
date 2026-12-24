@@ -60,7 +60,6 @@ import {
 } from "../services/finance-account-groups";
 import {
   accountTree,
-  assertReceivesMoney,
   formerNameCode,
   heldPayments,
   isMoneyParent,
@@ -96,7 +95,7 @@ const UI_ACCOUNT_TYPES = [
 
 type UIAccountType = (typeof UI_ACCOUNT_TYPES)[number];
 
-const PAYMENT_METHODS = ["cash", "bank", "mobile_banking"] as const;
+const PAYMENT_METHODS = ["cash", "bank"] as const;
 const PRODUCT_PURCHASE_PAYMENT_TYPES = ["cash", "due"] as const;
 const PRODUCT_SALE_PAYMENT_TYPES = ["cash", "due"] as const;
 
@@ -256,20 +255,16 @@ function normalizePaymentAccountLookup(value: string | number) {
     .replace(/\s+/g, " ");
 }
 
-/** An active cash, bank or mobile banking account. */
-function isUsablePaymentAccount<T extends { isActive: boolean }>(
-  account: T | null | undefined,
-): account is T {
-  return Boolean(account?.isActive);
-}
-
-/** Money comes in on one bank or mobile account, never on their total. */
-function requireReceivingAccount(account: { code: string; name: string }) {
-  try {
-    assertReceivesMoney(account);
-  } catch (error) {
-    throw new ORPCError("BAD_REQUEST", { message: (error as Error).message });
-  }
+/** An active cash or bank account. */
+function isUsablePaymentAccount<
+  T extends {
+    isActive: boolean;
+    type: "bank" | "cash" | "mobile_banking";
+  },
+>(account: T | null | undefined): account is T & { type: "bank" | "cash" } {
+  return Boolean(
+    account?.isActive && (account.type === "cash" || account.type === "bank"),
+  );
 }
 
 async function resolvePaymentAccountId(input: {
@@ -1649,7 +1644,6 @@ export const financeRouter = {
             isSubaccount: node.parent !== null,
             name,
             /** What is on a parent itself, not on an account under it. */
-            ownAmount: node.group.balance,
             parentAccountId: node.parent ? String(node.parent.primary.id) : "",
           };
         }),
@@ -2079,7 +2073,6 @@ export const financeRouter = {
             "Payment method must match the selected cash or bank account",
         });
       }
-      if (input.type === "money_in") requireReceivingAccount(paymentAccount);
 
       const targetDirection = input.type === "money_in" ? "credit" : "debit";
       const paymentLedgerDirection =
@@ -2124,10 +2117,6 @@ export const financeRouter = {
           throw new ORPCError("BAD_REQUEST", {
             message: "Income accounts are not available for Money Out",
           });
-        }
-
-        if (account.isPaymentAccount) {
-          requireReceivingAccount({ code: account.code, name: account.name });
         }
 
         if (account.id === paymentAccount.financeAccountId) {
@@ -3956,7 +3945,6 @@ export const financeRouter = {
             message: "Payment method must match the selected payment account",
           });
         }
-        requireReceivingAccount(paymentAccount);
       }
 
       const saleItems = buildProductSaleItems(input.items);
@@ -4154,7 +4142,6 @@ export const financeRouter = {
           message: "Payment method must match the selected deposit account",
         });
       }
-      requireReceivingAccount(paymentAccount);
 
       const validLines = input.lines
         .map((line) => ({
@@ -4462,7 +4449,6 @@ export const financeRouter = {
           message: "Payment method must match the selected deposit account",
         });
       }
-      requireReceivingAccount(depositAccount);
 
       const customerAdvanceAccount = await resolveOwnerAccount(
         "2101-customer-advance",

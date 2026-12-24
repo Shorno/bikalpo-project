@@ -4,13 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { DaybookExpenseScope } from "@/components/dashboard/daybook/daybook-expense-ledger";
 import { taka } from "@/components/dashboard/daybook/daybook-notifications";
-import {
-  type MoneyMethod,
-  startingAccountId,
-} from "@/components/features/finance/payment-account-picker";
 import { orpc } from "@/utils/orpc";
 
-export type PaymentKind = MoneyMethod;
+export type PaymentKind = "bank" | "cash";
 
 /** Today on this device, as "yyyy-MM-dd". */
 export function todayValue(date = new Date()) {
@@ -78,39 +74,28 @@ export function useDaybookMessage() {
   };
 }
 
-/**
- * The payment method of an entry and its cash, bank or mobile account. Money
- * that comes in needs one bank, so the banks' total is not offered for it.
- */
-export function useDaybookPaymentAccount(flow: "in" | "out") {
+/** The cash or bank account of an entry. The method always follows it. */
+export function useDaybookPaymentAccount() {
   const query = useQuery(
     orpc.finance.getPaymentAccounts.queryOptions({ input: {} }),
   );
-  const [kind, setKind] = useState<PaymentKind>("cash");
   const [chosenId, setChosenId] = useState("");
-  const all = (query.data?.paymentAccounts ?? []).filter(
-    (option) => flow === "out" || !option.isParent,
-  );
-  const accounts = all.filter((option) => option.type === kind);
-  const accountId = chosenId || startingAccountId(accounts, kind);
+  const accounts = query.data?.paymentAccounts ?? [];
+  const account =
+    accounts.find((option) => option.id === chosenId) ?? accounts[0];
+  const firstOf = (kind: PaymentKind) =>
+    accounts.find((option) => option.type === kind);
 
   return {
-    account: accounts.find((option) => option.id === accountId),
+    account,
     accounts,
     failed: query.isError,
-    hasKind: (method: PaymentKind) =>
-      all.some((option) => option.type === method),
-    kind,
+    hasKind: (kind: PaymentKind) => Boolean(firstOf(kind)),
+    kind: (account?.type === "bank" ? "bank" : "cash") as PaymentKind,
     loading: query.isPending,
     pick: setChosenId,
-    pickKind: (method: PaymentKind) => {
-      setKind(method);
-      setChosenId("");
-    },
-    reset: () => {
-      setKind("cash");
-      setChosenId("");
-    },
+    pickKind: (kind: PaymentKind) => setChosenId(firstOf(kind)?.id ?? ""),
+    reset: () => setChosenId(""),
   };
 }
 

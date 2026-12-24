@@ -56,7 +56,7 @@ export function DaybookLoanDialog({
 }: DaybookLoanDialogProps) {
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount("in");
+  const payment = useDaybookPaymentAccount();
   const { data: loanData } = useQuery(
     orpc.finance.getLoanAccounts.queryOptions({ input: {} }),
   );

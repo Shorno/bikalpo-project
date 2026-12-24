@@ -23,7 +23,7 @@ Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test dat
 
 | # | PDF | Now |
 |---|-----|-----|
-| B1 (done) | Bank Account and Mobile Banking (MFS) are parents. Money goes to one bank or MFS under them; the parent shows the total | Flat list. Bank Account and Online Banking hold money themselves. R POS cannot choose which bank |
+| B1 (list done; choosing the exact bank or MFS on payments is open) | Bank Account and Mobile Banking (MFS) are parents. Money goes to one bank or MFS under them; the parent shows the total | Flat list. Bank Account and Online Banking hold money themselves. R POS cannot choose which bank |
 | B2 (done) | Its own list of 110 accounts, 62 of them banks | 98 accounts, 4 banks. 59 banks and 20 others are missing by name; about 65 of ours are not on his list |
 | B3 | Sales Discount (a minus) and Other Income (Delivery) are separate accounts | A sale is booked as one amount: discount already off, delivery inside |
 | B4 | Close Day: extra cash is Other Income, short cash is Other Expense, by the running total | Both go to "Discrepancy", an expense. Profit is right, but extra cash shows as a minus expense. New name: Cash Over & Short |

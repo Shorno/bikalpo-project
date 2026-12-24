@@ -81,7 +81,7 @@ export function DaybookBillDialog({
 }: DaybookBillDialogProps) {
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount("out");
+  const payment = useDaybookPaymentAccount();
   const { data: chart, isPending: accountsLoading } = useQuery(
     orpc.finance.getChartOfAccounts.queryOptions({ input: {} }),
   );

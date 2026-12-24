@@ -16,10 +16,9 @@ import {
 /**
  * Accounts under a parent (client's Finance.pdf parts 4 and 6, 2026-12-24).
  *
- * "Bank Account" and "Mobile Banking (MFS)" are only totals: money goes to one
- * bank or mobile account under them, and the parent shows the sum. Money that
- * was recorded before, or without saying which bank, stays on the parent as
- * its own part of that sum until it is moved to a bank.
+ * "Bank Account" and "Mobile Banking (MFS)" show the sum of the banks and
+ * mobile accounts under them. Money recorded without a specific bank is on the
+ * parent itself, as its own part of that sum.
  */
 
 /** The two accounts that only add up the ones under them. */
@@ -30,19 +29,6 @@ const MONEY_PARENTS = new Set<string>([
 
 export function isMoneyParent(account: { code: string }) {
   return MONEY_PARENTS.has(account.code);
-}
-
-/**
- * Money can't come in on a parent: it belongs to one of the accounts under it.
- * Taking out what is still on the parent itself stays possible.
- */
-export function assertReceivesMoney(account: { code: string; name: string }) {
-  if (!isMoneyParent(account)) return;
-  throw new Error(
-    account.code === BANK_PARENT_CODE
-      ? "Choose which bank the money is in"
-      : "Choose which mobile banking account the money is in",
-  );
 }
 
 /** Leaves out shared accounts that are no longer on the client's list. */
@@ -214,43 +200,42 @@ export function isSetUpPaymentAccount(account: {
 }
 
 /**
- * Where money can come from or go to: cash, each bank and each mobile banking
- * account. The two totals are left out, except while money recorded without a
- * bank is still on them, so it can be moved to the right one.
+ * The cash and bank accounts of a payment: Cash on Hand and Bank Account
+ * first, then the banks in use and the rest of the client's list.
  */
 export function paymentAccountChoices<
   T extends GroupablePayment & {
     accountNumber: string | null;
     code: string;
     financeAccount?: { sortOrder: number } | null;
-    providerName: string | null;
     type: string;
   },
 >(payments: T[]) {
+  const first = (row: T, test: (row: T) => boolean) => (test(row) ? 0 : 1);
   return uniquePaymentAccounts(
-    payments.filter(
-      (row) => !isMoneyParent(row) || Number(row.currentBalance) !== 0,
-    ),
+    payments.filter((row) => row.type === "cash" || row.type === "bank"),
   )
+    .sort(
+      (left, right) =>
+        [
+          (row: T) => row.isDefault,
+          (row: T) => row.type === "cash",
+          (row: T) => isMoneyParent(row),
+          (row: T) => isSetUpPaymentAccount(row),
+        ]
+          .map((test) => first(left, test) - first(right, test))
+          .find((order) => order !== 0) ||
+        (left.financeAccount?.sortOrder ?? 900) -
+          (right.financeAccount?.sortOrder ?? 900) ||
+        left.name.localeCompare(right.name),
+    )
     .map((row) => ({
       balance: Number(row.currentBalance),
       id: String(row.id),
       isDefault: row.isDefault,
-      /** Money that no bank or mobile account is chosen for yet. */
-      isParent: isMoneyParent(row),
-      isUsed: isSetUpPaymentAccount(row),
       name: row.name,
-      provider: row.providerName,
-      sortOrder: row.financeAccount?.sortOrder ?? 900,
-      type: row.type as "bank" | "cash" | "mobile_banking",
-    }))
-    .sort(
-      (left, right) =>
-        Number(right.isDefault) - Number(left.isDefault) ||
-        Number(right.isUsed) - Number(left.isUsed) ||
-        left.sortOrder - right.sortOrder ||
-        left.name.localeCompare(right.name),
-    );
+      type: row.type as "bank" | "cash",
+    }));
 }
 
 /**

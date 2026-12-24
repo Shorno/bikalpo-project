@@ -72,9 +72,6 @@ export function CategoriesTable({
           {account.amount !== 0 || account.isMoneyParent ? (
             <span className="block font-normal text-muted-foreground text-xs tabular-nums">
               {taka(account.amount)}
-              {account.isMoneyParent && account.ownAmount !== 0
-                ? ` · ${account.ownAmount === account.amount ? "" : `${taka(account.ownAmount)} with `}no account chosen yet`
-                : null}
             </span>
           ) : null}
           <span className="block font-normal text-muted-foreground text-xs sm:hidden">

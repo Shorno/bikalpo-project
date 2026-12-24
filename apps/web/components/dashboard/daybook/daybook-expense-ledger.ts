@@ -7,7 +7,7 @@ export const DAYBOOK_EXPENSE_EVENT = "bikalpo:daybook-expenses-changed";
 
 export type DaybookExpenseScope = "retailer" | "warehouse";
 
-export type DaybookPaymentAccountType = "bank" | "cash" | "mobile_banking";
+export type DaybookPaymentAccountType = "bank" | "cash";
 
 export type DaybookExpenseLine = {
   amount: number;

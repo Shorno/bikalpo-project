@@ -8,7 +8,6 @@ import {
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import { assertReceivesMoney } from "./finance-account-tree";
 import { bookPaymentTakenBySeller } from "./order-purchase-accounting";
 import { bookOrderPayment, bookPosDuePayment } from "./order-sale-accounting";
 import { appendOrderPurchaseEvent } from "./purchase-history";
@@ -112,8 +111,6 @@ async function findPaymentAccount(
     ),
   });
   if (!account) throw new Error("Payment account was not found");
-  // The customer's money comes in on one bank, not on the banks' total.
-  assertReceivesMoney(account);
   return account as typeof financePaymentAccount.$inferSelect;
 }
 
@@ -122,7 +119,7 @@ type PayInput = {
   idempotencyKey: string;
   paymentAccountId: number;
   paymentDate?: string | null;
-  paymentMethod: "cash" | "bank" | "mobile_banking";
+  paymentMethod: "cash" | "bank";
 };
 
 /**

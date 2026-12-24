@@ -32,8 +32,6 @@ export type ListedAccount = ChartAccount & {
   edit: { details: boolean; name: boolean; type: boolean };
   isMoneyParent: boolean;
   isPaymentAccount: boolean;
-  /** What is on a parent itself, not on an account under it. */
-  ownAmount: number;
 };
 
 const categoryGroups: Record<AccountType, string[]> = {
