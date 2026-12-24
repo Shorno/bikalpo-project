@@ -118,15 +118,15 @@ export async function postWarehousePosSaleAccounting(
 
 	const accounts = await resolveOwnerPostingAccounts(tx, {
 		accountCodes: [
-			"4004-wholesale-sales",
+			"4001-product-sales",
 			...(input.due > 0 ? ["1101-accounts-receivable"] : []),
 		],
 		ownerId: input.ownerId,
 		ownerType: "warehouse",
 	});
 	const receivableAccount = accounts.get("1101-accounts-receivable") ?? null;
-	const salesAccount = accounts.get("4004-wholesale-sales");
-	if (!salesAccount) throw new Error("Wholesale Sales is not configured");
+	const salesAccount = accounts.get("4001-product-sales");
+	if (!salesAccount) throw new Error("Product Sales is not configured");
 	const resolvedLines = posting.map((line) => {
 		const account =
 			line.kind === "payment"
@@ -212,7 +212,7 @@ export async function postWarehousePosSaleAccounting(
 		amount: toMoney(input.total),
 		balanceAfter: toMoney(salesBalanceAfter),
 		balanceBefore: toMoney(salesBalanceAfter - input.total),
-		description: `Warehouse POS sale ${input.invoiceNo} | Wholesale Sales`,
+		description: `Warehouse POS sale ${input.invoiceNo} | Product Sales`,
 		direction: "credit",
 		entryType: "sale",
 		ownerId: input.ownerId,
@@ -265,7 +265,7 @@ export const RETAILER_POS_JOURNAL_PREFIX = "RPOS-";
 
 /**
  * Books a retailer POS sale like the wholesaler's (client 2026-12-21, item
- * 23): the money goes into the payment account of the method, and Retail Sales
+ * 23): the money goes into the payment account of the method, and Product Sales
  * gets the full amount paid (offer discount taken off, delivery charge added).
  * Runs in the sale's own transaction; a sale is only ever booked once.
  */
@@ -298,12 +298,12 @@ export async function postRetailerPosSaleAccounting(
 		total: input.total,
 	});
 	const accounts = await resolveOwnerPostingAccounts(tx, {
-		accountCodes: ["4005-retail-sales"],
+		accountCodes: ["4001-product-sales"],
 		ownerId: input.ownerId,
 		ownerType: "shop",
 	});
-	const salesAccount = accounts.get("4005-retail-sales");
-	if (!salesAccount) throw new Error("Retail Sales is not configured");
+	const salesAccount = accounts.get("4001-product-sales");
+	if (!salesAccount) throw new Error("Product Sales is not configured");
 
 	const [paymentAccount] = await tx
 		.update(financePaymentAccount)

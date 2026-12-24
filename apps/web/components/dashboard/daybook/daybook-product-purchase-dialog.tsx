@@ -71,7 +71,7 @@ export function DaybookProductPurchaseDialog({
 }: DaybookProductPurchaseDialogProps) {
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount();
+  const payment = useDaybookPaymentAccount("out");
   const createPurchase = useMutation(
     orpc.finance.createProductPurchase.mutationOptions(),
   );

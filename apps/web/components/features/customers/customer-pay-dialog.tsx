@@ -5,6 +5,12 @@ import { Loader2, SaveIcon, WalletIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+  MONEY_METHODS,
+  type MoneyMethod,
+  PaymentAccountPicker,
+  startingAccountId,
+} from "@/components/features/finance/payment-account-picker";
+import {
   type PayReference,
   ReferencePicker,
   SummaryLine,
@@ -38,8 +44,6 @@ export type PayableCustomerPurchase = {
   date: string | Date | null;
   due: number;
 };
-
-type Method = "cash" | "bank";
 
 const money = (value: number) =>
   `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -128,7 +132,7 @@ function PayForm({
   onPaid: () => void;
 }) {
   const isOrder = target.kind === "order";
-  const [method, setMethod] = useState<Method>("cash");
+  const [method, setMethod] = useState<MoneyMethod>("cash");
   const [accountId, setAccountId] = useState("");
   const [paymentDate, setPaymentDate] = useState(today);
   const [unticked, setUnticked] = useState<Set<number>>(() => new Set());
@@ -149,7 +153,8 @@ function PayForm({
   const methodAccounts = useMemo(
     () =>
       (accounts.data?.paymentAccounts ?? []).filter(
-        (account) => account.type === method,
+        // Money comes in on one bank, not on the banks' total.
+        (account) => account.type === method && !account.isParent,
       ),
     [accounts.data, method],
   );
@@ -192,10 +197,8 @@ function PayForm({
 
   useEffect(() => {
     if (methodAccounts.some((account) => account.id === accountId)) return;
-    const preferred =
-      methodAccounts.find((account) => account.isDefault) ?? methodAccounts[0];
-    setAccountId(preferred?.id ?? "");
-  }, [methodAccounts, accountId]);
+    setAccountId(startingAccountId(methodAccounts, method));
+  }, [methodAccounts, accountId, method]);
 
   const value = single ? Number(amount) || 0 : totalDue;
   const tooMuch = single ? value > single.due + 0.001 : false;
@@ -291,7 +294,7 @@ function PayForm({
             <Label htmlFor="customer-pay-method">Payment Method</Label>
             <Select
               value={method}
-              onValueChange={(next) => setMethod(next as Method)}
+              onValueChange={(next) => setMethod(next as MoneyMethod)}
             >
               <SelectTrigger
                 id="customer-pay-method"
@@ -300,38 +303,25 @@ function PayForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="cash">Cash</SelectItem>
-                <SelectItem value="bank">Bank</SelectItem>
+                {MONEY_METHODS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
 
           <div className="grid min-w-0 gap-2">
             <Label htmlFor="customer-pay-account">Payment Account*</Label>
-            <Select value={accountId} onValueChange={setAccountId}>
-              <SelectTrigger
-                id="customer-pay-account"
-                className="w-full min-w-0"
-              >
-                <SelectValue
-                  placeholder={
-                    accounts.isLoading
-                      ? "Loading accounts…"
-                      : `No ${method} account`
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {methodAccounts.map((account) => (
-                  <SelectItem key={account.id} value={account.id}>
-                    {account.name}
-                    <span className="text-muted-foreground tabular-nums">
-                      · {money(account.balance)}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <PaymentAccountPicker
+              accounts={methodAccounts}
+              id="customer-pay-account"
+              loading={accounts.isLoading}
+              method={method}
+              onChange={setAccountId}
+              value={accountId}
+            />
           </div>
         </div>
 
@@ -347,7 +337,9 @@ function PayForm({
 
       <div className="mt-6 overflow-hidden rounded-lg border">
         <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3 border-b bg-muted/40 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground sm:grid-cols-[minmax(0,1fr)_8rem_8rem_10rem]">
-          <div>{pickable ? "Invoice No" : isOrder ? "Order No" : "Sale No"}</div>
+          <div>
+            {pickable ? "Invoice No" : isOrder ? "Order No" : "Sale No"}
+          </div>
           <div className="hidden sm:block">Date</div>
           <div className="hidden text-right sm:block">Due</div>
           <div className="text-right">Receive</div>
@@ -409,8 +401,8 @@ function PayForm({
           </p>
         ) : picked.length > 1 ? (
           <p className="text-muted-foreground">
-            With several invoices each is paid in full. Tick one to take part
-            of it.
+            With several invoices each is paid in full. Tick one to take part of
+            it.
           </p>
         ) : (
           <span />

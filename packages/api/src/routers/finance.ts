@@ -6,6 +6,10 @@ import type {
   ProfitAndLossLine,
 } from "@bikalpo-project/db/accounting";
 import {
+  BANK_PARENT_CODE,
+  MOBILE_BANKING_PARENT_CODE,
+} from "@bikalpo-project/db/accounting-defaults";
+import {
   ensureDefaultFinanceAccounts,
   ensureDefaultFinancePaymentAccounts,
 } from "@bikalpo-project/db/accounting-seed";
@@ -36,6 +40,17 @@ import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
 import {
+  buildExpenseNumber,
+  nextExpenseSequence,
+} from "../services/expense-number";
+import {
+  AccountChangeError,
+  addOwnerAccount,
+  changeOwnerAccount,
+  editOf,
+  loadOwnerAccounts,
+} from "../services/finance-account-edit";
+import {
   groupFinanceAccounts,
   isPosLedgerMirror,
   normalizeAccountName,
@@ -44,18 +59,31 @@ import {
   uniquePaymentAccounts,
 } from "../services/finance-account-groups";
 import {
+  accountTree,
+  assertReceivesMoney,
+  formerNameCode,
+  heldPayments,
+  isMoneyParent,
+  isSetUpPaymentAccount,
+  listedAccounts,
+  paymentAccountChoices,
+  withOtherNames,
+} from "../services/finance-account-tree";
+import {
   carrySharedDetails,
   findLedgerEntry,
   hasPartnerRows,
   isEditableLedgerRow,
   ledgerEntryAmounts,
 } from "../services/ledger-entry";
-import { findOwnerAccountCopy } from "../services/owner-finance-accounts";
-import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 import {
-  buildExpenseNumber,
-  nextExpenseSequence,
-} from "../services/expense-number";
+  findOwnerAccountCopy,
+  resolveOwnerPostingAccounts,
+} from "../services/owner-finance-accounts";
+import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
+
+/** Every loan is under this one (client's Finance.pdf). */
+const LOAN_PARENT_CODE = "2501-loan-payable";
 
 const UI_ACCOUNT_TYPES = [
   "ASSET",
@@ -68,7 +96,7 @@ const UI_ACCOUNT_TYPES = [
 
 type UIAccountType = (typeof UI_ACCOUNT_TYPES)[number];
 
-const PAYMENT_METHODS = ["cash", "bank"] as const;
+const PAYMENT_METHODS = ["cash", "bank", "mobile_banking"] as const;
 const PRODUCT_PURCHASE_PAYMENT_TYPES = ["cash", "due"] as const;
 const PRODUCT_SALE_PAYMENT_TYPES = ["cash", "due"] as const;
 
@@ -99,37 +127,8 @@ type LoanReceivedLine = {
   loanType: string;
 };
 
-type ResolvedPayableAccount = {
-  currentBalance: number;
-  id: number;
-  name: string;
-};
-
-type ResolvedSupplierAdvanceAccount = {
-  currentBalance: number;
-  id: number;
-  name: string;
-};
-
-type ResolvedCustomerAdvanceAccount = {
-  currentBalance: number;
-  id: number;
-  name: string;
-};
-
-type ResolvedInventoryAccount = {
-  currentBalance: number;
-  id: number;
-  name: string;
-};
-
-type ResolvedOwnerCapitalAccount = {
-  currentBalance: number;
-  id: number;
-  name: string;
-};
-
-type ResolvedReceivableAccount = {
+/** An account of the owner that an entry is posted to. */
+type ResolvedOwnerAccount = {
   currentBalance: number;
   id: number;
   name: string;
@@ -138,6 +137,7 @@ type ResolvedReceivableAccount = {
 type ResolvedCentralMovementAccount = {
   accountType: AccountingAccountType;
   balanceSheetLine: BalanceSheetLine | null;
+  code: string;
   currentBalance: number;
   id: number;
   isPaymentAccount: boolean;
@@ -256,15 +256,20 @@ function normalizePaymentAccountLookup(value: string | number) {
     .replace(/\s+/g, " ");
 }
 
-function isUsableCashBankPaymentAccount<
-  T extends {
-    isActive: boolean;
-    type: "bank" | "cash" | "mobile_banking";
-  },
->(account: T | null | undefined): account is T & { type: "bank" | "cash" } {
-  return Boolean(
-    account?.isActive && (account.type === "cash" || account.type === "bank"),
-  );
+/** An active cash, bank or mobile banking account. */
+function isUsablePaymentAccount<T extends { isActive: boolean }>(
+  account: T | null | undefined,
+): account is T {
+  return Boolean(account?.isActive);
+}
+
+/** Money comes in on one bank or mobile account, never on their total. */
+function requireReceivingAccount(account: { code: string; name: string }) {
+  try {
+    assertReceivesMoney(account);
+  } catch (error) {
+    throw new ORPCError("BAD_REQUEST", { message: (error as Error).message });
+  }
 }
 
 async function resolvePaymentAccountId(input: {
@@ -297,8 +302,9 @@ async function resolvePaymentAccountId(input: {
     accounts.find(
       (account) =>
         (["cash on hand", "cash"].includes(lookup) &&
-          account.type === "cash") ||
-        (["bank account", "bank"].includes(lookup) && account.type === "bank"),
+          account.code === "1001-cash-on-hand") ||
+        (["bank account", "bank"].includes(lookup) &&
+          account.code === BANK_PARENT_CODE),
     );
 
   if (!matchingAccount) {
@@ -352,6 +358,7 @@ async function resolveCentralMovementAccount(input: {
     return {
       accountType: selectedAccount.accountType,
       balanceSheetLine: selectedAccount.balanceSheetLine,
+      code: selectedAccount.code,
       currentBalance: parseMoney(selectedAccount.currentBalance),
       id: selectedAccount.id,
       isPaymentAccount: selectedAccount.isPaymentAccount,
@@ -376,6 +383,7 @@ async function resolveCentralMovementAccount(input: {
     return {
       accountType: selectedAccount.accountType,
       balanceSheetLine: selectedAccount.balanceSheetLine,
+      code: selectedAccount.code,
       currentBalance: 0,
       id: selectedAccount.id,
       isPaymentAccount: true,
@@ -384,81 +392,55 @@ async function resolveCentralMovementAccount(input: {
     };
   }
 
-  const ownerAccount = await findOwnerAccountCopy(db, {
-    accountType: selectedAccount.accountType,
-    name: selectedAccount.name,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-
-  if (ownerAccount) {
-    return {
-      accountType: ownerAccount.accountType,
-      balanceSheetLine: ownerAccount.balanceSheetLine,
-      currentBalance: parseMoney(ownerAccount.currentBalance),
-      id: ownerAccount.id,
-      isPaymentAccount: ownerAccount.isPaymentAccount,
-      name: ownerAccount.name,
-      normalBalance: ownerAccount.normalBalance,
-    };
-  }
-
-  const code = await generateUniqueCode(
-    financeAccount,
-    input.ownerId,
-    input.ownerType,
-    `${selectedAccount.accountType}-${slugify(selectedAccount.name)}`,
-  );
-  const [created] = await db
-    .insert(financeAccount)
-    .values({
-      accountType: selectedAccount.accountType,
-      balanceSheetLine: selectedAccount.balanceSheetLine,
-      categoryId: selectedAccount.categoryId,
-      code,
-      currentBalance: "0.00",
-      description: selectedAccount.description,
-      isActive: true,
-      isPaymentAccount: selectedAccount.isPaymentAccount,
-      isSystem: false,
-      name: selectedAccount.name,
-      normalBalance: selectedAccount.normalBalance,
-      openingBalance: "0.00",
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
-      parentAccountId: null,
-      profitAndLossLine: selectedAccount.profitAndLossLine,
-      sortOrder: selectedAccount.sortOrder,
-    })
-    .returning({
-      accountType: financeAccount.accountType,
-      balanceSheetLine: financeAccount.balanceSheetLine,
-      id: financeAccount.id,
-      isPaymentAccount: financeAccount.isPaymentAccount,
-      name: financeAccount.name,
-      normalBalance: financeAccount.normalBalance,
-    });
-
-  if (!created) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Failed to create owner account",
-    });
-  }
+  const ownerAccount = await resolvePostingAccount(selectedAccount.code, input);
 
   return {
-    accountType: created.accountType,
-    balanceSheetLine: created.balanceSheetLine,
-    currentBalance: 0,
-    id: created.id,
-    isPaymentAccount: created.isPaymentAccount,
-    name: created.name,
-    normalBalance: created.normalBalance,
+    accountType: ownerAccount.accountType,
+    balanceSheetLine: ownerAccount.balanceSheetLine,
+    code: ownerAccount.code,
+    currentBalance: parseMoney(ownerAccount.currentBalance),
+    id: ownerAccount.id,
+    isPaymentAccount: ownerAccount.isPaymentAccount,
+    name: ownerAccount.name,
+    normalBalance: ownerAccount.normalBalance,
+  };
+}
+
+/** The owner's own copy of a default account, which holds their balance. */
+async function resolvePostingAccount(
+  code: string,
+  owner: { ownerId: string; ownerType: AccountingOwnerType },
+) {
+  const accounts = await resolveOwnerPostingAccounts(db, {
+    accountCodes: [code],
+    ownerId: owner.ownerId,
+    ownerType: owner.ownerType,
+  });
+  const account = accounts.get(code);
+  if (!account) {
+    throw new ORPCError("INTERNAL_SERVER_ERROR", {
+      message: `Finance account ${code} is not configured`,
+    });
+  }
+  return account;
+}
+
+async function resolveOwnerAccount(
+  code: string,
+  owner: { ownerId: string; ownerType: AccountingOwnerType },
+): Promise<ResolvedOwnerAccount> {
+  const account = await resolvePostingAccount(code, owner);
+  return {
+    currentBalance: parseMoney(account.currentBalance),
+    id: account.id,
+    name: account.name,
   };
 }
 
 /** Payment accounts by name; the main one when several share a name. */
 function paymentIdByNameLookup<
   T extends {
+    code: string;
     currentBalance: string;
     financeAccountId: number;
     id: number;
@@ -466,13 +448,18 @@ function paymentIdByNameLookup<
     name: string;
   },
 >(paymentAccounts: T[]) {
-  return (name: string) =>
+  const byName = (name: string) =>
     pickPrimaryPayment(
       paymentAccounts.filter(
         (account) =>
           normalizeAccountName(account.name) === normalizeAccountName(name),
       ),
     )?.id;
+  // An older entry can name the account as it was called then.
+  return (name: string) =>
+    byName(name) ??
+    paymentAccounts.find((account) => account.code === formerNameCode(name))
+      ?.id;
 }
 
 async function resolveLedgerBalanceTargets(input: {
@@ -506,7 +493,9 @@ async function resolveLedgerBalanceTargets(input: {
     },
     {
       accountById: (id) =>
-        referencedAccount?.id === id ? referencedAccount : undefined,
+        referencedAccount?.id === id
+          ? withOtherNames(referencedAccount, paymentAccounts)
+          : undefined,
       paymentById: (id) => paymentAccounts.find((account) => account.id === id),
       paymentIdByName: paymentIdByNameLookup(paymentAccounts),
     },
@@ -770,7 +759,8 @@ function resolveAccountReportLines(input: {
 
   if (
     input.accountType === "asset" &&
-    (input.categoryCode === "asset-cash-bank" ||
+    (["asset-cash", "asset-cash-bank"].includes(input.categoryCode ?? "") ||
+      normalizedCategoryName === "cash" ||
       normalizedCategoryName === "cash and bank")
   ) {
     return {
@@ -1003,6 +993,7 @@ async function generateUniquePaymentAccountCode(
   }
 }
 
+/** The "Cash" category, or "Cash and Bank" with the banks and mobile banking. */
 function isCashAndBankCategory(input: {
   accountType: AccountingAccountType;
   code: string;
@@ -1010,19 +1001,9 @@ function isCashAndBankCategory(input: {
 }) {
   return (
     input.accountType === "asset" &&
-    (input.code === "asset-cash-bank" ||
-      input.name.trim().toLowerCase() === "cash and bank")
+    (["asset-cash", "asset-cash-bank"].includes(input.code) ||
+      ["cash", "cash and bank"].includes(input.name.trim().toLowerCase()))
   );
-}
-
-function resolveCashBankPaymentAccountType(name: string) {
-  const normalizedName = name.toLowerCase();
-
-  if (normalizedName.includes("cash") || normalizedName.includes("hand")) {
-    return "cash";
-  }
-
-  return "bank";
 }
 
 async function ensureCashBankPaymentAccountForFinanceAccount(input: {
@@ -1066,7 +1047,7 @@ async function ensureCashBankPaymentAccountForFinanceAccount(input: {
       openingBalance,
       ownerId: input.ownerId,
       ownerType: input.ownerType,
-      type: resolveCashBankPaymentAccountType(input.accountName),
+      type: /cash|hand/i.test(input.accountName) ? "cash" : "bank",
     })
     .returning({ id: financePaymentAccount.id });
 
@@ -1289,139 +1270,13 @@ async function resolveLoanPayableCategoryIds(input: {
     : [await resolveLoanPayableCategoryId()];
 }
 
-async function resolveSupplierAdvanceCategoryId() {
-  await ensureDefaultFinanceAccounts();
-
-  const category = await db.query.financeCategory.findFirst({
-    where: (table, { and: andFn, eq: eqFn, isNull: isNullFn }) =>
-      andFn(
-        eqFn(table.code, "asset-accounts-receivable"),
-        isNullFn(table.ownerId),
-        isNullFn(table.ownerType),
-      ),
-  });
-
-  if (!category) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Supplier advance category is not configured",
-    });
-  }
-
-  return category.id;
-}
-
-async function resolveCustomerAdvanceCategoryId() {
-  await ensureDefaultFinanceAccounts();
-
-  const category = await db.query.financeCategory.findFirst({
-    where: (table, { and: andFn, eq: eqFn, isNull: isNullFn }) =>
-      andFn(
-        eqFn(table.code, "liability-accounts-payable"),
-        isNullFn(table.ownerId),
-        isNullFn(table.ownerType),
-      ),
-  });
-
-  if (!category) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Customer advance category is not configured",
-    });
-  }
-
-  return category.id;
-}
-
-async function resolveInventoryCategoryId() {
-  await ensureDefaultFinanceAccounts();
-
-  const category = await db.query.financeCategory.findFirst({
-    where: (table, { and: andFn, eq: eqFn, isNull: isNullFn }) =>
-      andFn(
-        eqFn(table.code, "asset-inventory"),
-        isNullFn(table.ownerId),
-        isNullFn(table.ownerType),
-      ),
-  });
-
-  if (!category) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Inventory category is not configured",
-    });
-  }
-
-  return category.id;
-}
-
-async function resolveAccountsReceivableCategoryId() {
-  await ensureDefaultFinanceAccounts();
-
-  const category = await db.query.financeCategory.findFirst({
-    where: (table, { and: andFn, eq: eqFn, isNull: isNullFn }) =>
-      andFn(
-        eqFn(table.code, "asset-accounts-receivable"),
-        isNullFn(table.ownerId),
-        isNullFn(table.ownerType),
-      ),
-  });
-
-  if (!category) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Accounts receivable category is not configured",
-    });
-  }
-
-  return category.id;
-}
-
-async function resolveAccountsPayableCategoryId() {
-  await ensureDefaultFinanceAccounts();
-
-  const category = await db.query.financeCategory.findFirst({
-    where: (table, { and: andFn, eq: eqFn, isNull: isNullFn }) =>
-      andFn(
-        eqFn(table.code, "liability-accounts-payable"),
-        isNullFn(table.ownerId),
-        isNullFn(table.ownerType),
-      ),
-  });
-
-  if (!category) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Accounts payable category is not configured",
-    });
-  }
-
-  return category.id;
-}
-
-async function resolveOwnerEquityCategoryId() {
-  await ensureDefaultFinanceAccounts();
-
-  const category = await db.query.financeCategory.findFirst({
-    where: (table, { and: andFn, eq: eqFn, isNull: isNullFn }) =>
-      andFn(
-        eqFn(table.code, "equity-owner"),
-        isNullFn(table.ownerId),
-        isNullFn(table.ownerType),
-      ),
-  });
-
-  if (!category) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Owner equity category is not configured",
-    });
-  }
-
-  return category.id;
-}
-
 async function ensureOwnerFixedAssetAccount(input: {
   accountName: string;
   categoryId: number;
   ownerId: string;
   ownerType: AccountingOwnerType;
 }): Promise<ResolvedFixedAssetAccount> {
-  const name = input.accountName.trim() || "Furniture";
+  const name = input.accountName.trim() || "Office Furniture";
 
   const existing = await findOwnerAccountCopy(db, {
     accountType: "asset",
@@ -1558,7 +1413,15 @@ async function ensureOwnerLoanAccount(input: {
   ownerId: string;
   ownerType: AccountingOwnerType;
 }): Promise<ResolvedLoanAccount> {
-  const name = input.accountName.trim() || "Business Loan";
+  const parent = await resolvePostingAccount(LOAN_PARENT_CODE, input);
+  const name = input.accountName.trim() || parent.name;
+  if (normalizeAccountName(name) === normalizeAccountName(parent.name)) {
+    return {
+      currentBalance: parseMoney(parent.currentBalance),
+      id: parent.id,
+      name: parent.name,
+    };
+  }
 
   const existing = await findOwnerAccountCopy(db, {
     accountType: "liability",
@@ -1609,7 +1472,7 @@ async function ensureOwnerLoanAccount(input: {
       openingBalance: "0.00",
       ownerId: input.ownerId,
       ownerType: input.ownerType,
-      parentAccountId: null,
+      parentAccountId: parent.id,
       profitAndLossLine: null,
       sortOrder: 920,
     })
@@ -1681,537 +1544,58 @@ async function resolveLoanAccount(input: {
   });
 }
 
-async function ensureOwnerSupplierAdvanceAccount(input: {
-  categoryId: number;
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedSupplierAdvanceAccount> {
-  const name = "Supplier Advance";
+/** A "|" separates the parts of an entry's text, so a name can't have one. */
+function accountName(value: string) {
+  return value.replace(/\s*\|\s*/g, " ").trim();
+}
 
-  const existing = await findOwnerAccountCopy(db, {
-    accountType: "asset",
-    name,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-
-  if (existing) {
-    if (existing.balanceSheetLine !== "supplier_advance") {
-      await db
-        .update(financeAccount)
-        .set({
-          balanceSheetLine: "supplier_advance",
-          updatedAt: new Date(),
-        })
-        .where(eq(financeAccount.id, existing.id));
-    }
-
-    return {
-      currentBalance: parseMoney(existing.currentBalance),
-      id: existing.id,
-      name: existing.name,
-    };
-  }
-
-  const code = await generateUniqueCode(
-    financeAccount,
-    input.ownerId,
-    input.ownerType,
-    "asset-supplier-advance",
-  );
-
-  const [created] = await db
-    .insert(financeAccount)
-    .values({
-      accountType: "asset",
-      balanceSheetLine: "supplier_advance",
-      categoryId: input.categoryId,
-      code,
-      currentBalance: "0.00",
-      description: "Supplier advances paid before bills are applied.",
-      isActive: true,
-      isPaymentAccount: false,
-      isSystem: false,
-      name,
-      normalBalance: "debit",
-      openingBalance: "0.00",
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
-      parentAccountId: null,
-      profitAndLossLine: null,
-      sortOrder: 905,
-    })
-    .returning({
-      id: financeAccount.id,
-    });
-
-  if (!created) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Failed to create supplier advance account",
-    });
-  }
-
+/** What was filled in for an account, as the columns it is saved in. */
+function accountValues(input: {
+  accountType: AccountingAccountType;
+  category: {
+    accountType: AccountingAccountType;
+    code: string;
+    id: number;
+    name: string;
+  };
+  input: {
+    description?: string | null;
+    isSubaccount?: boolean;
+    parentAccountId?: string | null;
+  };
+  name: string;
+}) {
+  const { accountType, category, name } = input;
+  const isMoney = isCashAndBankCategory(category);
+  const isCash =
+    category.code === "asset-cash" ||
+    category.name.trim().toLowerCase() === "cash";
+  const parentId = Number(input.input.parentAccountId);
   return {
-    currentBalance: 0,
-    id: created.id,
+    accountType,
+    ...resolveAccountReportLines({
+      accountName: name,
+      accountType,
+      categoryCode: category.code,
+      categoryName: category.name,
+    }),
+    categoryId: category.id,
+    description: input.input.description?.trim() ?? "",
+    money: isMoney ? (isCash ? ("cash" as const) : ("bank" as const)) : null,
     name,
+    normalBalance: resolveNormalBalance({ accountName: name, accountType }),
+    parentAccountId:
+      input.input.isSubaccount && Number.isInteger(parentId) && parentId > 0
+        ? parentId
+        : null,
   };
 }
 
-async function resolveSupplierAdvanceAccount(input: {
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedSupplierAdvanceAccount> {
-  const categoryId = await resolveSupplierAdvanceCategoryId();
-
-  return ensureOwnerSupplierAdvanceAccount({
-    categoryId,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-}
-
-async function ensureOwnerCustomerAdvanceAccount(input: {
-  categoryId: number;
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedCustomerAdvanceAccount> {
-  const name = "Customer Advance";
-
-  const existing = await findOwnerAccountCopy(db, {
-    accountType: "liability",
-    name,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-
-  if (existing) {
-    if (existing.balanceSheetLine !== "customer_advance") {
-      await db
-        .update(financeAccount)
-        .set({
-          balanceSheetLine: "customer_advance",
-          updatedAt: new Date(),
-        })
-        .where(eq(financeAccount.id, existing.id));
-    }
-
-    return {
-      currentBalance: parseMoney(existing.currentBalance),
-      id: existing.id,
-      name: existing.name,
-    };
+function throwAccountChange(error: unknown): never {
+  if (error instanceof AccountChangeError) {
+    throw new ORPCError(error.code, { message: error.message });
   }
-
-  const code = await generateUniqueCode(
-    financeAccount,
-    input.ownerId,
-    input.ownerType,
-    "liability-customer-advance",
-  );
-
-  const [created] = await db
-    .insert(financeAccount)
-    .values({
-      accountType: "liability",
-      balanceSheetLine: "customer_advance",
-      categoryId: input.categoryId,
-      code,
-      currentBalance: "0.00",
-      description: "Customer advances received before revenue is earned.",
-      isActive: true,
-      isPaymentAccount: false,
-      isSystem: false,
-      name,
-      normalBalance: "credit",
-      openingBalance: "0.00",
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
-      parentAccountId: null,
-      profitAndLossLine: null,
-      sortOrder: 906,
-    })
-    .returning({
-      id: financeAccount.id,
-    });
-
-  if (!created) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Failed to create customer advance account",
-    });
-  }
-
-  return {
-    currentBalance: 0,
-    id: created.id,
-    name,
-  };
-}
-
-async function resolveCustomerAdvanceAccount(input: {
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedCustomerAdvanceAccount> {
-  const categoryId = await resolveCustomerAdvanceCategoryId();
-
-  return ensureOwnerCustomerAdvanceAccount({
-    categoryId,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-}
-
-async function ensureOwnerInventoryAccount(input: {
-  categoryId: number;
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedInventoryAccount> {
-  const name = "Inventory";
-
-  const existing = await findOwnerAccountCopy(db, {
-    accountType: "asset",
-    name,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-
-  if (existing) {
-    if (existing.balanceSheetLine !== "inventory") {
-      await db
-        .update(financeAccount)
-        .set({
-          balanceSheetLine: "inventory",
-          updatedAt: new Date(),
-        })
-        .where(eq(financeAccount.id, existing.id));
-    }
-
-    return {
-      currentBalance: parseMoney(existing.currentBalance),
-      id: existing.id,
-      name: existing.name,
-    };
-  }
-
-  const code = await generateUniqueCode(
-    financeAccount,
-    input.ownerId,
-    input.ownerType,
-    "asset-inventory",
-  );
-
-  const [created] = await db
-    .insert(financeAccount)
-    .values({
-      accountType: "asset",
-      balanceSheetLine: "inventory",
-      categoryId: input.categoryId,
-      code,
-      currentBalance: "0.00",
-      description: "Product inventory value held for sale.",
-      isActive: true,
-      isPaymentAccount: false,
-      isSystem: false,
-      name,
-      normalBalance: "debit",
-      openingBalance: "0.00",
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
-      parentAccountId: null,
-      profitAndLossLine: null,
-      sortOrder: 880,
-    })
-    .returning({
-      id: financeAccount.id,
-    });
-
-  if (!created) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Failed to create inventory account",
-    });
-  }
-
-  return {
-    currentBalance: 0,
-    id: created.id,
-    name,
-  };
-}
-
-async function resolveInventoryAccount(input: {
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedInventoryAccount> {
-  const categoryId = await resolveInventoryCategoryId();
-
-  return ensureOwnerInventoryAccount({
-    categoryId,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-}
-
-async function ensureOwnerCapitalAccount(input: {
-  categoryId: number;
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedOwnerCapitalAccount> {
-  const name = "Owner Capital";
-
-  const existing = await db.query.financeAccount.findFirst({
-    where: (table, { and: andFn, eq: eqFn }) =>
-      andFn(
-        eqFn(table.accountType, "equity"),
-        eqFn(table.balanceSheetLine, "owner_capital"),
-        eqFn(table.ownerId, input.ownerId),
-        eqFn(table.ownerType, input.ownerType),
-        eqFn(table.isActive, true),
-      ),
-  });
-
-  if (existing) {
-    return {
-      currentBalance: parseMoney(existing.currentBalance),
-      id: existing.id,
-      name: existing.name,
-    };
-  }
-
-  const code = await generateUniqueCode(
-    financeAccount,
-    input.ownerId,
-    input.ownerType,
-    "owner-capital",
-  );
-  const [created] = await db
-    .insert(financeAccount)
-    .values({
-      accountType: "equity",
-      balanceSheetLine: "owner_capital",
-      categoryId: input.categoryId,
-      code,
-      currentBalance: "0.00",
-      description: "Owner capital contributions.",
-      isActive: true,
-      isPaymentAccount: false,
-      isSystem: false,
-      name,
-      normalBalance: "credit",
-      openingBalance: "0.00",
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
-      parentAccountId: null,
-      profitAndLossLine: null,
-      sortOrder: 900,
-    })
-    .returning({
-      id: financeAccount.id,
-    });
-
-  if (!created) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Failed to create owner capital account",
-    });
-  }
-
-  return {
-    currentBalance: 0,
-    id: created.id,
-    name,
-  };
-}
-
-async function resolveOwnerCapitalAccount(input: {
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedOwnerCapitalAccount> {
-  const categoryId = await resolveOwnerEquityCategoryId();
-
-  return ensureOwnerCapitalAccount({
-    categoryId,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-}
-
-async function ensureOwnerAccountsReceivableAccount(input: {
-  categoryId: number;
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedReceivableAccount> {
-  const name = "Accounts Receivable";
-
-  const existing = await findOwnerAccountCopy(db, {
-    accountType: "asset",
-    name,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-
-  if (existing) {
-    if (existing.balanceSheetLine !== "accounts_receivable") {
-      await db
-        .update(financeAccount)
-        .set({
-          balanceSheetLine: "accounts_receivable",
-          updatedAt: new Date(),
-        })
-        .where(eq(financeAccount.id, existing.id));
-    }
-
-    return {
-      currentBalance: parseMoney(existing.currentBalance),
-      id: existing.id,
-      name: existing.name,
-    };
-  }
-
-  const code = await generateUniqueCode(
-    financeAccount,
-    input.ownerId,
-    input.ownerType,
-    "asset-accounts-receivable",
-  );
-
-  const [created] = await db
-    .insert(financeAccount)
-    .values({
-      accountType: "asset",
-      balanceSheetLine: "accounts_receivable",
-      categoryId: input.categoryId,
-      code,
-      currentBalance: "0.00",
-      description: "Customer due balances from unpaid product sales.",
-      isActive: true,
-      isPaymentAccount: false,
-      isSystem: false,
-      name,
-      normalBalance: "debit",
-      openingBalance: "0.00",
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
-      parentAccountId: null,
-      profitAndLossLine: null,
-      sortOrder: 885,
-    })
-    .returning({
-      id: financeAccount.id,
-    });
-
-  if (!created) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Failed to create accounts receivable account",
-    });
-  }
-
-  return {
-    currentBalance: 0,
-    id: created.id,
-    name,
-  };
-}
-
-async function resolveAccountsReceivableAccount(input: {
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedReceivableAccount> {
-  const categoryId = await resolveAccountsReceivableCategoryId();
-
-  return ensureOwnerAccountsReceivableAccount({
-    categoryId,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-}
-
-async function ensureOwnerAccountsPayableAccount(input: {
-  categoryId: number;
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedPayableAccount> {
-  const name = "Accounts Payable";
-
-  const existing = await findOwnerAccountCopy(db, {
-    accountType: "liability",
-    name,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
-
-  if (existing) {
-    if (existing.balanceSheetLine !== "accounts_payable") {
-      await db
-        .update(financeAccount)
-        .set({
-          balanceSheetLine: "accounts_payable",
-          updatedAt: new Date(),
-        })
-        .where(eq(financeAccount.id, existing.id));
-    }
-
-    return {
-      currentBalance: parseMoney(existing.currentBalance),
-      id: existing.id,
-      name: existing.name,
-    };
-  }
-
-  const code = await generateUniqueCode(
-    financeAccount,
-    input.ownerId,
-    input.ownerType,
-    "liability-accounts-payable",
-  );
-
-  const [created] = await db
-    .insert(financeAccount)
-    .values({
-      accountType: "liability",
-      balanceSheetLine: "accounts_payable",
-      categoryId: input.categoryId,
-      code,
-      currentBalance: "0.00",
-      description: "Supplier due balances from unpaid product purchases.",
-      isActive: true,
-      isPaymentAccount: false,
-      isSystem: false,
-      name,
-      normalBalance: "credit",
-      openingBalance: "0.00",
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
-      parentAccountId: null,
-      profitAndLossLine: null,
-      sortOrder: 900,
-    })
-    .returning({
-      id: financeAccount.id,
-    });
-
-  if (!created) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      message: "Failed to create accounts payable account",
-    });
-  }
-
-  return {
-    currentBalance: 0,
-    id: created.id,
-    name,
-  };
-}
-
-async function resolveAccountsPayableAccount(input: {
-  ownerId: string;
-  ownerType: AccountingOwnerType;
-}): Promise<ResolvedPayableAccount> {
-  const categoryId = await resolveAccountsPayableCategoryId();
-
-  return ensureOwnerAccountsPayableAccount({
-    categoryId,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-  });
+  throw error;
 }
 
 export const financeRouter = {
@@ -2230,78 +1614,55 @@ export const financeRouter = {
     .handler(async ({ context }) => {
       const { ownerId, ownerType } = resolveOwnerScope(context.session.user);
 
-      await ensureDefaultFinanceAccounts();
+      await ensurePaymentAccountsReady({ ownerId, ownerType });
 
-      const [categories, accounts, paymentAccounts] = await Promise.all([
+      const [categories, nodes] = await Promise.all([
         db.query.financeCategory.findMany({
-          where: (
-            table,
-            { and: andFn, eq: eqFn, isNull: isNullFn, or: orFn },
-          ) =>
-            orFn(
-              andFn(isNullFn(table.ownerId), isNullFn(table.ownerType)),
-              andFn(
-                eqFn(table.ownerId, ownerId),
-                eqFn(table.ownerType, ownerType),
-              ),
-            ),
+          where: (table) => scopeWhere(table, ownerId, ownerType),
           orderBy: (table, { asc: ascFn }) => [
             ascFn(table.accountType),
             ascFn(table.sortOrder),
             ascFn(table.name),
           ],
         }),
-        db.query.financeAccount.findMany({
-          where: (
-            table,
-            { and: andFn, eq: eqFn, isNull: isNullFn, or: orFn },
-          ) =>
-            andFn(
-              orFn(
-                andFn(isNullFn(table.ownerId), isNullFn(table.ownerType)),
-                andFn(
-                  eqFn(table.ownerId, ownerId),
-                  eqFn(table.ownerType, ownerType),
-                ),
-              ),
-            ),
-          orderBy: (table, { asc: ascFn }) => [
-            ascFn(table.accountType),
-            ascFn(table.sortOrder),
-            ascFn(table.name),
-          ],
-        }),
-        db.query.financePaymentAccount.findMany({
-          where: (table, { and: andFn, eq: eqFn }) =>
-            andFn(
-              eqFn(table.ownerId, ownerId),
-              eqFn(table.ownerType, ownerType),
-            ),
-        }),
+        loadOwnerAccounts(db, { ownerId, ownerType }),
       ]);
+      // A category off the client's list stays only for accounts still in it.
+      const usedCategories = new Set(
+        nodes.map((node) => node.group.primary.categoryId),
+      );
 
       return {
-        // One row per name; the amount is this owner's own (item 21).
-        accounts: groupFinanceAccounts(accounts, paymentAccounts).map(
-          ({ balance, name, primary }) => ({
+        // One row per name; the amount is this owner's own (item 21), and a
+        // parent's amount is the total of the accounts under it.
+        accounts: nodes.map((node) => {
+          const { name, primary } = node.group;
+          return {
             accountType: toUiAccountType(primary.accountType),
-            amount: balance,
+            amount: node.total,
             categoryId: String(primary.categoryId),
             description: primary.description ?? "",
+            edit: editOf(node),
             id: String(primary.id),
-            isSubaccount: Boolean(primary.parentAccountId),
+            isMoneyParent: isMoneyParent(primary),
+            isPaymentAccount: primary.isPaymentAccount,
+            isSubaccount: node.parent !== null,
             name,
-            parentAccountId: primary.parentAccountId
-              ? String(primary.parentAccountId)
-              : "",
-          }),
-        ),
-        categories: categories.map((category) => ({
-          accountType: toUiAccountType(category.accountType),
-          id: String(category.id),
-          isDefault: category.isSystem,
-          name: category.name,
-        })),
+            /** What is on a parent itself, not on an account under it. */
+            ownAmount: node.group.balance,
+            parentAccountId: node.parent ? String(node.parent.primary.id) : "",
+          };
+        }),
+        categories: categories
+          .filter(
+            (category) => category.isActive || usedCategories.has(category.id),
+          )
+          .map((category) => ({
+            accountType: toUiAccountType(category.accountType),
+            id: String(category.id),
+            isDefault: category.isSystem,
+            name: category.name,
+          })),
       };
     }),
 
@@ -2322,53 +1683,17 @@ export const financeRouter = {
 
       await ensurePaymentAccountsReady({ ownerId, ownerType });
 
-      let paymentAccounts = await db.query.financePaymentAccount.findMany({
+      const paymentAccounts = await db.query.financePaymentAccount.findMany({
         where: (table, { and: andFn, eq: eqFn }) =>
-          andFn(eqFn(table.ownerId, ownerId), eqFn(table.ownerType, ownerType)),
-        orderBy: (table, { desc: descFn, asc: ascFn }) => [
-          descFn(table.isDefault),
-          ascFn(table.type),
-          ascFn(table.name),
-        ],
+          andFn(
+            eqFn(table.ownerId, ownerId),
+            eqFn(table.ownerType, ownerType),
+            eqFn(table.isActive, true),
+          ),
+        with: { financeAccount: { columns: { sortOrder: true } } },
       });
 
-      if (
-        !paymentAccounts.some(
-          (account) => account.type === "cash" || account.type === "bank",
-        )
-      ) {
-        await ensurePaymentAccountsReady({ ownerId, ownerType });
-
-        paymentAccounts = await db.query.financePaymentAccount.findMany({
-          where: (table, { and: andFn, eq: eqFn }) =>
-            andFn(
-              eqFn(table.ownerId, ownerId),
-              eqFn(table.ownerType, ownerType),
-            ),
-          orderBy: (table, { desc: descFn, asc: ascFn }) => [
-            descFn(table.isDefault),
-            ascFn(table.type),
-            ascFn(table.name),
-          ],
-        });
-      }
-
-      return {
-        paymentAccounts: uniquePaymentAccounts(
-          paymentAccounts.filter(
-            (account) =>
-              account.isActive &&
-              (account.type === "cash" || account.type === "bank"),
-          ),
-        )
-          .map((account) => ({
-            balance: parseMoney(account.currentBalance),
-            id: String(account.id),
-            isDefault: account.isDefault,
-            name: account.name,
-            type: account.type as "cash" | "bank",
-          })),
-      };
+      return { paymentAccounts: paymentAccountChoices(paymentAccounts) };
     }),
 
   getFinancialSettingsAccounts: shopOrWarehousePermissionProcedure(
@@ -2403,7 +1728,9 @@ export const financeRouter = {
       });
 
       return {
-        accounts: uniquePaymentAccounts(accounts).map((account) => ({
+        accounts: uniquePaymentAccounts(
+          accounts.filter(isSetUpPaymentAccount),
+        ).map((account) => ({
           accountName: account.name,
           accountNumber: account.accountNumber,
           id: String(account.id),
@@ -2478,11 +1805,36 @@ export const financeRouter = {
           ),
       });
 
-      if (duplicate) {
+      if (duplicate && isSetUpPaymentAccount(duplicate)) {
         throw new ORPCError("CONFLICT", {
           message: "This financial account already exists",
         });
       }
+      if (duplicate) {
+        // A bank of the default list that has no number yet.
+        await db
+          .update(financePaymentAccount)
+          .set({
+            accountNumber: input.accountNumber,
+            isActive: input.isActive,
+            providerName,
+            updatedAt: new Date(),
+          })
+          .where(eq(financePaymentAccount.id, duplicate.id));
+        return {
+          id: String(duplicate.id),
+          message: "Financial account created",
+        };
+      }
+
+      const parentCode =
+        input.type === "bank" ? BANK_PARENT_CODE : MOBILE_BANKING_PARENT_CODE;
+      const parentAccount = await db.query.financeAccount.findFirst({
+        where: and(
+          eq(financeAccount.code, parentCode),
+          isNull(financeAccount.ownerId),
+        ),
+      });
 
       const accountCode = await generateUniqueCode(
         financeAccount,
@@ -2514,6 +1866,7 @@ export const financeRouter = {
             openingBalance: "0",
             ownerId,
             ownerType,
+            parentAccountId: parentAccount?.id ?? null,
             sortOrder: 900,
           })
           .returning({ id: financeAccount.id });
@@ -2714,7 +2067,7 @@ export const financeRouter = {
           ),
       });
 
-      if (!isUsableCashBankPaymentAccount(paymentAccount)) {
+      if (!isUsablePaymentAccount(paymentAccount)) {
         throw new ORPCError("NOT_FOUND", {
           message: "Cash or bank account not found",
         });
@@ -2726,6 +2079,7 @@ export const financeRouter = {
             "Payment method must match the selected cash or bank account",
         });
       }
+      if (input.type === "money_in") requireReceivingAccount(paymentAccount);
 
       const targetDirection = input.type === "money_in" ? "credit" : "debit";
       const paymentLedgerDirection =
@@ -2770,6 +2124,10 @@ export const financeRouter = {
           throw new ORPCError("BAD_REQUEST", {
             message: "Income accounts are not available for Money Out",
           });
+        }
+
+        if (account.isPaymentAccount) {
+          requireReceivingAccount({ code: account.code, name: account.name });
         }
 
         if (account.id === paymentAccount.financeAccountId) {
@@ -2849,6 +2207,7 @@ export const financeRouter = {
         {
           accountType: "asset",
           balanceSheetLine: "cash_and_bank",
+          code: paymentAccount.code,
           currentBalance: paymentBalanceBefore,
           id: paymentAccount.financeAccountId,
           isPaymentAccount: true,
@@ -3034,7 +2393,7 @@ export const financeRouter = {
     .handler(async ({ context, input }) => {
       const { ownerId, ownerType } = resolveOwnerScope(context.session.user);
       const ledgerCreatedAt = new Date(`${input.openingDate}T12:00:00.000`);
-      const ownerCapital = await resolveOwnerCapitalAccount({
+      const ownerCapital = await resolveOwnerAccount("3001-owner-capital", {
         ownerId,
         ownerType,
       });
@@ -3216,6 +2575,7 @@ export const financeRouter = {
             name: financeAccount.name,
             normalBalance: financeAccount.normalBalance,
             ownerId: financeAccount.ownerId,
+            parentAccountId: financeAccount.parentAccountId,
             sortOrder: financeAccount.sortOrder,
           })
           .from(financeAccount)
@@ -3228,7 +2588,10 @@ export const financeRouter = {
               // Shared accounts too: cash and bank entries are posted there.
               // Entries themselves are always read by this owner only.
               scopeWhere(financeAccount, ownerId, ownerType),
-              eq(financeAccount.isActive, true),
+              or(
+                eq(financeAccount.isActive, true),
+                eq(financeAccount.ownerId, ownerId),
+              ),
             ),
           ),
         db.query.financePaymentAccount.findMany({
@@ -3299,12 +2662,18 @@ export const financeRouter = {
       const expenseNumberById = new Map(
         expenseNumberRows.map((row) => [row.id, row.expenseNumber]),
       );
-      const accountsById = new Map(
-        accountRows.map((account) => [account.id, account]),
+      const namedAccountById = new Map(
+        accountRows.map((account) => [
+          account.id,
+          withOtherNames(account, paymentRows),
+        ]),
       );
       // One entry per account name; entries on the shared account and on an
       // old copy of it land in the same history (item 21).
-      const accountGroups = groupFinanceAccounts(accountRows, paymentRows);
+      const accountGroups = groupFinanceAccounts(
+        accountRows,
+        heldPayments(paymentRows, accountRows),
+      );
       const groupByAccountId = new Map(
         accountGroups.flatMap((group) =>
           group.memberIds.map((id) => [id, group] as const),
@@ -3335,7 +2704,7 @@ export const financeRouter = {
         }
 
         const targets = resolveLedgerRowTargets(row, {
-          accountById: (id) => accountsById.get(id),
+          accountById: (id) => namedAccountById.get(id),
           paymentById: (id) => paymentById.get(id),
           paymentIdByName,
         });
@@ -3434,8 +2803,8 @@ export const financeRouter = {
         ledgerByAccount.set(account.id, currentRows);
       }
 
-      const accounts = accountGroups
-        .map((group) => {
+      const accounts = accountTree(accountGroups)
+        .map(({ group, parent }) => {
           const account = group.primary;
           const rows = [...(ledgerByAccount.get(account.id) ?? [])].sort(
             (left, right) =>
@@ -3462,7 +2831,8 @@ export const financeRouter = {
             balance: toMoney(closingBalance),
             category: account.categoryName,
             id: String(account.id),
-            memberIds: group.memberIds,
+            // Choosing a parent shows every account under it too.
+            memberIds: [...group.memberIds, ...(parent?.memberIds ?? [])],
             name: group.name,
             openingBalance: toMoney(openingBalance),
             transactions,
@@ -3470,7 +2840,14 @@ export const financeRouter = {
         })
         .filter((account) => {
           if (selectedAccountId) {
-            return account.memberIds.includes(selectedAccountId);
+            return (
+              account.memberIds.includes(selectedAccountId) &&
+              (groupByAccountId.get(selectedAccountId)?.primary.id ===
+                Number(account.id) ||
+                parseMoney(account.balance) !== 0 ||
+                parseMoney(account.openingBalance) !== 0 ||
+                account.transactions.length > 0)
+            );
           }
 
           if (input.includeZeroBalance) {
@@ -3709,7 +3086,7 @@ export const financeRouter = {
       });
 
       return {
-        accounts: groupFinanceAccounts(accounts, []).map(
+        accounts: groupFinanceAccounts(listedAccounts(accounts), []).map(
           ({ balance, name, primary }) => ({
             balance,
             id: String(primary.id),
@@ -3763,7 +3140,7 @@ export const financeRouter = {
       });
 
       return {
-        accounts: groupFinanceAccounts(accounts, []).map(
+        accounts: groupFinanceAccounts(listedAccounts(accounts), []).map(
           ({ balance, name, primary }) => ({
             balance,
             id: String(primary.id),
@@ -3832,7 +3209,7 @@ export const financeRouter = {
           ),
       });
 
-      if (!isUsableCashBankPaymentAccount(paymentAccount)) {
+      if (!isUsablePaymentAccount(paymentAccount)) {
         throw new ORPCError("NOT_FOUND", {
           message: "Cash or bank payment account not found",
         });
@@ -4055,7 +3432,7 @@ export const financeRouter = {
           ),
       });
 
-      if (!isUsableCashBankPaymentAccount(paymentAccount)) {
+      if (!isUsablePaymentAccount(paymentAccount)) {
         throw new ORPCError("NOT_FOUND", {
           message: "Cash or bank payment account not found",
         });
@@ -4263,7 +3640,7 @@ export const financeRouter = {
           });
 
       if (!isDuePurchase) {
-        if (!isUsableCashBankPaymentAccount(paymentAccount)) {
+        if (!isUsablePaymentAccount(paymentAccount)) {
           throw new ORPCError("NOT_FOUND", {
             message: "Cash or bank payment account not found",
           });
@@ -4305,7 +3682,10 @@ export const financeRouter = {
         });
       }
       const accountsPayable = isDuePurchase
-        ? await resolveAccountsPayableAccount({ ownerId, ownerType })
+        ? await resolveOwnerAccount("2001-accounts-payable", {
+            ownerId,
+            ownerType,
+          })
         : null;
       const billCreatedAt = new Date(`${input.paymentDate}T12:00:00.000`);
       const billLineAccounts: Array<
@@ -4496,8 +3876,8 @@ export const financeRouter = {
             ? "Bill saved as due"
             : "Bill saved and paid"
           : isDuePurchase
-          ? "Product purchase due saved and Accounts Payable updated"
-          : "Product purchase saved and Profit & Loss updated",
+            ? "Product purchase due saved and Accounts Payable updated"
+            : "Product purchase saved and Profit & Loss updated",
         total: toMoney(total),
       };
     }),
@@ -4565,7 +3945,7 @@ export const financeRouter = {
           });
         }
 
-        if (!isUsableCashBankPaymentAccount(paymentAccount)) {
+        if (!isUsablePaymentAccount(paymentAccount)) {
           throw new ORPCError("NOT_FOUND", {
             message: "Cash or bank payment account not found",
           });
@@ -4576,6 +3956,7 @@ export const financeRouter = {
             message: "Payment method must match the selected payment account",
           });
         }
+        requireReceivingAccount(paymentAccount);
       }
 
       const saleItems = buildProductSaleItems(input.items);
@@ -4595,12 +3976,15 @@ export const financeRouter = {
         0,
       );
       const grossProfit = saleTotal - productCostTotal;
-      const inventoryAccount = await resolveInventoryAccount({
+      const inventoryAccount = await resolveOwnerAccount("1003-inventory", {
         ownerId,
         ownerType,
       });
       const accountsReceivable = isDueSale
-        ? await resolveAccountsReceivableAccount({ ownerId, ownerType })
+        ? await resolveOwnerAccount("1101-accounts-receivable", {
+            ownerId,
+            ownerType,
+          })
         : null;
       const balanceBefore = paymentAccount
         ? parseMoney(paymentAccount.currentBalance)
@@ -4759,7 +4143,7 @@ export const financeRouter = {
           ),
       });
 
-      if (!isUsableCashBankPaymentAccount(paymentAccount)) {
+      if (!isUsablePaymentAccount(paymentAccount)) {
         throw new ORPCError("NOT_FOUND", {
           message: "Cash or bank deposit account not found",
         });
@@ -4770,6 +4154,7 @@ export const financeRouter = {
           message: "Payment method must match the selected deposit account",
         });
       }
+      requireReceivingAccount(paymentAccount);
 
       const validLines = input.lines
         .map((line) => ({
@@ -4928,7 +4313,7 @@ export const financeRouter = {
           ),
       });
 
-      if (!isUsableCashBankPaymentAccount(paymentAccount)) {
+      if (!isUsablePaymentAccount(paymentAccount)) {
         throw new ORPCError("NOT_FOUND", {
           message: "Cash or bank payment account not found",
         });
@@ -4940,10 +4325,13 @@ export const financeRouter = {
         });
       }
 
-      const supplierAdvanceAccount = await resolveSupplierAdvanceAccount({
-        ownerId,
-        ownerType,
-      });
+      const supplierAdvanceAccount = await resolveOwnerAccount(
+        "1103-supplier-advance",
+        {
+          ownerId,
+          ownerType,
+        },
+      );
       const balanceBefore = parseMoney(paymentAccount.currentBalance);
       const balanceAfter = balanceBefore - amount;
       assertSufficientPaymentBalance({
@@ -5063,10 +4451,7 @@ export const financeRouter = {
           ),
       });
 
-      if (
-        !depositAccount ||
-        (depositAccount.type !== "cash" && depositAccount.type !== "bank")
-      ) {
+      if (!isUsablePaymentAccount(depositAccount)) {
         throw new ORPCError("NOT_FOUND", {
           message: "Cash or bank deposit account not found",
         });
@@ -5077,11 +4462,15 @@ export const financeRouter = {
           message: "Payment method must match the selected deposit account",
         });
       }
+      requireReceivingAccount(depositAccount);
 
-      const customerAdvanceAccount = await resolveCustomerAdvanceAccount({
-        ownerId,
-        ownerType,
-      });
+      const customerAdvanceAccount = await resolveOwnerAccount(
+        "2101-customer-advance",
+        {
+          ownerId,
+          ownerType,
+        },
+      );
       const balanceBefore = parseMoney(depositAccount.currentBalance);
       const balanceAfter = balanceBefore + amount;
       const advanceAfter = customerAdvanceAccount.currentBalance + amount;
@@ -5290,127 +4679,44 @@ export const financeRouter = {
       }
 
       const accountType = toDbAccountType(input.accountType);
-      const name = input.name.trim();
-      const baseCode = `${accountType}-${slugify(name)}`;
-
-      const sameName = await db.query.financeAccount.findMany({
-        where: (table, { and: andFn, eq: eqFn }) =>
-          andFn(
-            eqFn(table.accountType, accountType),
-            sql`lower(trim(${table.name})) = ${name.toLowerCase()}`,
-            scopeWhere(table, ownerId, ownerType),
-          ),
-      });
-      // The same name is the same account, whatever its category (item 21).
-      const existing = groupFinanceAccounts(sameName, [])[0]?.primary;
-      const ownBalance = existing?.ownerId ? existing.currentBalance : "0";
-
-      if (existing) {
-        if (existing.isPaymentAccount) {
-          await ensureCashBankPaymentAccountForFinanceAccount({
-            accountCode: existing.code,
-            accountId: existing.id,
-            accountName: existing.name,
-            currentBalance: ownBalance,
-            openingBalance: existing.ownerId ? existing.openingBalance : "0",
-            ownerId,
-            ownerType,
-          });
-        }
-
-        return {
-          account: {
-            accountType: input.accountType,
-            amount: parseMoney(ownBalance),
-            categoryId: String(existing.categoryId),
-            description: existing.description ?? "",
-            id: String(existing.id),
-            isSubaccount: Boolean(existing.parentAccountId),
-            name: existing.name,
-            parentAccountId: existing.parentAccountId
-              ? String(existing.parentAccountId)
-              : "",
-          },
-          message: "Account already exists",
-        };
+      if (category.accountType !== accountType) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Category does not match account type",
+        });
       }
 
-      const code = await generateUniqueCode(
-        financeAccount,
-        ownerId,
-        ownerType,
-        baseCode,
-      );
+      const name = accountName(input.name);
+      const isMoney = isCashAndBankCategory(category);
       const openingBalance = parseMoney(input.amount);
-      const reportLines = resolveAccountReportLines({
-        accountName: name,
-        accountType,
-        categoryCode: category.code,
-        categoryName: category.name,
-      });
-      const shouldCreatePaymentAccount = isCashAndBankCategory(category);
-      if (shouldCreatePaymentAccount && openingBalance < 0) {
+      if (isMoney && openingBalance < 0) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Cash and bank account balance cannot be less than 0",
         });
       }
 
-      const [created] = await db
-        .insert(financeAccount)
-        .values({
-          accountType,
-          balanceSheetLine: reportLines.balanceSheetLine,
-          categoryId: parsedCategoryId,
-          code,
-          currentBalance: String(openingBalance),
-          description: input.description?.trim() || null,
-          isActive: true,
-          isPaymentAccount: shouldCreatePaymentAccount,
-          isSystem: false,
-          name,
-          normalBalance: resolveNormalBalance({
-            accountName: name,
-            accountType,
-          }),
-          openingBalance: String(openingBalance),
-          ownerId,
-          ownerType,
-          parentAccountId: null,
-          profitAndLossLine: reportLines.profitAndLossLine,
-          sortOrder: 900,
-        })
-        .returning({ id: financeAccount.id });
-
-      if (!created) {
-        throw new ORPCError("INTERNAL_SERVER_ERROR", {
-          message: "Failed to create finance account",
-        });
-      }
-
-      if (shouldCreatePaymentAccount) {
-        await ensureCashBankPaymentAccountForFinanceAccount({
-          accountCode: code,
-          accountId: created.id,
-          accountName: name,
-          currentBalance: openingBalance,
-          openingBalance,
-          ownerId,
-          ownerType,
-        });
-      }
+      await ensurePaymentAccountsReady({ ownerId, ownerType });
+      const result = await db
+        .transaction((tx) =>
+          addOwnerAccount(
+            tx,
+            { ownerId, ownerType },
+            {
+              ...accountValues({ accountType, category, input, name }),
+              openingBalance,
+            },
+          ),
+        )
+        .catch(throwAccountChange);
 
       return {
         account: {
           accountType: input.accountType,
-          amount: openingBalance,
-          categoryId: String(parsedCategoryId),
-          description: input.description?.trim() || "",
-          id: String(created.id),
-          isSubaccount: Boolean(input.isSubaccount),
+          id: String(result.id),
           name,
-          parentAccountId: input.parentAccountId ?? "",
         },
-        message: "Account created",
+        message: result.created
+          ? "Account created"
+          : "There is already an account with this name",
       };
     }),
 
@@ -5453,26 +4759,6 @@ export const financeRouter = {
         });
       }
 
-      const account = await db.query.financeAccount.findFirst({
-        where: (table, { and: andFn, eq: eqFn, isNull: isNullFn, or: orFn }) =>
-          andFn(
-            eqFn(table.id, parsedAccountId),
-            orFn(
-              andFn(isNullFn(table.ownerId), isNullFn(table.ownerType)),
-              andFn(
-                eqFn(table.ownerId, ownerId),
-                eqFn(table.ownerType, ownerType),
-              ),
-            ),
-          ),
-      });
-
-      if (!account) {
-        throw new ORPCError("NOT_FOUND", {
-          message: "Finance account not found",
-        });
-      }
-
       const category = await db.query.financeCategory.findFirst({
         where: and(
           eq(financeCategory.id, parsedCategoryId),
@@ -5502,157 +4788,23 @@ export const financeRouter = {
         });
       }
 
-      const name = input.name.trim();
-      const [accounts, paymentAccounts] = await Promise.all([
-        db.query.financeAccount.findMany({
-          where: (table) => scopeWhere(table, ownerId, ownerType),
-        }),
-        db.query.financePaymentAccount.findMany({
-          where: (table, { and: andFn, eq: eqFn }) =>
-            andFn(
-              eqFn(table.ownerId, ownerId),
-              eqFn(table.ownerType, ownerType),
-            ),
-        }),
-      ]);
-      const groups = groupFinanceAccounts(accounts, paymentAccounts);
-      const group = groups.find((row) => row.memberIds.includes(account.id));
-      const isRenamed =
-        account.accountType !== accountType ||
-        normalizeAccountName(group?.name ?? account.name) !==
-          normalizeAccountName(name);
-
-      if (
-        isRenamed &&
-        groups.some(
-          (row) =>
-            row !== group &&
-            row.primary.accountType === accountType &&
-            normalizeAccountName(row.name) === normalizeAccountName(name),
-        )
-      ) {
-        throw new ORPCError("CONFLICT", {
-          message: "Account already exists",
-        });
-      }
-
-      // A balance only changes through an entry (client's Finance.pdf).
-      const amount = group?.balance ?? parseMoney(account.currentBalance);
-      const reportLines = resolveAccountReportLines({
-        accountName: name,
-        accountType,
-        categoryCode: category.code,
-        categoryName: category.name,
-      });
-      const shouldCreatePaymentAccount = isCashAndBankCategory(category);
-      if (account.ownerId === null) {
-        // Every business shares this account, so one owner can't change it.
-        if (isRenamed || account.categoryId !== parsedCategoryId) {
-          throw new ORPCError("BAD_REQUEST", {
-            message:
-              "This is a default account. Its name, type and category can't be changed.",
-          });
-        }
-
-        return {
-          account: {
-            accountType: input.accountType,
-            amount,
-            categoryId: String(parsedCategoryId),
-            description: account.description ?? "",
-            id: String(parsedAccountId),
-            isSubaccount: Boolean(account.parentAccountId),
-            name,
-            parentAccountId: account.parentAccountId
-              ? String(account.parentAccountId)
-              : "",
-          },
-          message: "Account updated",
-        };
-      }
-
-      // Moved into or out of Cash & Bank, its balance moves along with it.
-      const heldBy = await db.query.financePaymentAccount.findFirst({
-        where: (table, { and: andFn, eq: eqFn }) =>
-          andFn(
-            eqFn(table.financeAccountId, parsedAccountId),
-            eqFn(table.ownerId, ownerId),
-            eqFn(table.ownerType, ownerType),
-            eqFn(table.isActive, true),
-          ),
-      });
-      const ownBalance = heldBy?.currentBalance ?? account.currentBalance;
-
+      const name = accountName(input.name);
       await db
-        .update(financeAccount)
-        .set({
-          accountType,
-          balanceSheetLine: reportLines.balanceSheetLine,
-          categoryId: parsedCategoryId,
-          currentBalance: ownBalance,
-          description: input.description?.trim() || null,
-          isPaymentAccount: shouldCreatePaymentAccount,
-          name,
-          normalBalance: resolveNormalBalance({
-            accountName: name,
-            accountType,
-          }),
-          parentAccountId: null,
-          profitAndLossLine: reportLines.profitAndLossLine,
-          updatedAt: new Date(),
-        })
-        .where(eq(financeAccount.id, parsedAccountId));
-
-      if (shouldCreatePaymentAccount) {
-        await ensureCashBankPaymentAccountForFinanceAccount({
-          accountCode: account.code,
-          accountId: parsedAccountId,
-          accountName: name,
-          currentBalance: ownBalance,
-          openingBalance: account.openingBalance,
-          ownerId,
-          ownerType,
-        });
-
-        await db
-          .update(financePaymentAccount)
-          .set({
-            currentBalance: ownBalance,
-            isActive: true,
-            name,
-            type: resolveCashBankPaymentAccountType(name),
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(financePaymentAccount.financeAccountId, parsedAccountId),
-              eq(financePaymentAccount.ownerId, ownerId),
-              eq(financePaymentAccount.ownerType, ownerType),
-            ),
-          );
-      } else if (account.isPaymentAccount) {
-        await db
-          .update(financePaymentAccount)
-          .set({ isActive: false, updatedAt: new Date() })
-          .where(
-            and(
-              eq(financePaymentAccount.financeAccountId, parsedAccountId),
-              eq(financePaymentAccount.ownerId, ownerId),
-              eq(financePaymentAccount.ownerType, ownerType),
-            ),
-          );
-      }
+        .transaction((tx) =>
+          changeOwnerAccount(
+            tx,
+            { ownerId, ownerType },
+            parsedAccountId,
+            accountValues({ accountType, category, input, name }),
+          ),
+        )
+        .catch(throwAccountChange);
 
       return {
         account: {
           accountType: input.accountType,
-          amount,
-          categoryId: String(parsedCategoryId),
-          description: input.description?.trim() || "",
           id: String(parsedAccountId),
-          isSubaccount: Boolean(input.isSubaccount),
           name,
-          parentAccountId: input.parentAccountId ?? "",
         },
         message: "Account updated",
       };

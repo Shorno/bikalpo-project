@@ -56,7 +56,7 @@ export function DaybookLoanDialog({
 }: DaybookLoanDialogProps) {
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount();
+  const payment = useDaybookPaymentAccount("in");
   const { data: loanData } = useQuery(
     orpc.finance.getLoanAccounts.queryOptions({ input: {} }),
   );
@@ -66,14 +66,16 @@ export function DaybookLoanDialog({
   const createLoan = useMutation(
     orpc.finance.createLoanReceived.mutationOptions(),
   );
-  // The loan accounts plus any other account under Loan Payable, once each.
+  // The loan accounts plus any other account under Business Loan, once each.
   const loanTypes = useMemo(() => {
     const loanCategories = new Set(
       (chartData?.categories ?? [])
         .filter(
           (category) =>
             category.accountType === "LIABILITY" &&
-            category.name.trim().toLowerCase() === "loan payable",
+            ["business loan", "loan payable"].includes(
+              category.name.trim().toLowerCase(),
+            ),
         )
         .map((category) => category.id),
     );

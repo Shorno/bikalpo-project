@@ -2,19 +2,18 @@
 
 import { ChevronDownIcon } from "lucide-react";
 import Link from "next/link";
-import type { ChartAccount } from "@/components/dashboard/finance/chart-of-accounts-data";
+import type { ListedAccount } from "@/components/dashboard/finance/chart-of-accounts-data";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
 type CategoriesAccountActionsProps = {
-  account: ChartAccount;
-  onEdit: (account: ChartAccount) => void;
+  account: ListedAccount;
+  onEdit: (account: ListedAccount) => void;
 };
 
 export function CategoriesAccountActions({
@@ -35,13 +34,17 @@ export function CategoriesAccountActions({
             View history
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => onEdit(account)}>
+        <DropdownMenuItem
+          disabled={!account.edit.name}
+          onSelect={() => onEdit(account)}
+        >
           Edit account
         </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-muted-foreground">
-          {account.accountType} account
-        </DropdownMenuItem>
+        {account.edit.name ? null : (
+          <p className="px-2 py-1.5 text-muted-foreground text-xs">
+            Can be edited when its balance is 0.
+          </p>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

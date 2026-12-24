@@ -144,7 +144,7 @@ test(
 				assert.deepEqual(await totals(), {
 					"Bank Account": 400,
 					"Customer Receivable": 500,
-					"Wholesale Sales": -900,
+					"Product Sales": -900,
 				});
 
 				// The buyer owes what the seller is waiting for.
@@ -193,9 +193,9 @@ test(
 				assert.deepEqual(await totals(), {
 					"Bank Account": 400,
 					"Customer Receivable": 800,
-					"Online Banking": 50,
-					"Retail Sales": -350,
-					"Wholesale Sales": -900,
+					"Mobile Banking (MFS)": 50,
+					// Both sellers sell under Product Sales, each in its own books.
+					"Product Sales": -1250,
 				});
 				assert.equal(
 					(await totals(buyerId))["Product Inventory"],

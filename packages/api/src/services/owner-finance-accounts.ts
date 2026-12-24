@@ -2,6 +2,7 @@ import type {
   AccountingAccountType,
   AccountingOwnerType,
 } from "@bikalpo-project/db/accounting";
+import { ensureDefaultFinancePaymentAccounts } from "@bikalpo-project/db/accounting-seed";
 import {
   financeAccount,
   financePaymentAccount,
@@ -9,6 +10,10 @@ import {
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { normalizeAccountName, pickOwnerCopy } from "./finance-account-groups";
+import {
+  assertReceivesMoney,
+  paymentAccountChoices,
+} from "./finance-account-tree";
 
 type Database = typeof import("@bikalpo-project/db")["db"];
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -123,7 +128,7 @@ export async function resolveOwnerPostingAccounts(
         openingBalance: "0.00",
         ownerId: input.ownerId,
         ownerType: input.ownerType,
-        parentAccountId: null,
+        parentAccountId: template.parentAccountId,
         profitAndLossLine: template.profitAndLossLine,
         sortOrder: template.sortOrder,
       })
@@ -155,7 +160,7 @@ export const POS_PAYMENT_ACCOUNTS = {
 >;
 
 /**
- * The owner's Cash on Hand, Bank Account or Online Banking for a POS payment
+ * The owner's Cash on Hand, Bank Account or Mobile Banking for a POS payment
  * method. Opened on first use, linked to the shared default account.
  */
 export async function ensurePosPaymentAccount(
@@ -207,4 +212,63 @@ export async function ensurePosPaymentAccount(
   const created = await load();
   if (!created) throw new Error(`Could not open payment account ${code}`);
   return created;
+}
+
+/**
+ * The account that was chosen for a payment: the owner's own, active, and of
+ * the kind the method says. Without a choice it is Cash on Hand or the total
+ * of the banks or mobile banking.
+ */
+export async function resolveMoneyAccount(
+  client: FinanceClient,
+  input: Owner & {
+    /** Money coming in needs one bank or mobile account, not their total. */
+    incoming?: boolean;
+    method: PosPaymentMethod;
+    paymentAccountId?: number | null;
+  },
+) {
+  if (!input.paymentAccountId) return ensurePosPaymentAccount(client, input);
+  const account = await client.query.financePaymentAccount.findFirst({
+    where: and(
+      eq(financePaymentAccount.id, input.paymentAccountId),
+      eq(financePaymentAccount.ownerId, input.ownerId),
+      eq(financePaymentAccount.ownerType, input.ownerType),
+      eq(financePaymentAccount.isActive, true),
+    ),
+  });
+  if (!account || account.type !== POS_PAYMENT_ACCOUNTS[input.method].type) {
+    throw new Error("Pick an active account for this payment method");
+  }
+  if (input.incoming) assertReceivesMoney(account);
+  return account;
+}
+
+/**
+ * The accounts a POS sale can be paid into: cash, each bank and each mobile
+ * banking account, the ones in use first (client's Finance.pdf part 6).
+ */
+export async function posPaymentAccounts(
+  client: FinanceClient,
+  ownerId: string,
+  ownerType: AccountingOwnerType,
+) {
+  await ensureDefaultFinancePaymentAccounts({ ownerId, ownerType });
+  const rows = await client.query.financePaymentAccount.findMany({
+    where: and(
+      eq(financePaymentAccount.ownerId, ownerId),
+      eq(financePaymentAccount.ownerType, ownerType),
+      eq(financePaymentAccount.isActive, true),
+    ),
+    with: { financeAccount: { columns: { sortOrder: true } } },
+  });
+  return paymentAccountChoices(rows)
+    .filter((row) => !row.isParent)
+    .map((row) => ({
+      id: Number(row.id),
+      isDefault: row.isDefault,
+      isUsed: row.isUsed,
+      method: row.type === "mobile_banking" ? ("online" as const) : row.type,
+      name: row.name,
+    }));
 }

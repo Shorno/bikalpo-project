@@ -5,11 +5,9 @@ import type {
   AccountType,
   ChartAccount,
   FinanceCategory,
+  ListedAccount,
 } from "@/components/dashboard/finance/chart-of-accounts-data";
-import {
-  ACCOUNT_TYPES,
-  DUMMY_PARENT_ACCOUNTS,
-} from "@/components/dashboard/finance/chart-of-accounts-data";
+import { ACCOUNT_TYPES } from "@/components/dashboard/finance/chart-of-accounts-data";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -32,9 +30,13 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 
 type AddAccountDialogProps = {
-  account?: ChartAccount | null;
+  account?: ListedAccount | null;
+  accounts: ListedAccount[];
   categories: FinanceCategory[];
+  /** Why it could not be saved; the window stays open. */
+  error?: string;
   open: boolean;
+  saving?: boolean;
   onCreate: (account: Omit<ChartAccount, "id">) => void;
   onOpenChange: (open: boolean) => void;
   onUpdate?: (account: ChartAccount) => void;
@@ -42,8 +44,11 @@ type AddAccountDialogProps = {
 
 export function AddAccountDialog({
   account,
+  accounts,
   categories,
+  error,
   open,
+  saving,
   onCreate,
   onOpenChange,
   onUpdate,
@@ -76,15 +81,29 @@ export function AddAccountDialog({
     setCategoryId(availableCategories[0]?.id ?? "");
   }, [availableCategories, categoryId, open]);
 
-  useEffect(() => {
-    if (isSubaccount && !parentAccountId) {
-      setParentAccountId(DUMMY_PARENT_ACCOUNTS[0]?.id ?? "");
-    }
-
-    if (!isSubaccount) {
-      setParentAccountId("");
-    }
-  }, [isSubaccount, parentAccountId]);
+  const canEdit = account?.edit ?? { details: true, name: true, type: true };
+  const categoryName = availableCategories
+    .find((category) => category.id === categoryId)
+    ?.name.trim()
+    .toLowerCase();
+  // A bank or mobile account is always under Bank Account or Mobile Banking.
+  const isBankCategory =
+    accountType === "ASSET" &&
+    categoryName === "cash and bank" &&
+    !account?.isMoneyParent;
+  const parentChoices = accounts.filter(
+    (row) =>
+      row.id !== account?.id &&
+      row.accountType === accountType &&
+      !row.isSubaccount &&
+      row.isMoneyParent === isBankCategory,
+  );
+  const parentId = parentChoices.some((row) => row.id === parentAccountId)
+    ? parentAccountId
+    : isBankCategory
+      ? (parentChoices[0]?.id ?? "")
+      : "";
+  const hasParent = isBankCategory || isSubaccount;
 
   useEffect(() => {
     if (!open) {
@@ -133,8 +152,14 @@ export function AddAccountDialog({
       categoryId,
       amount: Number.isFinite(parsedAmount) ? parsedAmount : 0,
       description: description.trim(),
-      isSubaccount,
-      parentAccountId: isSubaccount ? parentAccountId : "",
+      isSubaccount: canEdit.details
+        ? hasParent
+        : Boolean(account?.isSubaccount),
+      parentAccountId: canEdit.details
+        ? hasParent
+          ? parentId
+          : ""
+        : (account?.parentAccountId ?? ""),
     };
 
     if (account && onUpdate) {
@@ -142,8 +167,6 @@ export function AddAccountDialog({
     } else {
       onCreate(nextAccount);
     }
-
-    onOpenChange(false);
   };
 
   return (
@@ -155,8 +178,10 @@ export function AddAccountDialog({
           </DialogTitle>
           <DialogDescription>
             {isEditing
-              ? "Update this chart account and finance category."
-              : "Add a chart account and connect it to a finance category."}
+              ? canEdit.details
+                ? "Its balance is 0, so everything here can change."
+                : "Only the name can change."
+              : "Add an account and choose its type and category."}
           </DialogDescription>
         </DialogHeader>
 
@@ -176,11 +201,12 @@ export function AddAccountDialog({
             <div className="grid gap-2">
               <Label>Account Type *</Label>
               <Select
+                disabled={!canEdit.type}
                 value={accountType}
                 onValueChange={(value) => setAccountType(value as AccountType)}
               >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select Account" />
+                <SelectTrigger aria-label="Account Type" className="w-full">
+                  <SelectValue placeholder="Select type" />
                 </SelectTrigger>
                 <SelectContent>
                   {ACCOUNT_TYPES.map((type) => (
@@ -194,8 +220,12 @@ export function AddAccountDialog({
 
             <div className="grid gap-2">
               <Label>Category *</Label>
-              <Select value={categoryId} onValueChange={setCategoryId}>
-                <SelectTrigger className="w-full">
+              <Select
+                disabled={!canEdit.details}
+                value={categoryId}
+                onValueChange={setCategoryId}
+              >
+                <SelectTrigger aria-label="Category" className="w-full">
                   <SelectValue placeholder="Select Category" />
                 </SelectTrigger>
                 <SelectContent>
@@ -209,40 +239,50 @@ export function AddAccountDialog({
             </div>
           </div>
 
-          <div className="grid gap-3">
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={isSubaccount}
-                onCheckedChange={(checked) => setIsSubaccount(checked === true)}
-              />
-              <span>Make this a Subaccount</span>
-            </label>
+          {categoryName === "cash" ? null : (
+            <div className="grid gap-3">
+              {isBankCategory ? null : (
+                <Label className="font-normal">
+                  <Checkbox
+                    checked={isSubaccount}
+                    disabled={!canEdit.details || parentChoices.length === 0}
+                    onCheckedChange={(checked) =>
+                      setIsSubaccount(checked === true)
+                    }
+                  />
+                  Make this a Subaccount
+                </Label>
+              )}
 
-            <div className="grid gap-2">
-              <Label>Parent Account *</Label>
-              <Select
-                disabled={!isSubaccount}
-                value={parentAccountId}
-                onValueChange={setParentAccountId}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {DUMMY_PARENT_ACCOUNTS.map((parentAccount) => (
-                    <SelectItem key={parentAccount.id} value={parentAccount.id}>
-                      {parentAccount.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {hasParent ? (
+                <div className="grid gap-2">
+                  <Label htmlFor="account-parent">Parent Account *</Label>
+                  <Select
+                    disabled={!canEdit.details}
+                    value={parentId}
+                    onValueChange={setParentAccountId}
+                  >
+                    <SelectTrigger className="w-full" id="account-parent">
+                      <SelectValue placeholder="Select the parent account" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {parentChoices.map((row) => (
+                        <SelectItem key={row.id} value={row.id}>
+                          {row.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
             </div>
-          </div>
+          )}
 
           <div className="grid gap-2">
             <Label htmlFor="account-description">Description</Label>
             <Textarea
               id="account-description"
+              readOnly={!canEdit.details}
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               placeholder="Short note for this account"
@@ -270,6 +310,12 @@ export function AddAccountDialog({
             ) : null}
           </div>
 
+          {error ? (
+            <p className="text-destructive text-sm" role="alert">
+              {error}
+            </p>
+          ) : null}
+
           <DialogFooter>
             <Button
               type="button"
@@ -281,9 +327,13 @@ export function AddAccountDialog({
             <Button
               type="submit"
               disabled={
+                saving ||
                 !name.trim() ||
                 !categoryId ||
-                (isSubaccount && !parentAccountId)
+                (canEdit.details &&
+                  hasParent &&
+                  !parentId &&
+                  categoryName !== "cash")
               }
             >
               {isEditing ? "Save changes" : "Submit"}

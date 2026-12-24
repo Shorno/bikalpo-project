@@ -4,6 +4,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDownIcon, FileTextIcon, Loader2, SaveIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import {
+  MONEY_METHODS,
+  type MoneyMethod,
+  PaymentAccountPicker,
+  startingAccountId,
+} from "@/components/features/finance/payment-account-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -44,8 +50,6 @@ export type PayReference = {
   date: string | Date | null;
   due: number;
 };
-
-type Method = "cash" | "bank";
 
 const money = (value: number) =>
   `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -145,7 +149,7 @@ function PayForm({
   onPaid: () => void;
 }) {
   const isOrder = supplierKind === "connected";
-  const [method, setMethod] = useState<Method>("cash");
+  const [method, setMethod] = useState<MoneyMethod>("cash");
   const [accountId, setAccountId] = useState("");
   const [paymentDate, setPaymentDate] = useState(today);
   /** Invoices the buyer unticked; all are ticked to begin with. */
@@ -206,13 +210,10 @@ function PayForm({
     }
   }, [singleId, singleDue]);
 
-  // Pick the default (or only) account for the chosen method.
   useEffect(() => {
     if (methodAccounts.some((account) => account.id === accountId)) return;
-    const preferred =
-      methodAccounts.find((account) => account.isDefault) ?? methodAccounts[0];
-    setAccountId(preferred?.id ?? "");
-  }, [methodAccounts, accountId]);
+    setAccountId(startingAccountId(methodAccounts, method));
+  }, [methodAccounts, accountId, method]);
 
   const value = single ? Number(amount) || 0 : totalDue;
   const tooMuch = single ? value > single.due + 0.001 : false;
@@ -327,41 +328,31 @@ function PayForm({
             <Label htmlFor="pay-method">Payment Method</Label>
             <Select
               value={method}
-              onValueChange={(next) => setMethod(next as Method)}
+              onValueChange={(next) => setMethod(next as MoneyMethod)}
             >
               <SelectTrigger id="pay-method" className="w-full min-w-0">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="cash">Cash</SelectItem>
-                <SelectItem value="bank">Bank</SelectItem>
+                {MONEY_METHODS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
 
           <div className="grid min-w-0 gap-2">
             <Label htmlFor="pay-account">Payment Account*</Label>
-            <Select value={accountId} onValueChange={setAccountId}>
-              <SelectTrigger id="pay-account" className="w-full min-w-0">
-                <SelectValue
-                  placeholder={
-                    accounts.isLoading
-                      ? "Loading accounts…"
-                      : `No ${method} account`
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {methodAccounts.map((account) => (
-                  <SelectItem key={account.id} value={account.id}>
-                    {account.name}
-                    <span className="text-muted-foreground tabular-nums">
-                      · {money(account.balance)}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <PaymentAccountPicker
+              accounts={methodAccounts}
+              id="pay-account"
+              loading={accounts.isLoading}
+              method={method}
+              onChange={setAccountId}
+              value={accountId}
+            />
           </div>
         </div>
 

@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { mergeRowsByLabel } from "../services/finance-account-groups";
+import { moneyTotals } from "../services/finance-account-tree";
 import { sellerInvoiceTotals } from "../services/order-sale-accounting";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
@@ -104,8 +105,10 @@ export const balanceSheetRouter = {
       const isCashBasis = input.reportType === "cash";
       const cashBankRows = await db
         .select({
-          amount: financePaymentAccount.currentBalance,
-          label: financePaymentAccount.name,
+          code: financePaymentAccount.code,
+          currentBalance: financePaymentAccount.currentBalance,
+          isDefault: financePaymentAccount.isDefault,
+          name: financePaymentAccount.name,
           type: financePaymentAccount.type,
         })
         .from(financePaymentAccount)
@@ -120,17 +123,9 @@ export const balanceSheetRouter = {
           asc(financePaymentAccount.type),
           asc(financePaymentAccount.name),
         );
-      // One row per account name. Online money counts too; its accounts are
-      // listed only when they hold some.
-      const currentCashBankRows = mergeRowsByLabel(
-        cashBankRows
-          .map((row) => ({
-            amount: toNumber(row.amount),
-            label: row.label,
-            type: row.type,
-          }))
-          .filter((row) => row.type !== "mobile_banking" || row.amount !== 0),
-      );
+      // Cash, then one total for the banks and one for mobile banking (client's
+      // Finance.pdf part 6). Each bank's own balance is on the Accounts page.
+      const currentCashBankRows = mergeRowsByLabel(moneyTotals(cashBankRows));
 
       const balanceSheetAccountRows = await db
         .select({

@@ -8,7 +8,7 @@ import {
 	user,
 	warehouseDueCollection,
 } from "@bikalpo-project/db/schema";
-import { and, eq, gte, isNotNull, like, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, like, lte, sql } from "drizzle-orm";
 import { localDateString } from "../utils/date";
 import { ensurePosPaymentAccount } from "./owner-finance-accounts";
 import { postOwnerJournal } from "./purchase-accounting";
@@ -29,11 +29,8 @@ import { postOwnerJournal } from "./purchase-accounting";
 const PREFIX = "ORDF-";
 
 const RECEIVABLE = "1101-accounts-receivable";
-/** Wholesale Sales or Retail Sales, as each side's POS uses. */
-const SALES = {
-	shop: "4005-retail-sales",
-	warehouse: "4004-wholesale-sales",
-} as const;
+/** Product Sales, for both sides (client's Finance.pdf, 2026-12-24). */
+const SALES = "4001-product-sales";
 /** Stands for the payment account, see postOwnerJournal. */
 const MONEY = "1001-cash-on-hand";
 
@@ -87,7 +84,7 @@ export async function bookInvoiceSale(tx: any, invoiceId: number) {
 		journalNumber: `${PREFIX}S${row.id}`,
 		lines: [
 			{ accountCode: RECEIVABLE, debit: amount, credit: 0 },
-			{ accountCode: SALES[seller.ownerType], debit: 0, credit: amount },
+			{ accountCode: SALES, debit: 0, credit: amount },
 		],
 		memo: await memoFor(tx, `Sale: ${row.invoiceNumber}`, row.order),
 		...seller,
@@ -212,6 +209,35 @@ export async function collectedOnOrder(tx: any, orderId: number) {
 }
 
 /**
+ * The account an order's sale was booked on, so its return comes off the same
+ * one: sales before 2026-12-24 are on Wholesale Sales or Retail Sales.
+ */
+async function soldUnder(tx: any, orderId: number, seller: Seller) {
+	const invoices = await tx
+		.select({ id: invoice.id })
+		.from(invoice)
+		.where(eq(invoice.orderId, orderId));
+	if (invoices.length === 0) return SALES;
+	const [line] = await tx
+		.select({ code: journalLine.accountCode })
+		.from(journalLine)
+		.innerJoin(journalEntry, eq(journalLine.journalEntryId, journalEntry.id))
+		.where(
+			and(
+				eq(journalEntry.ownerId, seller.ownerId),
+				eq(journalEntry.ownerType, seller.ownerType),
+				inArray(
+					journalEntry.journalNumber,
+					invoices.map((row: { id: number }) => `${PREFIX}S${row.id}`),
+				),
+				eq(journalLine.accountType, "income"),
+			),
+		)
+		.limit(1);
+	return line?.code ?? SALES;
+}
+
+/**
  * A settled return: the goods come off the sales and off what the customer
  * owes. A part they already paid is then owed back to them.
  */
@@ -227,7 +253,11 @@ export async function bookSaleReturn(tx: any, returnId: number) {
 		actorId: seller.ownerId,
 		journalNumber: `${PREFIX}R${row.id}`,
 		lines: [
-			{ accountCode: SALES[seller.ownerType], debit: amount, credit: 0 },
+			{
+				accountCode: await soldUnder(tx, row.order.id, seller),
+				debit: amount,
+				credit: 0,
+			},
 			{ accountCode: RECEIVABLE, debit: 0, credit: amount },
 		],
 		memo: await memoFor(

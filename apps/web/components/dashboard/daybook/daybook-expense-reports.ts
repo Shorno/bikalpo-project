@@ -68,6 +68,6 @@ export function summarizeDaybookExpensesByPaymentAccount(
       summary[expense.paymentAccountType] += expense.total;
       return summary;
     },
-    { bank: 0, cash: 0 },
+    { bank: 0, cash: 0, mobile_banking: 0 },
   );
 }

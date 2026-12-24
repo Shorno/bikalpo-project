@@ -12,6 +12,10 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import {
+  PaymentAccountPicker,
+  usePayingAccount,
+} from "@/components/features/finance/payment-account-picker";
 import { orpc } from "@/utils/orpc";
 
 export default function PayablePage() {
@@ -52,12 +56,19 @@ export default function PayablePage() {
     }),
   );
 
+  const payingAccount = usePayingAccount(payForm.paymentMethod);
+
   const handlePay = (e: React.FormEvent) => {
     e.preventDefault();
     if (!payForm.amount || payingSupplierId === null) return;
+    if (!payingAccount.value) {
+      toast.error("Choose the account the money is paid from.");
+      return;
+    }
     payMutation.mutate({
       supplierId: payingSupplierId,
       amount: payForm.amount,
+      paymentAccountId: Number(payingAccount.value),
       paymentMethod: payForm.paymentMethod,
       referenceNo: payForm.referenceNo || undefined,
       note: payForm.note || undefined,
@@ -201,6 +212,10 @@ export default function PayablePage() {
                   <option value="bank">Bank Transfer</option>
                   <option value="mobile_banking">Mobile Banking</option>
                 </select>
+              </div>
+              <div>
+                <label htmlFor="pay-account" className="block text-sm font-medium text-gray-700 mb-1">Paid From *</label>
+                <PaymentAccountPicker id="pay-account" method={payForm.paymentMethod} {...payingAccount} />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Reference No (Optional)</label>

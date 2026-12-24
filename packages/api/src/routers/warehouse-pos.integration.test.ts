@@ -384,7 +384,7 @@ test(
 						eq(financialLedger.direction, "credit"),
 						eq(
 							financialLedger.description,
-							`Warehouse POS sale ${partialSale?.invoiceNo} | Wholesale Sales`,
+							`Warehouse POS sale ${partialSale?.invoiceNo} | Product Sales`,
 						),
 					),
 				);

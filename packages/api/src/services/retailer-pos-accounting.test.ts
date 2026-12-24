@@ -60,8 +60,8 @@ test("retailer POS money reaches the account of its payment method", async () =>
     VALUES
       (1, '1001-cash-on-hand', 'Cash on Hand', 'asset', 'debit', 1, true, 0),
       (2, '1002-bank-account', 'Bank Account', 'asset', 'debit', 1, true, 0),
-      (3, '1010-online-banking', 'Online Banking', 'asset', 'debit', 1, true, 0),
-      (4, '4005-retail-sales', 'Retail Sales', 'income', 'credit', 2, false, 0);
+      (3, '1010-online-banking', 'Mobile Banking (MFS)', 'asset', 'debit', 1, true, 0),
+      (4, '4001-product-sales', 'Product Sales', 'income', 'credit', 2, false, 0);
     SELECT setval(pg_get_serial_sequence('finance_account', 'id'), 50);
   `);
 
@@ -102,9 +102,9 @@ test("retailer POS money reaches the account of its payment method", async () =>
       (
         await resolveOwnerPostingAccounts(db, {
           ...owner,
-          accountCodes: ["4005-retail-sales"],
+          accountCodes: ["4001-product-sales"],
         })
-      ).get("4005-retail-sales")?.currentBalance,
+      ).get("4001-product-sales")?.currentBalance,
     );
 
   assert.deepEqual(await balances(), [100, 200, 300]);
@@ -115,11 +115,11 @@ test("retailer POS money reaches the account of its payment method", async () =>
     lines.reduce((sum, line) => sum + Number(line.debit), 0),
     lines.reduce((sum, line) => sum + Number(line.credit), 0),
   );
-  // Cash and bank never get an owner copy; Retail Sales gets exactly one.
+  // Cash and bank never get an owner copy; Product Sales gets exactly one.
   const accounts = await database.select().from(schema.financeAccount);
   assert.deepEqual(
     accounts.filter((row) => row.ownerId).map((row) => row.name),
-    ["Retail Sales"],
+    ["Product Sales"],
   );
   assert.ok(
     accounts

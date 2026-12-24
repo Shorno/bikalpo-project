@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AddAccountDialog } from "@/components/dashboard/finance/add-account-dialog";
 import {
@@ -10,52 +10,42 @@ import {
 } from "@/components/dashboard/finance/categories-filters";
 import { CategoriesTable } from "@/components/dashboard/finance/categories-table";
 import { CategoriesToolbar } from "@/components/dashboard/finance/categories-toolbar";
-import {
-  type AccountType,
-  type ChartAccount,
-  type FinanceCategory,
+import type {
+  AccountType,
+  ChartAccount,
+  ListedAccount,
 } from "@/components/dashboard/finance/chart-of-accounts-data";
 import { NewCategoryDialog } from "@/components/dashboard/finance/new-category-dialog";
 import { orpc } from "@/utils/orpc";
 
-function isCashAndBankCategory(category: FinanceCategory | undefined) {
-  return (
-    category?.accountType === "ASSET" &&
-    category.name.trim().toLowerCase() === "cash and bank"
-  );
-}
-
-function upsertById<TItem extends { id: string }>(
-  items: TItem[],
-  nextItem: TItem,
-) {
-  const existingIndex = items.findIndex((item) => item.id === nextItem.id);
-
-  if (existingIndex === -1) {
-    return [nextItem, ...items];
-  }
-
-  return items.map((item, index) =>
-    index === existingIndex ? nextItem : item,
-  );
-}
-
 export function CategoriesManager() {
   const queryClient = useQueryClient();
-  const [categories, setCategories] = useState<FinanceCategory[]>([]);
-  const [accounts, setAccounts] = useState<ChartAccount[]>([]);
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
-  const [editingAccount, setEditingAccount] = useState<ChartAccount | null>(
+  const [editingAccount, setEditingAccount] = useState<ListedAccount | null>(
     null,
   );
   const [searchTerm, setSearchTerm] = useState("");
   const [accountTypeFilter, setAccountTypeFilter] =
     useState<AccountTypeFilter>("ALL");
 
+  const [accountError, setAccountError] = useState("");
+  const closeAccountDialog = () => {
+    setAddAccountOpen(false);
+    setEditingAccount(null);
+    setAccountError("");
+  };
+
   const { data, isPending } = useQuery(
     orpc.finance.getChartOfAccounts.queryOptions({ input: {} }),
   );
+  const categories = data?.categories ?? [];
+  const accounts = data?.accounts ?? [];
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: orpc.finance.key() });
+    void queryClient.invalidateQueries({ queryKey: orpc.balanceSheet.key() });
+    void queryClient.invalidateQueries({ queryKey: orpc.profitLoss.key() });
+  };
 
   const categoryById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
@@ -66,12 +56,7 @@ export function CategoriesManager() {
     orpc.finance.createCategory.mutationOptions({
       onSuccess: (result) => {
         toast.success(result.message);
-        setCategories((currentCategories) =>
-          upsertById(currentCategories, result.category),
-        );
-        void queryClient.invalidateQueries({
-          queryKey: orpc.finance.getChartOfAccounts.key(),
-        });
+        refresh();
         setAccountTypeFilter(result.category.accountType);
         setSearchTerm(result.category.name);
       },
@@ -85,27 +70,13 @@ export function CategoriesManager() {
     orpc.finance.createAccount.mutationOptions({
       onSuccess: (result) => {
         toast.success(result.message);
-        setAccounts((currentAccounts) =>
-          upsertById(currentAccounts, result.account),
-        );
-        void queryClient.invalidateQueries({
-          queryKey: orpc.finance.getChartOfAccounts.key(),
-        });
-        void queryClient.invalidateQueries({
-          queryKey: orpc.balanceSheet.getBalanceSheet.key(),
-        });
-        if (
-          isCashAndBankCategory(categoryById.get(result.account.categoryId))
-        ) {
-          void queryClient.invalidateQueries({
-            queryKey: orpc.finance.getPaymentAccounts.key(),
-          });
-        }
+        refresh();
+        closeAccountDialog();
         setAccountTypeFilter(result.account.accountType);
         setSearchTerm(result.account.name);
       },
       onError: (error) => {
-        toast.error(error.message || "Failed to create account");
+        setAccountError(error.message || "The account could not be saved.");
       },
     }),
   );
@@ -114,28 +85,13 @@ export function CategoriesManager() {
     orpc.finance.updateAccount.mutationOptions({
       onSuccess: (result) => {
         toast.success(result.message);
-        setAccounts((currentAccounts) =>
-          upsertById(currentAccounts, result.account),
-        );
-        void queryClient.invalidateQueries({
-          queryKey: orpc.finance.getChartOfAccounts.key(),
-        });
-        void queryClient.invalidateQueries({
-          queryKey: orpc.balanceSheet.getBalanceSheet.key(),
-        });
-        if (
-          isCashAndBankCategory(categoryById.get(result.account.categoryId))
-        ) {
-          void queryClient.invalidateQueries({
-            queryKey: orpc.finance.getPaymentAccounts.key(),
-          });
-        }
-        setEditingAccount(null);
+        refresh();
+        closeAccountDialog();
         setAccountTypeFilter(result.account.accountType);
         setSearchTerm(result.account.name);
       },
       onError: (error) => {
-        toast.error(error.message || "Failed to update account");
+        setAccountError(error.message || "The account could not be saved.");
       },
     }),
   );
@@ -158,15 +114,6 @@ export function CategoriesManager() {
     });
   }, [accountTypeFilter, accounts, categoryById, searchTerm]);
 
-  useEffect(() => {
-    if (!data) {
-      return;
-    }
-
-    setCategories(data.categories);
-    setAccounts(data.accounts);
-  }, [data]);
-
   const handleCreateCategory = (category: {
     accountType: AccountType;
     name: string;
@@ -175,6 +122,7 @@ export function CategoriesManager() {
   };
 
   const handleCreateAccount = (account: Omit<ChartAccount, "id">) => {
+    setAccountError("");
     createAccountMutation.mutate({
       accountType: account.accountType,
       amount: account.amount,
@@ -187,6 +135,7 @@ export function CategoriesManager() {
   };
 
   const handleUpdateAccount = (account: ChartAccount) => {
+    setAccountError("");
     updateAccountMutation.mutate({
       accountType: account.accountType,
       categoryId: account.categoryId,
@@ -196,14 +145,6 @@ export function CategoriesManager() {
       name: account.name,
       parentAccountId: account.parentAccountId || null,
     });
-  };
-
-  const handleAccountDialogOpenChange = (open: boolean) => {
-    setAddAccountOpen(open);
-
-    if (!open) {
-      setEditingAccount(null);
-    }
   };
 
   return (
@@ -247,6 +188,7 @@ export function CategoriesManager() {
             <CategoriesTable
               accounts={filteredAccounts}
               categories={categories}
+              isSearching={searchTerm.trim() !== ""}
               onEditAccount={(account) => {
                 setEditingAccount(account);
                 setAddAccountOpen(true);
@@ -262,10 +204,15 @@ export function CategoriesManager() {
         />
         <AddAccountDialog
           account={editingAccount}
+          accounts={accounts}
           categories={categories}
+          error={accountError}
           open={addAccountOpen}
+          saving={
+            createAccountMutation.isPending || updateAccountMutation.isPending
+          }
           onCreate={handleCreateAccount}
-          onOpenChange={handleAccountDialogOpenChange}
+          onOpenChange={(open) => !open && closeAccountDialog()}
           onUpdate={handleUpdateAccount}
         />
       </div>

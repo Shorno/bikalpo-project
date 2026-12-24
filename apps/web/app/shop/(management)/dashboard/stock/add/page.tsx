@@ -20,6 +20,12 @@ import {
   DamageProductPicker,
 } from "@/components/features/damage/damage-entry-parts";
 import { SupplierSearchSelect } from "@/components/features/purchase/supplier-search-select";
+import {
+  MONEY_METHODS,
+  type MoneyMethod,
+  PaymentAccountPicker,
+  startingAccountId,
+} from "@/components/features/finance/payment-account-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -157,6 +163,7 @@ export default function AddStockPage() {
   const [purchaseDate, setPurchaseDate] = useState(dateValue);
   const [entryMode, setEntryMode] = useState<"exchange" | "new">("new");
   const [paymentAccountId, setPaymentAccountId] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<MoneyMethod>("cash");
   const [paidAmount, setPaidAmount] = useState("0");
   const [expiryDate, setExpiryDate] = useState("");
   const [batchNo, setBatchNo] = useState("");
@@ -193,9 +200,12 @@ export default function AddStockPage() {
   const needsBatch = rows.some(
     (row) => variantFor(row.inventoryId)?.expiryEnabled,
   );
-  const selectedAccount = paymentAccounts.find(
-    (item) => item.id === paymentAccountId,
+  const methodAccounts = paymentAccounts.filter(
+    (item) => item.type === paymentMethod,
   );
+  const accountId =
+    paymentAccountId || startingAccountId(methodAccounts, paymentMethod);
+  const selectedAccount = methodAccounts.find((item) => item.id === accountId);
 
   const updateRow = (id: string, field: keyof PurchaseRow, value: string) => {
     setRows((current) =>
@@ -424,22 +434,33 @@ export default function AddStockPage() {
               htmlFor="account"
               label={`Payment Account ${paid > 0 ? "*" : ""}`}
             >
-              <Select
-                onValueChange={setPaymentAccountId}
-                value={paymentAccountId}
-              >
-                <SelectTrigger className="w-full" id="account">
-                  <SelectValue placeholder="Select cash / bank" />
-                </SelectTrigger>
-                <SelectContent>
-                  {paymentAccounts.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.name} · {item.type === "bank" ? "Bank" : "Cash"} (
-                      {money(item.balance)})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-2">
+                <Select
+                  onValueChange={(next) => {
+                    setPaymentMethod(next as MoneyMethod);
+                    setPaymentAccountId("");
+                  }}
+                  value={paymentMethod}
+                >
+                  <SelectTrigger aria-label="Payment method" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MONEY_METHODS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <PaymentAccountPicker
+                  accounts={methodAccounts}
+                  id="account"
+                  method={paymentMethod}
+                  onChange={setPaymentAccountId}
+                  value={selectedAccount?.id ?? ""}
+                />
+              </div>
             </Field>
             <Field htmlFor="paid" label="Total Paid">
               <Input

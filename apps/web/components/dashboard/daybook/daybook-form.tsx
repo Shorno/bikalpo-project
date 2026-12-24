@@ -24,6 +24,10 @@ import type {
   DaybookPaymentAccountChoice,
   PaymentKind,
 } from "@/components/dashboard/daybook/use-daybook-form";
+import {
+  MONEY_METHODS,
+  PaymentAccountPicker,
+} from "@/components/features/finance/payment-account-picker";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -535,24 +539,29 @@ export function PaymentAccountField({
   id: string;
   label?: string;
 }) {
-  const { account, accounts, failed, loading } = choice;
+  const { account, accounts, failed, kind, loading } = choice;
+  const picked = useContext(PickedContext);
+  const problem = failed
+    ? "Accounts could not be loaded. Close and retry."
+    : error;
+  const hint = account ? `Balance ${taka(account.balance)}` : undefined;
 
   return (
-    <ChoiceField
-      disabled={accounts.length === 0}
-      error={failed ? "Accounts could not be loaded. Close and retry." : error}
-      hint={account ? `Balance ${taka(account.balance)}` : undefined}
-      id={id}
-      label={label}
-      onChange={choice.pick}
-      options={accounts.map((option) => ({
-        label: option.name,
-        value: option.id,
-      }))}
-      placeholder={loading ? "Loading accounts…" : "No cash or bank account"}
-      required
-      value={account?.id ?? ""}
-    />
+    <FormField error={problem} hint={hint} id={id} label={label} required>
+      <PaymentAccountPicker
+        {...describe(id, problem, hint)}
+        accounts={accounts}
+        className={cn(TOUCH, "max-md:text-base")}
+        id={id}
+        loading={loading}
+        method={kind}
+        onChange={(accountId) => {
+          picked();
+          choice.pick(accountId);
+        }}
+        value={account?.id ?? ""}
+      />
+    </FormField>
   );
 }
 
@@ -565,14 +574,14 @@ export function PaymentMethodField({
 }) {
   return (
     <ChoiceField
-      disabled={choice.accounts.length === 0}
+      disabled={choice.loading || choice.failed}
       id={id}
       label="Payment Method"
       onChange={(kind) => choice.pickKind(kind as PaymentKind)}
-      options={[
-        { disabled: !choice.hasKind("cash"), label: "Cash", value: "cash" },
-        { disabled: !choice.hasKind("bank"), label: "Bank", value: "bank" },
-      ]}
+      options={MONEY_METHODS.map((method) => ({
+        ...method,
+        disabled: !choice.hasKind(method.value),
+      }))}
       value={choice.kind}
     />
   );

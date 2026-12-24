@@ -54,7 +54,7 @@ export function DaybookSupplierAdvanceDialog({
 }: DaybookSupplierAdvanceDialogProps) {
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount();
+  const payment = useDaybookPaymentAccount("out");
   const createAdvance = useMutation(
     orpc.finance.createSupplierAdvancePayment.mutationOptions(),
   );

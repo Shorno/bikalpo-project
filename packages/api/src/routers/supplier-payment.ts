@@ -29,6 +29,7 @@ export const supplierPaymentRouter = {
       z.object({
         supplierId: z.number().int(),
         amount: z.string().min(1),
+        paymentAccountId: z.number().int().positive().optional(),
         paymentMethod: z.enum(["cash", "bank", "mobile_banking"]),
         referenceNo: z.string().max(100).optional().nullable(),
         note: z.string().optional().nullable(),
@@ -54,6 +55,7 @@ export const supplierPaymentRouter = {
             amount,
             ownerId,
             ownerType,
+            paymentAccountId: input.paymentAccountId,
             paymentMethod: input.paymentMethod,
             purchaseId: input.purchaseId,
             referenceNo: input.referenceNo,

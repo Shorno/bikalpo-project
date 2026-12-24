@@ -82,7 +82,7 @@ export function DaybookExpenseDialog({
 }: DaybookExpenseDialogProps) {
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount();
+  const payment = useDaybookPaymentAccount("out");
   const createExpense = useMutation(
     orpc.finance.createDaybookExpense.mutationOptions(),
   );

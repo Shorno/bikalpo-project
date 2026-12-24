@@ -13,7 +13,7 @@ import { ledgerOwnerTypeEnum } from "./financial-ledger";
 /**
  * Daybook Close Day (client Daybook.pdf, 2026-12-22): one row per business
  * per day. The difference between counted and system cash is posted to the
- * "Discrepancy" account under Other Expenses.
+ * "Cash Over & Short" account.
  */
 export const dayClose = pgTable(
   "day_close",

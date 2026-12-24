@@ -7,6 +7,7 @@ import {
   groupFinanceAccounts,
   isPosLedgerMirror,
   mergeRowsByLabel,
+  renameInDescription,
   resolveLedgerRowTargets,
   uniquePaymentAccounts,
 } from "./finance-account-groups";
@@ -233,4 +234,38 @@ test("report rows with one label are added up", () => {
       { amount: 1, label: "Bank" },
     ],
   );
+});
+
+test("a rename changes only the account named in an entry", () => {
+  assert.equal(
+    renameInDescription(
+      "Money Out | Account: City Bank | Description: City Bank | Cash/Bank: Cash on Hand",
+      "City Bank",
+      "City, Mirpur",
+    ),
+    "Money Out | Account: City, Mirpur | Description: City Bank | Cash/Bank: Cash on Hand",
+  );
+});
+
+test("a transfer to a renamed bank stays in that bank's history", () => {
+  const targets = (accountName: string) =>
+    resolveLedgerRowTargets(
+      {
+        description: `Money Out | Account: ${accountName} | Cash/Bank: Cash on Hand`,
+        referenceId: 9,
+        referenceType: "adjustment",
+      },
+      {
+        accountById: () => ({
+          alsoNamed: ["City, Mirpur", "City"],
+          name: "City Bank",
+          ownerId: null,
+        }),
+        paymentById: () => undefined,
+        paymentIdByName: () => undefined,
+      },
+    ).financeAccountIds;
+  assert.deepEqual(targets("City, Mirpur"), [9]);
+  assert.deepEqual(targets("City"), [9]);
+  assert.deepEqual(targets("Another Bank"), []);
 });

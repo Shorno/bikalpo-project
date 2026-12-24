@@ -1,11 +1,15 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { ACCOUNTING_OWNER_TYPES, type AccountingOwnerType } from "./accounting";
 import {
   assertDefaultFinanceSeeds,
+  BANK_PARENT_CODE,
   DEFAULT_FINANCE_ACCOUNT_SEEDS,
   DEFAULT_FINANCE_CATEGORY_SEEDS,
+  type DefaultFinanceAccountSeed,
+  FORMER_ACCOUNT_NAMES,
+  MOBILE_BANKING_PARENT_CODE,
 } from "./accounting-defaults";
 import { db } from "./index";
 import {
@@ -49,97 +53,28 @@ const defaultFinancePaymentAccountsPromises = new Map<
   Promise<SeededFinancePaymentAccountResult>
 >();
 
-async function findSystemFinanceCategory(
-  database: AccountingSeedDatabase,
-  code: string,
-) {
-  const [category] = await database
-    .select({
-      id: financeCategory.id,
-    })
-    .from(financeCategory)
-    .where(
-      and(
-        eq(financeCategory.code, code),
-        isNull(financeCategory.ownerId),
-        isNull(financeCategory.ownerType),
-      ),
-    )
-    .limit(1);
-
-  return category;
+function resolvePaymentAccountType(seed: DefaultFinanceAccountSeed) {
+  const parent = seed.parentCode ?? seed.code;
+  if (parent === MOBILE_BANKING_PARENT_CODE) return "mobile_banking" as const;
+  return parent === BANK_PARENT_CODE ? ("bank" as const) : ("cash" as const);
 }
 
-async function findSystemFinanceAccount(
-  database: AccountingSeedDatabase,
-  code: string,
-) {
-  const [account] = await database
-    .select({
-      id: financeAccount.id,
-    })
-    .from(financeAccount)
-    .where(
-      and(
-        eq(financeAccount.code, code),
-        isNull(financeAccount.ownerId),
-        isNull(financeAccount.ownerType),
-      ),
-    )
-    .limit(1);
-
-  return account;
+/** The bank or mobile banking service; none for cash and the two totals. */
+function resolvePaymentAccountProvider(seed: DefaultFinanceAccountSeed) {
+  return seed.parentCode ? seed.name.replace(/\s+Merchant$/i, "") : null;
 }
 
-async function findOwnerFinancePaymentAccount(
-  database: AccountingSeedDatabase,
-  input: Pick<SeedFinancePaymentAccountInput, "ownerId" | "ownerType">,
-  code: string,
-) {
-  const [paymentAccount] = await database
-    .select({
-      id: financePaymentAccount.id,
-    })
-    .from(financePaymentAccount)
-    .where(
-      and(
-        eq(financePaymentAccount.code, code),
-        eq(financePaymentAccount.ownerId, input.ownerId),
-        eq(financePaymentAccount.ownerType, input.ownerType),
-      ),
-    )
-    .limit(1);
-
-  return paymentAccount;
-}
-
-function resolvePaymentAccountType(code: string) {
-  if (
-    [
-      "1007-bkash-merchant",
-      "1008-nagad-merchant",
-      "1009-rocket-merchant",
-      "1010-online-banking",
-    ].includes(code)
-  ) {
-    return "mobile_banking";
-  }
-
-  if (code.includes("bank")) {
-    return "bank";
-  }
-
-  return "cash";
-}
-
-function resolvePaymentAccountProvider(code: string, name: string) {
-  const type = resolvePaymentAccountType(code);
-
-  if (type === "cash") {
-    return null;
-  }
-
-  return type === "mobile_banking" ? name.replace(/\s+Merchant$/i, "") : name;
+/** The columns of `values` that differ from the row, or null when none do. */
+function changedValues<T extends Record<string, unknown>>(
+  row: Record<string, unknown>,
+  values: T,
+): Partial<T> | null {
+  const changed = Object.entries(values).filter(
+    ([key, value]) => row[key] !== value,
+  );
+  return changed.length > 0
+    ? (Object.fromEntries(changed) as Partial<T>)
+    : null;
 }
 
 function isAccountingOwnerType(value: string): value is AccountingOwnerType {
@@ -161,64 +96,72 @@ export async function ensureDefaultFinanceCategories(
 ): Promise<SeededFinanceCategoryResult> {
   assertDefaultFinanceSeeds();
 
+  const existing = await database
+    .select()
+    .from(financeCategory)
+    .where(
+      and(isNull(financeCategory.ownerId), isNull(financeCategory.ownerType)),
+    );
+  const byCode = new Map(existing.map((row) => [row.code, row]));
   const idsByCode = new Map<string, number>();
-  let created = 0;
   let skipped = 0;
+  const missing = [];
 
   for (const seed of DEFAULT_FINANCE_CATEGORY_SEEDS) {
-    const existingCategory = await findSystemFinanceCategory(
-      database,
-      seed.code,
-    );
-
-    if (existingCategory) {
-      await database
-        .update(financeCategory)
-        .set({
-          accountType: seed.accountType,
-          description: seed.description,
-          isActive: true,
-          isSystem: true,
-          name: seed.name,
-          sortOrder: seed.sortOrder,
-        })
-        .where(eq(financeCategory.id, existingCategory.id));
-
-      idsByCode.set(seed.code, existingCategory.id);
-      skipped += 1;
-      continue;
-    }
-
-    const [insertedCategory] = await database
-      .insert(financeCategory)
-      .values({
-        accountType: seed.accountType,
+    const row = byCode.get(seed.code);
+    const values = {
+      accountType: seed.accountType,
+      description: seed.description,
+      isActive: true,
+      isSystem: true,
+      name: seed.name,
+      sortOrder: seed.sortOrder,
+    };
+    if (!row) {
+      missing.push({
+        ...values,
         code: seed.code,
-        description: seed.description,
-        isActive: true,
-        isSystem: true,
-        name: seed.name,
         ownerId: null,
         ownerType: null,
-        sortOrder: seed.sortOrder,
-      })
-      .returning({
-        id: financeCategory.id,
       });
-
-    if (!insertedCategory) {
-      throw new Error(`Failed to seed finance category ${seed.code}`);
+      continue;
     }
-
-    idsByCode.set(seed.code, insertedCategory.id);
-    created += 1;
+    const changed = changedValues(row, values);
+    if (changed) {
+      await database
+        .update(financeCategory)
+        .set(changed)
+        .where(eq(financeCategory.id, row.id));
+    }
+    idsByCode.set(seed.code, row.id);
+    skipped += 1;
   }
 
-  return {
-    created,
-    idsByCode,
-    skipped,
-  };
+  if (missing.length > 0) {
+    const created = await database
+      .insert(financeCategory)
+      .values(missing)
+      .returning({ code: financeCategory.code, id: financeCategory.id });
+    for (const row of created) idsByCode.set(row.code, row.id);
+  }
+
+  // Off the client's list: kept for the accounts under it, not offered.
+  const dropped = existing.filter(
+    (row) => row.isSystem && row.isActive && !idsByCode.has(row.code),
+  );
+  if (dropped.length > 0) {
+    await database
+      .update(financeCategory)
+      .set({ isActive: false })
+      .where(
+        inArray(
+          financeCategory.id,
+          dropped.map((row) => row.id),
+        ),
+      );
+  }
+
+  return { created: missing.length, idsByCode, skipped };
 }
 
 async function runAccountingSeedCli() {
@@ -310,72 +253,99 @@ async function ensureDefaultFinancePaymentAccountsUncached({
   ownerType,
 }: SeedFinancePaymentAccountInput): Promise<SeededFinancePaymentAccountResult> {
   const accounts = await ensureDefaultFinanceAccounts(database);
-  const idsByCode = new Map<string, number>();
-  let created = 0;
-  let skipped = 0;
-
-  for (const seed of DEFAULT_FINANCE_ACCOUNT_SEEDS.filter(
-    (accountSeed) => accountSeed.isPaymentAccount,
-  )) {
-    const existingPaymentAccount = await findOwnerFinancePaymentAccount(
-      database,
-      { ownerId, ownerType },
-      seed.code,
+  const existing = await database
+    .select()
+    .from(financePaymentAccount)
+    .where(
+      and(
+        eq(financePaymentAccount.ownerId, ownerId),
+        eq(financePaymentAccount.ownerType, ownerType),
+      ),
     );
+  const byCode = new Map(existing.map((row) => [row.code, row]));
+  const idsByCode = new Map<string, number>();
+  let skipped = 0;
+  const missing = [];
 
-    if (existingPaymentAccount) {
-      await database
-        .update(financePaymentAccount)
-        .set({
-          isDefault: seed.code === "1001-cash-on-hand",
-          type: resolvePaymentAccountType(seed.code),
-        })
-        .where(eq(financePaymentAccount.id, existingPaymentAccount.id));
+  for (const seed of DEFAULT_FINANCE_ACCOUNT_SEEDS) {
+    if (!seed.isPaymentAccount) continue;
+    const row = byCode.get(seed.code);
+    const isDefault = seed.code === "1001-cash-on-hand";
+    const type = resolvePaymentAccountType(seed);
 
-      idsByCode.set(seed.code, existingPaymentAccount.id);
+    if (row) {
+      const changed = changedValues(row, {
+        isDefault,
+        // A name the owner gave it stays.
+        name:
+          row.name === FORMER_ACCOUNT_NAMES[seed.code] ? seed.name : row.name,
+        type,
+      });
+      if (changed) {
+        await database
+          .update(financePaymentAccount)
+          .set(changed)
+          .where(eq(financePaymentAccount.id, row.id));
+      }
+      idsByCode.set(seed.code, row.id);
       skipped += 1;
       continue;
     }
 
     const financeAccountId = accounts.idsByCode.get(seed.code);
-
     if (!financeAccountId) {
       throw new Error(`Missing finance account ${seed.code}`);
     }
-
-    const [insertedPaymentAccount] = await database
-      .insert(financePaymentAccount)
-      .values({
-        code: seed.code,
-        currentBalance: seed.openingBalance,
-        financeAccountId,
-        isActive: true,
-        isDefault: seed.code === "1001-cash-on-hand",
-        name: seed.name,
-        providerName: resolvePaymentAccountProvider(seed.code, seed.name),
-        openingBalance: seed.openingBalance,
-        ownerId,
-        ownerType,
-        type: resolvePaymentAccountType(seed.code),
-      })
-      .returning({
-        id: financePaymentAccount.id,
-      });
-
-    if (!insertedPaymentAccount) {
-      throw new Error(`Failed to seed payment account ${seed.code}`);
-    }
-
-    idsByCode.set(seed.code, insertedPaymentAccount.id);
-    created += 1;
+    missing.push({
+      code: seed.code,
+      currentBalance: seed.openingBalance,
+      financeAccountId,
+      isActive: true,
+      isDefault,
+      name: seed.name,
+      openingBalance: seed.openingBalance,
+      ownerId,
+      ownerType,
+      providerName: resolvePaymentAccountProvider(seed),
+      type,
+    });
   }
 
-  return {
-    accounts,
-    created,
-    idsByCode,
-    skipped,
-  };
+  if (missing.length > 0) {
+    const created = await database
+      .insert(financePaymentAccount)
+      .values(missing)
+      // Two requests of the same owner can get here together.
+      .onConflictDoNothing({
+        target: [
+          financePaymentAccount.ownerId,
+          financePaymentAccount.ownerType,
+          financePaymentAccount.code,
+        ],
+      })
+      .returning({
+        code: financePaymentAccount.code,
+        id: financePaymentAccount.id,
+      });
+    for (const row of created) idsByCode.set(row.code, row.id);
+    if (created.length < missing.length) {
+      const all = await database
+        .select({
+          code: financePaymentAccount.code,
+          id: financePaymentAccount.id,
+        })
+        .from(financePaymentAccount)
+        .where(
+          and(
+            eq(financePaymentAccount.ownerId, ownerId),
+            eq(financePaymentAccount.ownerType, ownerType),
+          ),
+        );
+      for (const row of all) idsByCode.set(row.code, row.id);
+    }
+  }
+
+  return { accounts, created: missing.length, idsByCode, skipped };
 }
 
 export async function ensureDefaultFinanceAccounts(
@@ -403,81 +373,109 @@ async function ensureDefaultFinanceAccountsUncached(
   database: AccountingSeedDatabase = db,
 ): Promise<SeededFinanceAccountResult> {
   const categories = await ensureDefaultFinanceCategories(database);
+  const existing = await database
+    .select()
+    .from(financeAccount)
+    .where(
+      and(isNull(financeAccount.ownerId), isNull(financeAccount.ownerType)),
+    );
+  const byCode = new Map(existing.map((row) => [row.code, row]));
   const idsByCode = new Map<string, number>();
   let created = 0;
   let skipped = 0;
 
-  for (const seed of DEFAULT_FINANCE_ACCOUNT_SEEDS) {
-    const categoryId = categories.idsByCode.get(seed.categoryCode);
-
-    if (!categoryId) {
-      throw new Error(
-        `Missing category ${seed.categoryCode} for finance account ${seed.code}`,
-      );
-    }
-
-    const existingAccount = await findSystemFinanceAccount(database, seed.code);
-
-    if (existingAccount) {
-      await database
-        .update(financeAccount)
-        .set({
-          accountType: seed.accountType,
-          balanceSheetLine: seed.balanceSheetLine ?? null,
-          categoryId,
-          description: seed.description,
-          isActive: true,
-          isPaymentAccount: seed.isPaymentAccount,
-          isSystem: true,
-          name: seed.name,
-          normalBalance: seed.normalBalance,
-          profitAndLossLine: seed.profitAndLossLine ?? null,
-          sortOrder: seed.sortOrder,
-        })
-        .where(eq(financeAccount.id, existingAccount.id));
-
-      idsByCode.set(seed.code, existingAccount.id);
-      skipped += 1;
-      continue;
-    }
-
-    const [insertedAccount] = await database
-      .insert(financeAccount)
-      .values({
+  const save = async (seeds: DefaultFinanceAccountSeed[]) => {
+    const missing = [];
+    for (const seed of seeds) {
+      const categoryId = categories.idsByCode.get(seed.categoryCode);
+      if (!categoryId) {
+        throw new Error(
+          `Missing category ${seed.categoryCode} for finance account ${seed.code}`,
+        );
+      }
+      const values = {
         accountType: seed.accountType,
         balanceSheetLine: seed.balanceSheetLine ?? null,
         categoryId,
-        code: seed.code,
-        currentBalance: seed.openingBalance,
         description: seed.description,
-        isActive: true,
+        isActive: seed.isListed,
         isPaymentAccount: seed.isPaymentAccount,
         isSystem: true,
         name: seed.name,
         normalBalance: seed.normalBalance,
-        openingBalance: seed.openingBalance,
-        ownerId: null,
-        ownerType: null,
-        parentAccountId: null,
+        parentAccountId: seed.parentCode
+          ? (idsByCode.get(seed.parentCode) ?? null)
+          : null,
         profitAndLossLine: seed.profitAndLossLine ?? null,
         sortOrder: seed.sortOrder,
-      })
-      .returning({
-        id: financeAccount.id,
-      });
-
-    if (!insertedAccount) {
-      throw new Error(`Failed to seed finance account ${seed.code}`);
+      };
+      const row = byCode.get(seed.code);
+      if (!row) {
+        missing.push({
+          ...values,
+          code: seed.code,
+          currentBalance: seed.openingBalance,
+          openingBalance: seed.openingBalance,
+          ownerId: null,
+          ownerType: null,
+        });
+        continue;
+      }
+      const changed = changedValues(row, values);
+      if (changed) {
+        await database
+          .update(financeAccount)
+          .set(changed)
+          .where(eq(financeAccount.id, row.id));
+      }
+      idsByCode.set(seed.code, row.id);
+      skipped += 1;
     }
+    if (missing.length === 0) return;
+    const rows = await database
+      .insert(financeAccount)
+      .values(missing)
+      .returning({ code: financeAccount.code, id: financeAccount.id });
+    for (const row of rows) idsByCode.set(row.code, row.id);
+    created += rows.length;
+  };
 
-    idsByCode.set(seed.code, insertedAccount.id);
-    created += 1;
+  // The parents first, so the banks under them can point at them.
+  await save(DEFAULT_FINANCE_ACCOUNT_SEEDS.filter((seed) => !seed.parentCode));
+  await save(DEFAULT_FINANCE_ACCOUNT_SEEDS.filter((seed) => seed.parentCode));
+
+  // Off the client's list: an owner with entries on one has their own copy,
+  // which stays (user, 2026-12-24).
+  const dropped = existing.filter(
+    (row) => row.isSystem && row.isActive && !idsByCode.has(row.code),
+  );
+  if (dropped.length > 0) {
+    await database
+      .update(financeAccount)
+      .set({ isActive: false })
+      .where(
+        inArray(
+          financeAccount.id,
+          dropped.map((row) => row.id),
+        ),
+      );
   }
 
-  return {
-    categories,
-    created,
-    idsByCode,
-    skipped,
-  };
+  // Owners' copies of a renamed default follow its new name.
+  for (const [code, former] of Object.entries(FORMER_ACCOUNT_NAMES)) {
+    const seed = DEFAULT_FINANCE_ACCOUNT_SEEDS.find((row) => row.code === code);
+    if (!seed) continue;
+    await database
+      .update(financeAccount)
+      .set({ name: seed.name })
+      .where(
+        and(
+          eq(financeAccount.accountType, seed.accountType),
+          eq(financeAccount.name, former),
+          isNotNull(financeAccount.ownerId),
+        ),
+      );
+  }
+
+  return { categories, created, idsByCode, skipped };
 }

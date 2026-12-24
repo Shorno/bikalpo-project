@@ -29,6 +29,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import { toast } from "sonner";
+import {
+  PaymentAccountPicker,
+  startingAccountId,
+} from "@/components/features/finance/payment-account-picker";
 import { InvoicePreviewDialog } from "@/components/features/invoices/invoice-preview-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -136,6 +140,13 @@ const PAYMENT_METHODS = [
   { value: "bank", label: "Bank" },
 ] as const;
 
+/** The same methods as Finance names them. */
+const POS_MONEY_METHOD = {
+  bank: "bank",
+  cash: "cash",
+  online: "mobile_banking",
+} as const;
+
 /** Which seller this POS serves: a retailer's shop or a wholesaler. */
 export type PosKind = "shop" | "warehouse";
 
@@ -188,8 +199,8 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
   });
   // The sale's A4 invoice, opened once the sale is done.
   const [invoiceSaleId, setInvoiceSaleId] = useState<number | null>(null);
-  // Wholesaler: the Finance account the money goes into.
-  const [paymentAccountId, setPaymentAccountId] = useState<number | null>(null);
+  // The Finance account the money goes into.
+  const [paymentAccountId, setPaymentAccountId] = useState("");
   // Client POS layout (2026-12-20): a Delivery switch with a charge,
   // filters folded away on phones.
   const [deliveryOn, setDeliveryOn] = useState(false);
@@ -316,31 +327,17 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
           ? "Bank and online payments can't be more than the total."
           : null;
 
-  // Wholesaler: Cash, Online Payment and Bank each go into one of its Finance
-  // accounts of that kind; the default (or first) one is picked.
-  const bootstrapAccounts =
-    (
-      bootstrapQuery.data as
-        | {
-            paymentAccounts?: Array<{
-              id: number;
-              name: string;
-              isDefault: boolean;
-              method: "cash" | "bank" | "online";
-            }>;
-          }
-        | undefined
-    )?.paymentAccounts ?? [];
-  const methodAccounts = bootstrapAccounts.filter(
-    (account) => account.method === paymentMethod,
-  );
+  // Cash goes to Cash on Hand; a bank or online payment to the bank or mobile
+  // account that is picked (client's Finance.pdf part 6).
+  const moneyMethod = POS_MONEY_METHOD[paymentMethod];
+  const methodAccounts = (bootstrapQuery.data?.paymentAccounts ?? [])
+    .filter((account) => account.method === paymentMethod)
+    .map((account) => ({ ...account, id: String(account.id) }));
   const chosenAccountId = methodAccounts.some(
     (account) => account.id === paymentAccountId,
   )
     ? paymentAccountId
-    : ((
-        methodAccounts.find((account) => account.isDefault) ?? methodAccounts[0]
-      )?.id ?? null);
+    : startingAccountId(methodAccounts, moneyMethod);
 
   const resetCart = () => {
     setCart([]);
@@ -426,7 +423,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
         note: note || undefined,
         heldCartId: activeHeldCartId ?? undefined,
         items: previewItems,
-        ...(isWarehouse ? { paymentAccountId: chosenAccountId } : {}),
+        paymentAccountId: Number(chosenAccountId),
       });
     },
     onSuccess: (result) => {
@@ -563,7 +560,7 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
     previewQuery.isSuccess &&
     !previewQuery.isFetching &&
     paidProblem === null &&
-    (!isWarehouse || chosenAccountId !== null);
+    chosenAccountId !== "";
 
   // Plain dashboard styling (2026-12-20): app tokens, no custom palette, no
   // hero, flat cards; no SKU anywhere (Product ID replaced it). Layout per the
@@ -1055,7 +1052,10 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
                     size="sm"
                     variant={paymentMethod === method ? "default" : "outline"}
                     aria-pressed={paymentMethod === method}
-                    onClick={() => setPaymentMethod(method)}
+                    onClick={() => {
+                      setPaymentMethod(method);
+                      setPaymentAccountId("");
+                    }}
                     className="text-xs"
                   >
                     {label}
@@ -1064,40 +1064,20 @@ export function OwnerPosScreen({ kind }: { kind: PosKind }) {
               </div>
             </div>
 
-            {isWarehouse && (
-              <div>
-                <Label htmlFor="pos-account" className="mb-1.5 block text-xs">
-                  Paid into
-                </Label>
-                {methodAccounts.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No{" "}
-                    {PAYMENT_METHODS.find(
-                      (method) => method.value === paymentMethod,
-                    )?.label.toLowerCase()}{" "}
-                    account yet. Add one in Finance.
-                  </p>
-                ) : (
-                  <Select
-                    value={chosenAccountId ? String(chosenAccountId) : ""}
-                    onValueChange={(value) =>
-                      setPaymentAccountId(Number(value))
-                    }
-                  >
-                    <SelectTrigger id="pos-account" className="h-9 w-full">
-                      <SelectValue placeholder="Pick an account" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {methodAccounts.map((account) => (
-                        <SelectItem key={account.id} value={String(account.id)}>
-                          {account.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-            )}
+            <div>
+              <Label htmlFor="pos-account" className="mb-1.5 block text-xs">
+                Paid into
+              </Label>
+              <PaymentAccountPicker
+                accounts={methodAccounts}
+                className="h-9"
+                id="pos-account"
+                loading={bootstrapQuery.isLoading}
+                method={moneyMethod}
+                onChange={setPaymentAccountId}
+                value={chosenAccountId}
+              />
+            </div>
 
             {/* Paid | Reference, then the balance (client POS.pdf, 2026-12-21). */}
             <div className="space-y-2">

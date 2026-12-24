@@ -1,6 +1,5 @@
 import { db } from "@bikalpo-project/db";
 import {
-  financePaymentAccount,
   inventory,
   warehousePosCart as posCart,
   warehousePosCustomer as posCustomer,
@@ -14,6 +13,10 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { warehouseProcedure } from "../index";
+import {
+  posPaymentAccounts,
+  resolveMoneyAccount,
+} from "../services/owner-finance-accounts";
 import type { PosOwner } from "../services/owner-pos";
 import {
   createHeldCartReference,
@@ -24,10 +27,6 @@ import {
   posCartOwnerCondition,
   resolveOwnerPosSaleLines,
 } from "../services/owner-pos-store";
-import {
-  ensurePosPaymentAccount,
-  POS_PAYMENT_ACCOUNTS,
-} from "../services/owner-finance-accounts";
 import { getProductDeliveryCost } from "../services/product-delivery-cost";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
 import { postWarehousePosSaleAccounting } from "../services/warehouse-pos-accounting";
@@ -83,48 +82,9 @@ export const wholesalerPosRouter = {
     .handler(async ({ context }) => {
       const owner = warehouseOwner(context);
       const walkIn = await ensurePosWalkInCustomer(owner, owner.id);
-      // Where Cash / Bank / Online money goes: Cash on Hand, Bank Account and
-      // Online Banking come first, so the screen picks them unless the
-      // wholesaler chooses another account of that kind (client 2026-12-21).
-      await Promise.all(
-        (["cash", "bank", "online"] as const).map((method) =>
-          ensurePosPaymentAccount(db, {
-            method,
-            ownerId: owner.id,
-            ownerType: "warehouse",
-          }),
-        ),
-      );
-      const posAccountCodes = new Set<string>(
-        Object.values(POS_PAYMENT_ACCOUNTS).map((account) => account.code),
-      );
-      const accounts = await db.query.financePaymentAccount.findMany({
-        where: and(
-          eq(financePaymentAccount.ownerId, owner.id),
-          eq(financePaymentAccount.ownerType, "warehouse"),
-          eq(financePaymentAccount.isActive, true),
-        ),
-        orderBy: [
-          desc(financePaymentAccount.isDefault),
-          financePaymentAccount.name,
-        ],
-      });
       return {
         today: new Date().toISOString(),
-        paymentAccounts: [
-          ...accounts.filter((account) => posAccountCodes.has(account.code)),
-          ...accounts.filter((account) => !posAccountCodes.has(account.code)),
-        ].map((account) => ({
-          id: account.id,
-          name: account.name,
-          isDefault: account.isDefault,
-          method:
-            account.type === "cash"
-              ? ("cash" as const)
-              : account.type === "bank"
-                ? ("bank" as const)
-                : ("online" as const),
-        })),
+        paymentAccounts: await posPaymentAccounts(db, owner.id, "warehouse"),
         shop: {
           id: owner.id,
           name: context.session.user.name,
@@ -260,7 +220,8 @@ export const wholesalerPosRouter = {
     )
     .handler(async ({ context, input }) => {
       const owner = warehouseOwner(context);
-      if (input.customerId) await getOwnedPosCustomer(owner.id, input.customerId);
+      if (input.customerId)
+        await getOwnedPosCustomer(owner.id, input.customerId);
       const lines = await resolveOwnerPosSaleLines(owner, input.items);
       assertExpectedPrices(input.items, lines);
       const totals = calculateRetailerCheckout({
@@ -344,22 +305,15 @@ export const wholesalerPosRouter = {
         };
       }
 
-      const account = await db.query.financePaymentAccount.findFirst({
-        where: and(
-          eq(financePaymentAccount.id, input.paymentAccountId),
-          eq(financePaymentAccount.ownerId, owner.id),
-          eq(financePaymentAccount.ownerType, "warehouse"),
-          eq(financePaymentAccount.isActive, true),
-        ),
+      const account = await resolveMoneyAccount(db, {
+        incoming: true,
+        method: input.paymentMethod,
+        ownerId: owner.id,
+        ownerType: "warehouse",
+        paymentAccountId: input.paymentAccountId,
+      }).catch((error: Error) => {
+        throw new ORPCError("BAD_REQUEST", { message: error.message });
       });
-      if (
-        !account ||
-        account.type !== POS_PAYMENT_ACCOUNTS[input.paymentMethod].type
-      ) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Pick an active account for this payment method",
-        });
-      }
 
       const customer = input.customerId
         ? await getOwnedPosCustomer(owner.id, input.customerId)
@@ -399,8 +353,7 @@ export const wholesalerPosRouter = {
         deliveryCharge: input.deliveryCharge,
       });
       const total = totals.total;
-      const tendered =
-        Math.round((input.tenderedAmount ?? total) * 100) / 100;
+      const tendered = Math.round((input.tenderedAmount ?? total) * 100) / 100;
       const change = Math.round((tendered - total) * 100) / 100;
       if (change < 0) {
         throw new ORPCError("BAD_REQUEST", {

@@ -27,6 +27,15 @@ export type ChartAccount = {
   parentAccountId: string;
 };
 
+/** An account on the Accounts page, with what can be changed on it now. */
+export type ListedAccount = ChartAccount & {
+  edit: { details: boolean; name: boolean; type: boolean };
+  isMoneyParent: boolean;
+  isPaymentAccount: boolean;
+  /** What is on a parent itself, not on an account under it. */
+  ownAmount: number;
+};
+
 const categoryGroups: Record<AccountType, string[]> = {
   ASSET: ["Cash and Bank", "Accounts Receivable", "Inventory", "Fixed Assets"],
   LIABILITY: ["Loan", "Accounts Payable", "Tax Payable", "Salary Payable"],
@@ -69,13 +78,6 @@ const getCategoryId = (accountType: AccountType, name: string) => {
 
   return category.id;
 };
-
-export const DUMMY_PARENT_ACCOUNTS = [
-  { id: "parent-cash", name: "Main Cash Ledger" },
-  { id: "parent-bank", name: "Primary Bank Account" },
-  { id: "parent-expense", name: "General Expense Account" },
-  { id: "parent-income", name: "Sales Income Account" },
-] as const;
 
 export const DEFAULT_CHART_ACCOUNTS: ChartAccount[] = [
   {

@@ -9,7 +9,7 @@ import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { localDateString } from "../utils/date";
 import { recordManualPurchasePayment } from "./manual-purchase";
 import { moneyAccountMethod } from "./order-sale-accounting";
-import { ensurePosPaymentAccount } from "./owner-finance-accounts";
+import { resolveMoneyAccount } from "./owner-finance-accounts";
 import { postPurchaseJournal } from "./purchase-accounting";
 
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -27,6 +27,7 @@ export async function payManualSupplier(
     amount: number;
     ownerId: string;
     ownerType: "shop" | "warehouse";
+    paymentAccountId?: number | null;
     paymentMethod: "bank" | "cash" | "mobile_banking";
     purchaseId?: number;
     referenceNo?: string | null;
@@ -51,10 +52,11 @@ export async function payManualSupplier(
     );
   }
 
-  const account = await ensurePosPaymentAccount(tx, {
+  const account = await resolveMoneyAccount(tx, {
     method: moneyAccountMethod(input.paymentMethod),
     ownerId,
     ownerType,
+    paymentAccountId: input.paymentAccountId,
   });
   const bills = await tx.query.purchase.findMany({
     where: and(

@@ -524,7 +524,10 @@ async function cashAccounts(client: Client, owner: DaybookOwner) {
     );
   const cashOnHand = rows.filter(
     (row) =>
-      row.type === "cash" && normalizeAccountName(row.name) === "cash on hand",
+      row.type === "cash" &&
+      // By its code too: the owner can rename it.
+      (row.code === "1001-cash-on-hand" ||
+        normalizeAccountName(row.name) === "cash on hand"),
   );
   return { cashOnHand, rows };
 }
@@ -1172,7 +1175,7 @@ export class DayCloseError extends Error {}
 
 /**
  * Closes today: keeps the counted cash and posts the difference to
- * Discrepancy (Other Expenses), so Cash on Hand matches the drawer.
+ * Cash Over & Short, so Cash on Hand matches the drawer.
  */
 export async function closeDay(
   owner: DaybookOwner,
@@ -1240,7 +1243,7 @@ export async function closeDay(
       });
       const discrepancy = accounts.get(DISCREPANCY_ACCOUNT_CODE);
       if (!discrepancy) {
-        throw new DayCloseError("Discrepancy account was not found");
+        throw new DayCloseError("Cash Over & Short account was not found");
       }
       const cashBefore = toNumber(cash.currentBalance);
       const expenseBefore = toNumber(discrepancy.currentBalance);

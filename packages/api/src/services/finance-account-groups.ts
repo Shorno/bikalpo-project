@@ -46,6 +46,7 @@ export type AccountGroup<
 > = {
   /** The owner's money under this name; never another owner's. */
   balance: number;
+  codes: string[];
   memberIds: number[];
   name: string;
   payments: TPayment[];
@@ -137,16 +138,26 @@ export function groupFinanceAccounts<
     ]);
   }
 
+  const copiesByCode = new Map(
+    accounts
+      .filter((account) => account.ownerId !== null)
+      .map((account) => [account.code, account]),
+  );
   const groups = new Map<string, { members: TAccount[]; name: string }>();
   for (const account of accounts) {
-    // An owner can rename a shared cash or bank account for themselves; the
-    // name then lives on their payment account.
+    // An owner can change a shared account for themselves. The name of a cash
+    // or bank account is then on their payment account; any other change is on
+    // their own copy, which keeps the shared account's code.
+    const copy =
+      account.ownerId === null ? copiesByCode.get(account.code) : undefined;
     const renamed =
       account.ownerId === null
-        ? pickPrimaryPayment(paymentsByAccount.get(account.id) ?? [])?.name
+        ? (copy?.name ??
+          pickPrimaryPayment(paymentsByAccount.get(account.id) ?? [])?.name)
         : undefined;
     const name = renamed ?? account.name;
-    const key = `${account.accountType}|${normalizeAccountName(name)}`;
+    const accountType = copy?.accountType ?? account.accountType;
+    const key = `${accountType}|${normalizeAccountName(name)}`;
     const group = groups.get(key) ?? { members: [], name };
     group.members.push(account);
     groups.set(key, group);
@@ -174,6 +185,7 @@ export function groupFinanceAccounts<
       balance: payment
         ? groupPayments.reduce((sum, row) => sum + amount(row.currentBalance), 0)
         : copies.reduce((sum, row) => sum + amount(row.currentBalance), 0),
+      codes: members.map((member) => member.code),
       memberIds: members.map((member) => member.id),
       name,
       payments: groupPayments,
@@ -193,7 +205,8 @@ export function groupFinanceAccounts<
 function isCashOnHand(group: { name: string; primary: GroupableAccount }) {
   return (
     group.primary.accountType === "asset" &&
-    normalizeAccountName(group.name) === CASH_ON_HAND
+    (group.primary.code === "1001-cash-on-hand" ||
+      normalizeAccountName(group.name) === CASH_ON_HAND)
   );
 }
 
@@ -224,6 +237,36 @@ export function ledgerDescriptionValue(
     .map((part) => part.trim())
     .find((part) => part.toLowerCase().startsWith(prefix));
   return segment?.slice(prefix.length).trim() || null;
+}
+
+const ACCOUNT_LABELS = new Set([
+  "account",
+  "cash/bank",
+  "deposit account",
+  "equity account",
+  "inventory account",
+  "payment account",
+]);
+
+/**
+ * An entry's text with an account's new name. Entries find their account by
+ * the name in the text, so a rename has to be carried into the older ones.
+ */
+export function renameInDescription(
+  description: string,
+  from: string,
+  to: string,
+) {
+  return description
+    .split("|")
+    .map((part) => {
+      const [, label = "", value = ""] = /^\s*([^:]+):\s*(.*?)\s*$/.exec(part) ?? [];
+      return ACCOUNT_LABELS.has(label.toLowerCase()) &&
+        normalizeAccountName(value) === normalizeAccountName(from)
+        ? part.replace(value, () => to)
+        : part;
+    })
+    .join("|");
 }
 
 /**
@@ -257,7 +300,14 @@ const SUPPLIER_ROW = /^supplier (bill|payment)\b/i;
 export function resolveLedgerRowTargets(
   row: { description: string | null; referenceId: number; referenceType: string },
   lookup: {
-    accountById: (id: number) => { name: string; ownerId: string | null } | undefined;
+    accountById: (id: number) =>
+      | {
+          /** What this business called it, or it was called before. */
+          alsoNamed?: string[];
+          name: string;
+          ownerId: string | null;
+        }
+      | undefined;
     paymentById: (id: number) => { name: string } | undefined;
     /** Payment account id for a name, or undefined. */
     paymentIdByName: (name: string) => number | undefined;
@@ -286,7 +336,10 @@ export function resolveLedgerRowTargets(
     const namesAccount =
       accountName !== null &&
       account !== undefined &&
-      normalizeAccountName(accountName) === normalizeAccountName(account.name);
+      [account.name, ...(account.alsoNamed ?? [])].some(
+        (name) =>
+          normalizeAccountName(accountName) === normalizeAccountName(name),
+      );
     const namesPayment =
       accountName !== null &&
       payment !== undefined &&

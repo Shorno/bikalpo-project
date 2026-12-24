@@ -152,7 +152,7 @@ export function DaybookCloseDay({
             <AlertDialogTitle>Close today?</AlertDialogTitle>
             <AlertDialogDescription>
               {difference
-                ? `Cash is ${taka(Math.abs(difference))} ${difference < 0 ? "short" : "over"}. This is saved under Other Expenses, Discrepancy, and Cash on Hand becomes ${taka(amount)}.`
+                ? `Cash is ${taka(Math.abs(difference))} ${difference < 0 ? "short" : "over"}. This is saved under Cash Over & Short, and Cash on Hand becomes ${taka(amount)}.`
                 : "The counted cash matches the system."}{" "}
               A day can be closed once.
             </AlertDialogDescription>

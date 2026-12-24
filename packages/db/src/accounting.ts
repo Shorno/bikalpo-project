@@ -640,7 +640,7 @@ export const ACCOUNTING_POSTING_RULES: Record<
     description: "Returned goods reduce sales and the receivable.",
     lines: [
       {
-        accountCode: "4004-wholesale-sales",
+        accountCode: "4001-product-sales",
         amountField: "amount",
         side: "debit",
       },

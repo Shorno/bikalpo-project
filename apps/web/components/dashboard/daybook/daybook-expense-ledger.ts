@@ -7,7 +7,7 @@ export const DAYBOOK_EXPENSE_EVENT = "bikalpo:daybook-expenses-changed";
 
 export type DaybookExpenseScope = "retailer" | "warehouse";
 
-export type DaybookPaymentAccountType = "bank" | "cash";
+export type DaybookPaymentAccountType = "bank" | "cash" | "mobile_banking";
 
 export type DaybookExpenseLine = {
   amount: number;
@@ -34,21 +34,22 @@ export type DaybookExpenseEntry = {
   lines: DaybookExpenseLine[];
 };
 
+// The client's expense accounts. Depreciation and Cash Over & Short are left
+// out: no money is paid for them.
 export const DAYBOOK_EXPENSE_CATEGORIES = [
-  "Bills / Utilities",
-  "Transport & Delivery",
-  "Shop Rent",
-  "Warehouse Rent",
-  "Office Stationery & Supplies",
-  "Packaging & Shopping Bags",
   "Staff Salary",
-  "Staff Bonus & Incentives",
+  "Office Rent",
+  "Electricity Bill",
+  "Gas & Water Bill",
   "Internet & Mobile Bill",
-  "Bank Interest & Charges",
+  "Courier & Delivery Expense",
+  "Promotional & Ads",
+  "Shop Repairs",
+  "Bank Charge & Interest",
   "Cleaning & Hygiene Supplies",
-  "Equipment & Maintenance",
-  "Advertising & Promotion",
   "Refreshments & Hospitality",
+  "Security Service",
+  "License, Insurance & Govt. Fees",
   "Miscellaneous Expenses",
 ] as const;
 

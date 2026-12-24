@@ -1,11 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { CategoriesAccountActions } from "@/components/dashboard/finance/categories-account-actions";
 import type {
-  ChartAccount,
   FinanceCategory,
+  ListedAccount,
 } from "@/components/dashboard/finance/chart-of-accounts-data";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -14,33 +15,89 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 
 type CategoriesTableProps = {
-  accounts: ChartAccount[];
+  accounts: ListedAccount[];
   categories: FinanceCategory[];
-  onEditAccount: (account: ChartAccount) => void;
+  /** Search results are never folded away under their parent. */
+  isSearching: boolean;
+  onEditAccount: (account: ListedAccount) => void;
+};
+
+/** With more accounts than this under a parent, the empty ones are folded. */
+const SHOWN_UNDER_PARENT = 5;
+
+const taka = (value: number) =>
+  `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+const TYPE_LABELS: Record<ListedAccount["accountType"], string> = {
+  ASSET: "Asset",
+  COGS: "COGS",
+  EQUITY: "Equity",
+  EXPENSE: "Expense",
+  INCOME: "Income",
+  LIABILITY: "Liability",
 };
 
 export function CategoriesTable({
   accounts,
   categories,
+  isSearching,
   onEditAccount,
 }: CategoriesTableProps) {
+  const [openParents, setOpenParents] = useState<string[]>([]);
   const categoryById = new Map(
     categories.map((category) => [category.id, category]),
   );
+  const listedIds = new Set(accounts.map((account) => account.id));
+  const childrenOf = (id: string) =>
+    accounts.filter((account) => account.parentAccountId === id);
+  // Every account, with the ones under a parent right after it.
+  const parents = accounts.filter(
+    (account) => !listedIds.has(account.parentAccountId),
+  );
+
+  const row = (account: ListedAccount) => {
+    const category = categoryById.get(account.categoryId)?.name ?? "—";
+    const type = TYPE_LABELS[account.accountType];
+    const isChild = listedIds.has(account.parentAccountId);
+
+    return (
+      <TableRow key={account.id}>
+        <TableCell
+          className={cn("whitespace-normal font-medium", isChild && "pl-7")}
+        >
+          {account.name}
+          {account.amount !== 0 || account.isMoneyParent ? (
+            <span className="block font-normal text-muted-foreground text-xs tabular-nums">
+              {taka(account.amount)}
+              {account.isMoneyParent && account.ownAmount !== 0
+                ? ` · ${account.ownAmount === account.amount ? "" : `${taka(account.ownAmount)} with `}no account chosen yet`
+                : null}
+            </span>
+          ) : null}
+          <span className="block font-normal text-muted-foreground text-xs sm:hidden">
+            {type} · {category}
+          </span>
+        </TableCell>
+        <TableCell className="hidden sm:table-cell">{type}</TableCell>
+        <TableCell className="hidden sm:table-cell">{category}</TableCell>
+        <TableCell className="text-right">
+          <CategoriesAccountActions account={account} onEdit={onEditAccount} />
+        </TableCell>
+      </TableRow>
+    );
+  };
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-background">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className="w-10">
-              <Checkbox aria-label="Select all accounts" />
-            </TableHead>
             <TableHead>Name</TableHead>
-            <TableHead>Account Type</TableHead>
-            <TableHead>Category</TableHead>
+            <TableHead className="hidden sm:table-cell">Type</TableHead>
+            <TableHead className="hidden sm:table-cell">Category</TableHead>
             <TableHead className="text-right">Action</TableHead>
           </TableRow>
         </TableHeader>
@@ -48,7 +105,7 @@ export function CategoriesTable({
           {accounts.length === 0 && (
             <TableRow>
               <TableCell
-                colSpan={5}
+                colSpan={4}
                 className="h-28 text-center text-muted-foreground"
               >
                 No accounts match the current filters.
@@ -56,25 +113,43 @@ export function CategoriesTable({
             </TableRow>
           )}
 
-          {accounts.map((account) => {
-            const category = categoryById.get(account.categoryId);
+          {parents.flatMap((account) => {
+            const children = childrenOf(account.id);
+            const canFold =
+              !isSearching && children.length > SHOWN_UNDER_PARENT;
+            const isOpen = openParents.includes(account.id);
+            const shown =
+              canFold && !isOpen
+                ? children.filter((child) => child.amount !== 0)
+                : children;
 
-            return (
-              <TableRow key={account.id}>
-                <TableCell>
-                  <Checkbox aria-label={`Select ${account.name}`} />
-                </TableCell>
-                <TableCell className="font-medium">{account.name}</TableCell>
-                <TableCell>{account.accountType}</TableCell>
-                <TableCell>{category?.name ?? "Uncategorized"}</TableCell>
-                <TableCell className="text-right">
-                  <CategoriesAccountActions
-                    account={account}
-                    onEdit={onEditAccount}
-                  />
-                </TableCell>
-              </TableRow>
-            );
+            return [
+              row(account),
+              ...shown.map(row),
+              canFold ? (
+                <TableRow key={`${account.id}-fold`}>
+                  <TableCell className="py-1 pl-4" colSpan={4}>
+                    <Button
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setOpenParents((current) =>
+                          isOpen
+                            ? current.filter((id) => id !== account.id)
+                            : [...current, account.id],
+                        )
+                      }
+                      size="sm"
+                      type="button"
+                      variant="link"
+                    >
+                      {isOpen
+                        ? "Show only accounts with money"
+                        : `Show all ${children.length} under ${account.name}`}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ) : null,
+            ];
           })}
         </TableBody>
       </Table>

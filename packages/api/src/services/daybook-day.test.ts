@@ -89,7 +89,7 @@ test("day close: short cash is an expense, extra cash lowers it", () => {
   assert.equal(dayCloseDifference(1000, 1000).amount, 0);
 });
 
-test("a day close difference reads as Discrepancy, once", () => {
+test("a day close difference reads as Cash Over & Short, once", () => {
   const number = dayCloseNumber("2026-12-22");
   assert.equal(number, "CLOSE-20261222");
   const events = ledgerEvents([
@@ -98,6 +98,6 @@ test("a day close difference reads as Discrepancy, once", () => {
   ]);
   assert.deepEqual(
     events.map((event) => [event.label, event.amount, event.flow]),
-    [["Discrepancy", 50, "out"]],
+    [["Cash Over & Short", 50, "out"]],
   );
 });

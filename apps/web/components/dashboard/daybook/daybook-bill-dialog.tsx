@@ -81,7 +81,7 @@ export function DaybookBillDialog({
 }: DaybookBillDialogProps) {
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount();
+  const payment = useDaybookPaymentAccount("out");
   const { data: chart, isPending: accountsLoading } = useQuery(
     orpc.finance.getChartOfAccounts.queryOptions({ input: {} }),
   );
@@ -103,7 +103,8 @@ export function DaybookBillDialog({
     const options = new Map<string, SearchOption>();
     for (const account of chart?.accounts ?? []) {
       const key = account.name.trim().toLowerCase();
-      if (key) options.set(key, { id: account.id, name: account.name });
+      if (key && !account.isPaymentAccount)
+        options.set(key, { id: account.id, name: account.name });
     }
     return [...options.values()];
   }, [chart?.accounts]);

@@ -65,7 +65,7 @@ export function DaybookFixedAssetDialog({
 }: DaybookFixedAssetDialogProps) {
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount();
+  const payment = useDaybookPaymentAccount("out");
   const assetAccounts = useQuery(
     orpc.finance.getFixedAssetAccounts.queryOptions({ input: {} }),
   );

@@ -1,5 +1,7 @@
 import { db } from "@bikalpo-project/db";
 
+import { isSetUpPaymentAccount } from "../../services/finance-account-tree";
+
 /** Read the accounts shown in owner Settings without seeding or changing them. */
 export async function getUserFinancialAccounts(
   userId: string,
@@ -15,6 +17,8 @@ export async function getUserFinancialAccounts(
         inArray(table.type, ["bank", "mobile_banking"]),
       ),
     columns: {
+      code: true,
+      currentBalance: true,
       id: true,
       type: true,
       name: true,
@@ -29,7 +33,7 @@ export async function getUserFinancialAccounts(
       asc(table.id),
     ],
   });
-  return accounts.map((account) => ({
+  return accounts.filter(isSetUpPaymentAccount).map((account) => ({
     id: String(account.id),
     type: account.type as "bank" | "mobile_banking",
     accountName: account.name,

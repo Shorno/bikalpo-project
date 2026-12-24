@@ -127,7 +127,7 @@ function eventType(row: LedgerRow, head: string): EventType {
     return {
       flow: row.direction === "credit" ? "in" : "out",
       kind: "discrepancy",
-      label: "Discrepancy",
+      label: "Cash Over & Short",
     };
   }
   if (head.startsWith("supplier payment")) {

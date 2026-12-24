@@ -14,16 +14,11 @@ import {
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PaymentAccountPicker } from "@/components/features/finance/payment-account-picker";
 import { SupplierPayDialog } from "@/components/features/suppliers/supplier-pay-dialog";
 import { SUPPLIER_PORTALS } from "@/components/features/suppliers/supplier-portal";
+import { BackLink } from "@/components/navigation/back-link";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -43,7 +38,6 @@ import {
   PurchaseOrderDetailSkeleton,
   SUMMARY_GRID,
 } from "./purchase-order-detail-view";
-import { BackLink } from "@/components/navigation/back-link";
 
 export type ManualPurchasePortal = "shop" | "warehouse";
 
@@ -541,18 +535,17 @@ function PaymentHistory({
           <p className="text-muted-foreground">
             This purchase is cancelled. Refund what was paid, step by step.
           </p>
-          <Select value={refundAccountId} onValueChange={setRefundAccountId}>
-            <SelectTrigger className="w-full sm:w-64">
-              <SelectValue placeholder="Refund into account" />
-            </SelectTrigger>
-            <SelectContent>
-              {(accounts.data?.paymentAccounts ?? []).map((account) => (
-                <SelectItem key={account.id} value={account.id}>
-                  {account.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <PaymentAccountPicker
+            accounts={(accounts.data?.paymentAccounts ?? []).filter(
+              (account) => !account.isParent,
+            )}
+            aria-label="Refund into account"
+            className="sm:w-64"
+            loading={accounts.isPending}
+            method="any"
+            onChange={setRefundAccountId}
+            value={refundAccountId}
+          />
         </div>
       ) : null}
       {paymentHistory.length === 0 ? (

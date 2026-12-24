@@ -1063,7 +1063,7 @@ export const customerPagesRouter = {
           .regex(/^\d{4}-\d{2}-\d{2}$/)
           .optional()
           .nullable(),
-        paymentMethod: z.enum(["cash", "bank"]),
+        paymentMethod: z.enum(["cash", "bank", "mobile_banking"]),
       }),
     )
     .handler(async ({ context, input }) => {

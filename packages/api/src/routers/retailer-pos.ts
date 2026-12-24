@@ -45,7 +45,10 @@ import {
   posCartOwnerCondition,
   resolveOwnerPosSaleLines,
 } from "../services/owner-pos-store";
-import { ensurePosPaymentAccount } from "../services/owner-finance-accounts";
+import {
+  posPaymentAccounts,
+  resolveMoneyAccount,
+} from "../services/owner-finance-accounts";
 import { getProductDeliveryCost } from "../services/product-delivery-cost";
 import { evaluateRetailerOffer } from "../services/retailer-offer-engine";
 import { invoiceBalances } from "../services/invoice-balance";
@@ -205,6 +208,7 @@ export const retailerPosRouter = {
       const walkIn = await ensurePosWalkInCustomer(owner, owner.id);
       return {
         today: new Date().toISOString(),
+        paymentAccounts: await posPaymentAccounts(db, owner.id, "shop"),
         shop: {
           id: owner.id,
           name: context.session.user.shopName || context.session.user.name,
@@ -694,6 +698,8 @@ export const retailerPosRouter = {
       z.object({
         checkoutRequestId: z.string().trim().min(8).max(80),
         customerId: z.number().int().positive().optional(),
+        /** Which bank or mobile account the money went into. */
+        paymentAccountId: z.number().int().positive().optional(),
         paymentMethod: paymentMethodSchema,
         tenderedAmount: z.number().nonnegative(),
         transactionRef: z.string().trim().max(100).optional(),
@@ -895,12 +901,16 @@ export const retailerPosRouter = {
           });
         }
         if (totals.paid > 0) {
-          // Cash, Bank and Online go to Cash on Hand, Bank Account and Online
-          // Banking in Finance (client 2026-12-21, item 23).
-          const account = await ensurePosPaymentAccount(tx, {
+          // Cash goes to Cash on Hand; bank and online money to the bank or
+          // mobile account that was picked (client's Finance.pdf part 6).
+          const account = await resolveMoneyAccount(tx, {
+            incoming: true,
             method: input.paymentMethod,
             ownerId: owner.id,
             ownerType: "shop",
+            paymentAccountId: input.paymentAccountId,
+          }).catch((error: Error) => {
+            throw new ORPCError("BAD_REQUEST", { message: error.message });
           });
           await tx.insert(posPayment).values({
             saleId: created.id,

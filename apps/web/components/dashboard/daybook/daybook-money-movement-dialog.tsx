@@ -128,7 +128,7 @@ export function DaybookMoneyMovementDialog({
   const text = TEXT[type];
   const form = useDaybookMessage();
   const refresh = useDaybookRefresh();
-  const payment = useDaybookPaymentAccount();
+  const payment = useDaybookPaymentAccount(type === "money_in" ? "in" : "out");
   const { data: chartAccountsData, isPending: accountsLoading } = useQuery(
     orpc.finance.getChartOfAccounts.queryOptions({ input: {} }),
   );
@@ -160,7 +160,10 @@ export function DaybookMoneyMovementDialog({
         (type === "money_in" &&
           (account.accountType === "EXPENSE" ||
             account.accountType === "COGS")) ||
-        (type === "money_out" && account.accountType === "INCOME")
+        (type === "money_out" && account.accountType === "INCOME") ||
+        // A bank transfer names the bank, not the banks' total.
+        (account.isMoneyParent &&
+          (type === "money_out" || account.ownAmount === 0))
       ) {
         continue;
       }
