@@ -334,7 +334,7 @@ export default function LedgerPage() {
             <DialogDescription>
               {selectedTransaction?.editable === false
                 ? "This system-generated accounting entry is read-only."
-                : "Edit the amount or delete this transaction from the ledger."}
+                : "Edit the amount or delete this entry. Both of its accounts change together."}
             </DialogDescription>
           </DialogHeader>
           {selectedTransaction ? (

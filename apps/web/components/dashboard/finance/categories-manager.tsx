@@ -189,7 +189,6 @@ export function CategoriesManager() {
   const handleUpdateAccount = (account: ChartAccount) => {
     updateAccountMutation.mutate({
       accountType: account.accountType,
-      amount: account.amount,
       categoryId: account.categoryId,
       description: account.description,
       id: account.id,

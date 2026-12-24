@@ -111,6 +111,8 @@ export async function postOwnerJournal(
   tx: any,
   input: {
     actorId?: string | null;
+    /** Money that already left may take an account below zero. */
+    allowNegativeMoney?: boolean;
     journalNumber: string;
     lines: PurchasePostingLine[];
     memo: string;
@@ -182,7 +184,7 @@ export async function postOwnerJournal(
       .where(
         and(
           eq(financePaymentAccount.id, paymentAccount.id),
-          delta >= 0
+          delta >= 0 || input.allowNegativeMoney
             ? sql`true`
             : sql`${financePaymentAccount.currentBalance}::numeric >= ${Math.abs(delta)}`,
         ),

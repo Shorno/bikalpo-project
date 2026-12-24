@@ -31,6 +31,7 @@ import {
   computeInvoiceLineLeft,
   invoiceIdsLeftToReturn,
 } from "./buyer-return-qty";
+import { bookPurchaseReturn } from "./order-purchase-accounting";
 import { bookSaleReturn } from "./order-sale-accounting";
 import { BUYER_CANCELLED_NOTE, returnNumber } from "./owner-returns";
 import { appendPurchaseInventoryMovement } from "./purchase-history";
@@ -1297,6 +1298,7 @@ export async function settleBuyerReturnRequest(input: {
       })
       .where(eq(orderReturn.id, input.returnId));
     await bookSaleReturn(tx, input.returnId);
+    await bookPurchaseReturn(tx, input.returnId);
   });
 
   return { success: true };

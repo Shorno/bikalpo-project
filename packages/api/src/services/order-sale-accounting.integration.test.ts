@@ -13,6 +13,12 @@ import {
 import { eq, inArray } from "drizzle-orm";
 import { recordHandoverPayment } from "./handover-payment";
 import {
+	bookInvoicePurchase,
+	bookPaymentTakenBySeller,
+	bookPurchaseReturn,
+	deliveriesAreBooked,
+} from "./order-purchase-accounting";
+import {
 	bookInvoiceSale,
 	bookOrderPayment,
 	bookSaleReturn,
@@ -38,6 +44,7 @@ test(
 						id,
 						email: `${id}@example.test`,
 						name: id,
+						role: id === buyerId ? ("shop_owner" as const) : ("warehouse" as const),
 					})),
 				);
 				const [parent] = await tx
@@ -66,11 +73,11 @@ test(
 					})
 					.returning();
 
-				const totals = async () => {
+				const totals = async (ownerId = sellerId) => {
 					const entries = await tx
 						.select({ id: journalEntry.id })
 						.from(journalEntry)
-						.where(eq(journalEntry.ownerId, sellerId));
+						.where(eq(journalEntry.ownerId, ownerId));
 					const sums: Record<string, number> = {};
 					if (entries.length === 0) return sums;
 					const lines = await tx
@@ -92,20 +99,26 @@ test(
 				};
 
 				await bookInvoiceSale(tx, bill!.id);
+				await bookInvoicePurchase(tx, bill!.id);
 				assert.deepEqual(await totals(), {}, "not delivered: no sale yet");
+				assert.deepEqual(await totals(buyerId), {}, "nor a purchase");
+				assert.equal(await deliveriesAreBooked(tx, parent!.id), false);
 
 				await tx
 					.update(invoice)
 					.set({ deliveredAt: new Date(), deliveryStatus: "delivered" })
 					.where(eq(invoice.id, bill!.id));
-				const pay = () =>
-					bookOrderPayment(tx, {
-						source: { kind: "payment", id: 2_000_000_001 },
-						order: parent!,
-						amount: 400,
-						paidAt: new Date(),
-						method: "bank",
-					});
+				const money = {
+					source: { kind: "payment" as const, id: 2_000_000_001 },
+					order: parent!,
+					amount: 400,
+					paidAt: new Date(),
+					method: "bank",
+				};
+				const pay = async () => {
+					await bookOrderPayment(tx, money);
+					await bookPaymentTakenBySeller(tx, money);
+				};
 				const [back] = await tx
 					.insert(orderReturn)
 					.values({
@@ -123,14 +136,24 @@ test(
 				// Twice: the second time changes nothing.
 				for (let time = 0; time < 2; time += 1) {
 					await bookInvoiceSale(tx, bill!.id);
+					await bookInvoicePurchase(tx, bill!.id);
 					await pay();
 					await bookSaleReturn(tx, back!.id);
+					await bookPurchaseReturn(tx, back!.id);
 				}
 				assert.deepEqual(await totals(), {
 					"Bank Account": 400,
 					"Customer Receivable": 500,
 					"Wholesale Sales": -900,
 				});
+
+				// The buyer owes what the seller is waiting for.
+				assert.deepEqual(await totals(buyerId), {
+					"Bank Account": -400,
+					"Product Inventory": 900,
+					"Supplier Payable": -500,
+				});
+				assert.equal(await deliveriesAreBooked(tx, parent!.id), true);
 
 				// The same for a retailer's sale to a consumer, in the shop's books.
 				await tx
@@ -161,6 +184,7 @@ test(
 				// Twice: the second time changes nothing.
 				for (let time = 0; time < 2; time += 1) {
 					await bookInvoiceSale(tx, consumerBill!.id);
+					await bookInvoicePurchase(tx, consumerBill!.id);
 					await recordHandoverPayment(tx, {
 						shopId: sellerId,
 						invoiceId: consumerBill!.id,
@@ -173,6 +197,11 @@ test(
 					"Retail Sales": -350,
 					"Wholesale Sales": -900,
 				});
+				assert.equal(
+					(await totals(buyerId))["Product Inventory"],
+					900,
+					"a consumer keeps no books",
+				);
 				const [paid] = await tx
 					.select()
 					.from(invoice)

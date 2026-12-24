@@ -115,7 +115,7 @@ Do this **after item 10**. Before that, income would show only POS and manual en
 
 ## Needed from Rony
 1. ~~The Consumer file.~~ Received 2026-12-24. It has the finance designs, including all five Reports (item 12), and My Orders: item 8 still has to be compared with it.
-2. **The finance corrections** he said he would send after the meeting. They may change items 4 and 7.
+2. ~~The finance corrections.~~ `Finance.pdf`, compared 2026-12-24: [finance-pdf-check-2026-12-24.md](finance-pdf-check-2026-12-24.md).
 
 ## Open questions
 - Item 4: Income and Expenses are not on Rony's list. Remove only the links and keep the working Expenses pages? (Suggested: yes.)

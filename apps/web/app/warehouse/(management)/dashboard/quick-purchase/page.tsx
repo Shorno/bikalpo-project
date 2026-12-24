@@ -652,7 +652,7 @@ export default function WarehouseQuickPurchasePage() {
           paymentMethod: mapPaymentMethodForSupplier(paymentMethod),
           referenceNo: referenceNo || undefined,
           note: `Partial payment against quick purchase. ${paymentLabel} via ${accountLabel}.`,
-          ownerType: "warehouse",
+          purchaseId: purchaseResult.purchase?.id,
         });
       }
 

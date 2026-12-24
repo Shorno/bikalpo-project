@@ -8,6 +8,7 @@ import {
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { bookPaymentTakenBySeller } from "./order-purchase-accounting";
 import { bookOrderPayment, bookPosDuePayment } from "./order-sale-accounting";
 import { appendOrderPurchaseEvent } from "./purchase-history";
 import {
@@ -257,6 +258,14 @@ export async function payCustomerOrder(
     amount,
     paidAt: completedAt,
     paymentAccountId: input.paymentAccountId,
+    reference,
+  });
+  await bookPaymentTakenBySeller(tx, {
+    source: { kind: "payment", id: created.id },
+    order: found,
+    amount,
+    paidAt: completedAt,
+    method: input.paymentMethod,
     reference,
   });
 

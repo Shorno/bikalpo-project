@@ -1,5 +1,6 @@
 import { invoice, order, orderItem } from "@bikalpo-project/db/schema";
 import { eq } from "drizzle-orm";
+import { bookInvoicePurchase } from "../../services/order-purchase-accounting";
 import { bookInvoiceSale } from "../../services/order-sale-accounting";
 import { convertB2bOrderToRetailInventory } from "./b2b-conversion";
 import { consumeB2bOrderReservations } from "./b2b-inventory-movement";
@@ -79,8 +80,10 @@ export async function syncOrderFromDeliveredInvoice(
         matchedItem.deliveredQty = nextDeliveredQty;
     }
 
-    // The seller's sale reaches Finance the moment it is delivered.
+    // The seller's sale and the buyer's purchase reach Finance the moment it
+    // is delivered.
     await bookInvoiceSale(tx, invoiceId);
+    await bookInvoicePurchase(tx, invoiceId);
 
     return settleOrderProgress(tx, deliveredInvoice.order, options);
 }

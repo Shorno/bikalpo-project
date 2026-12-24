@@ -1,5 +1,5 @@
 import { db } from "@bikalpo-project/db";
-import { financialLedger, supplier } from "@bikalpo-project/db/schema";
+import { supplier } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, gt } from "drizzle-orm";
 import { z } from "zod";
@@ -9,10 +9,14 @@ import { shopOrWarehousePermissionProcedure } from "../index";
 const payablePermission = (action: "view" | "create" | "update") =>
   shopOrWarehousePermissionProcedure("shop_payables", action, "purchase");
 
+import {
+  listManualSupplierPayments,
+  payManualSupplier,
+} from "../services/manual-supplier-pay";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
 export const supplierPaymentRouter = {
-  /** Pay a supplier — reduces currentPayable + creates ledger entry */
+  /** Pay a supplier: the money leaves Cash or Bank and the due goes down. */
   paySupplier: payablePermission("update")
     .route({
       method: "POST",
@@ -28,65 +32,46 @@ export const supplierPaymentRouter = {
         paymentMethod: z.enum(["cash", "bank", "mobile_banking"]),
         referenceNo: z.string().max(100).optional().nullable(),
         note: z.string().optional().nullable(),
-        ownerType: z.enum(["warehouse", "shop", "restaurant"]),
+        /** Pay this purchase only; the oldest bills first when absent. */
+        purchaseId: z.number().int().positive().optional(),
       }),
     )
     .handler(async ({ context, input }) => {
-      const amount = parseFloat(input.amount);
-      if (isNaN(amount) || amount <= 0) {
+      const amount = Number(input.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Amount must be greater than 0",
         });
       }
-
-      const { ownerId } = shopOrWarehouseOwnerScope(
+      const { ownerId, ownerType } = shopOrWarehouseOwnerScope(
         context.session.user,
         "purchase",
       );
-
-      // Verify supplier exists and belongs to this shop or warehouse
-      const sup = await db.query.supplier.findFirst({
-        where: and(
-          eq(supplier.id, input.supplierId),
-          eq(supplier.addedBy, ownerId),
-        ),
-      });
-      if (!sup)
-        throw new ORPCError("NOT_FOUND", { message: "Supplier not found" });
-
-      const currentPayable = parseFloat(sup.currentPayable);
-      if (amount > currentPayable) {
+      try {
+        const paid = await db.transaction((tx) =>
+          payManualSupplier(tx, {
+            actorId: context.session.user.id,
+            amount,
+            ownerId,
+            ownerType,
+            paymentMethod: input.paymentMethod,
+            purchaseId: input.purchaseId,
+            referenceNo: input.referenceNo,
+            supplierId: input.supplierId,
+          }),
+        );
+        return {
+          message: `৳${amount.toLocaleString("en-US")} paid to ${paid.supplierName} from ${paid.accountName}`,
+          newPayable: paid.newPayable.toFixed(2),
+        };
+      } catch (error) {
         throw new ORPCError("BAD_REQUEST", {
-          message: `Payment amount (৳${amount}) exceeds outstanding payable (৳${currentPayable})`,
+          message: error instanceof Error ? error.message : "Payment failed",
         });
       }
-
-      // Reduce supplier payable
-      const newPayable = (currentPayable - amount).toFixed(2);
-      await db
-        .update(supplier)
-        .set({ currentPayable: newPayable, updatedAt: new Date() })
-        .where(eq(supplier.id, input.supplierId));
-
-      // Create ledger entry (debit = cash going out to pay supplier)
-      await db.insert(financialLedger).values({
-        entryType: "supplier_payment",
-        amount: input.amount,
-        direction: "debit",
-        referenceType: "supplier_payment",
-        referenceId: input.supplierId,
-        description: `Supplier payment: ${sup.name} — ৳${amount} (${input.paymentMethod})`,
-        ownerId,
-        ownerType: input.ownerType,
-      });
-
-      return {
-        message: `Payment of ৳${amount} to ${sup.name} recorded. New payable: ৳${newPayable}`,
-        newPayable,
-      };
     }),
 
-  /** Get payment history for a supplier (from ledger) */
+  /** Every payment made to a supplier, newest first */
   getSupplierLedger: payablePermission("view")
     .route({
       method: "POST",
@@ -95,19 +80,13 @@ export const supplierPaymentRouter = {
       summary: "Supplier payment ledger",
     })
     .input(z.object({ supplierId: z.number().int() }))
-    .handler(async ({ context, input }) => {
-      return db.query.financialLedger.findMany({
-        where: and(
-          eq(
-            financialLedger.ownerId,
-            shopOrWarehouseOwnerScope(context.session.user, "purchase").ownerId,
-          ),
-          eq(financialLedger.referenceType, "supplier_payment"),
-          eq(financialLedger.referenceId, input.supplierId),
-        ),
-        orderBy: [desc(financialLedger.createdAt)],
-      });
-    }),
+    .handler(async ({ context, input }) =>
+      listManualSupplierPayments(db, {
+        ownerId: shopOrWarehouseOwnerScope(context.session.user, "purchase")
+          .ownerId,
+        supplierId: input.supplierId,
+      }),
+    ),
 
   /** Get total outstanding payables across all suppliers */
   getPayableSummary: payablePermission("view")

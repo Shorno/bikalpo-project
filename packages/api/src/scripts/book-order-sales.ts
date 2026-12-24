@@ -1,7 +1,8 @@
 /**
  * Books the order sales of wholesalers and retailers that were delivered,
  * paid or returned before Finance recorded them by itself (client 2026-12-23,
- * item 10). A consumer order completed with no payment recorded stays due.
+ * item 10), and the buyers' purchases of them (Finance.pdf, 2026-12-24).
+ * A consumer order completed with no payment recorded stays due.
  *
  *   bun --env-file=../../apps/server/.env src/scripts/book-order-sales.ts
  *
@@ -18,6 +19,11 @@ import {
 } from "@bikalpo-project/db/schema";
 import { and, asc, eq, gt, isNotNull, or } from "drizzle-orm";
 import { recordHandoverPayment } from "../services/handover-payment";
+import {
+	bookInvoicePurchase,
+	bookPaymentTakenBySeller,
+	bookPurchaseReturn,
+} from "../services/order-purchase-accounting";
 import {
 	bookInvoiceSale,
 	bookOrderPayment,
@@ -103,7 +109,10 @@ const [sales, payments, collections, riders, returns] = await Promise.all([
 ]);
 
 await db.transaction(async (tx) => {
-	for (const row of sales) await bookInvoiceSale(tx, row.id);
+	for (const row of sales) {
+		await bookInvoiceSale(tx, row.id);
+		await bookInvoicePurchase(tx, row.id);
+	}
 	for (const row of payments) {
 		// A cash-on-delivery settlement covers what was already collected.
 		const settlement = row.payment.idempotencyKey?.endsWith(":cod-receipt");
@@ -121,28 +130,56 @@ await db.transaction(async (tx) => {
 					: null,
 			reference: row.payment.referenceNo,
 		});
+		// The buyer's own payments are in its books since it made them.
+		if (row.payment.paymentProvider !== "seller_manual") continue;
+		await bookPaymentTakenBySeller(tx, {
+			source: { kind: "payment", id: row.payment.id },
+			order: row.order,
+			amount: Number(row.payment.amount),
+			paidAt: row.payment.completedAt ?? row.payment.createdAt,
+			method: row.payment.paymentMethod,
+			reference: row.payment.referenceNo,
+		});
 	}
+	// An earlier cash-on-delivery settlement put its whole due in the buyer's
+	// books, so what was collected before it is in there already.
+	const settledOnReceipt = new Set(
+		payments
+			.filter((row) => row.payment.idempotencyKey?.endsWith(":cod-receipt"))
+			.map((row) => row.order.id),
+	);
 	for (const item of collections) {
-		await bookOrderPayment(tx, {
-			source: { kind: "collection", id: item.row.id },
+		const taken = {
+			source: { kind: "collection" as const, id: item.row.id },
 			order: item.order,
 			amount: Number(item.row.amount),
 			paidAt: item.row.createdAt,
 			method: item.row.paymentMethod,
 			reference: item.invoiceNumber,
-		});
+		};
+		await bookOrderPayment(tx, taken);
+		if (!settledOnReceipt.has(item.order.id)) {
+			await bookPaymentTakenBySeller(tx, taken);
+		}
 	}
 	for (const item of riders) {
-		await bookOrderPayment(tx, {
-			source: { kind: "rider", id: item.row.id },
+		const taken = {
+			source: { kind: "rider" as const, id: item.row.id },
 			order: item.order,
 			amount: Number(item.row.amountCollected),
 			paidAt: item.row.deliveredAt ?? item.row.createdAt,
 			method: item.row.paymentMethod,
 			reference: item.invoiceNumber,
-		});
+		};
+		await bookOrderPayment(tx, taken);
+		if (!settledOnReceipt.has(item.order.id)) {
+			await bookPaymentTakenBySeller(tx, taken);
+		}
 	}
-	for (const row of returns) await bookSaleReturn(tx, row.id);
+	for (const row of returns) {
+		await bookSaleReturn(tx, row.id);
+		await bookPurchaseReturn(tx, row.id);
+	}
 });
 
 console.log(

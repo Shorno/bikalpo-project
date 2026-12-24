@@ -69,19 +69,22 @@ export async function recordPurchaseSettlement(
     .returning();
   if (!created) throw new Error("Purchase settlement could not be recorded");
 
-  await postPurchaseJournal(tx, {
-    actorId: input.actorId,
-    amount,
-    idempotencyKey: `purchase-payment:${created.id}:completed`,
-    memo: `COD purchase payment for ${purchaseOrder.orderNumber}`,
-    ownerId: input.ownerId,
-    ownerType: input.ownerType,
-    paymentAccountId,
-    sourceId: String(created.id),
-    sourceType: "payment",
-    transactionDate: localDateString(input.completedAt),
-    transactionType: "supplier_payment",
-  });
+  // What the supplier already took on it is in both books by itself.
+  const collected = await collectedOnOrder(tx, input.orderId);
+  if (amount > collected)
+    await postPurchaseJournal(tx, {
+      actorId: input.actorId,
+      amount: money(amount - collected),
+      idempotencyKey: `purchase-payment:${created.id}:completed`,
+      memo: `COD purchase payment for ${purchaseOrder.orderNumber}`,
+      ownerId: input.ownerId,
+      ownerType: input.ownerType,
+      paymentAccountId,
+      sourceId: String(created.id),
+      sourceType: "payment",
+      transactionDate: localDateString(input.completedAt),
+      transactionType: "supplier_payment",
+    });
 
   const paidAmount = money(Number(purchaseOrder.paidAmount) + amount);
   const dueAmount = money(Math.max(0, dueBefore - amount));
@@ -106,7 +109,7 @@ export async function recordPurchaseSettlement(
   await bookOrderPayment(tx, {
     source: { kind: "payment", id: created.id },
     order: purchaseOrder,
-    amount: amount - (await collectedOnOrder(tx, input.orderId)),
+    amount: amount - collected,
     paidAt: input.completedAt,
     method: input.paymentMethod ?? "cash",
   });

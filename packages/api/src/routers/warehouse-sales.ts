@@ -20,6 +20,7 @@ import {
 	bookPosDuePayment,
 	moneyAccountMethod,
 } from "../services/order-sale-accounting";
+import { bookPaymentTakenBySeller } from "../services/order-purchase-accounting";
 import { ensurePosPaymentAccount } from "../services/owner-finance-accounts";
 import {
 	formatMethod,
@@ -765,14 +766,16 @@ export const warehouseSalesRouter = {
 						collectedById: warehouseId,
 					})
 					.returning({ id: warehouseDueCollection.id });
-				await bookOrderPayment(tx, {
-					source: { kind: "collection", id: created!.id },
+				const taken = {
+					source: { kind: "collection" as const, id: created!.id },
 					order: parentOrder,
 					amount: input.amount,
 					paidAt: new Date(),
 					method: input.paymentMethod,
 					reference: invoiceData.invoiceNumber,
-				});
+				};
+				await bookOrderPayment(tx, taken);
+				await bookPaymentTakenBySeller(tx, taken);
 
 				// If fully paid, update invoice payment status
 				if (newDue <= 0) {

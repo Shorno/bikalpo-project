@@ -29,7 +29,7 @@ export default function WarehousePayablePage() {
   const handlePay = (e: React.FormEvent) => {
     e.preventDefault();
     if (!payForm.amount || payingSupplierId === null) return;
-    payMutation.mutate({ supplierId: payingSupplierId, amount: payForm.amount, paymentMethod: payForm.paymentMethod, referenceNo: payForm.referenceNo || undefined, note: payForm.note || undefined, ownerType: "warehouse" });
+    payMutation.mutate({ supplierId: payingSupplierId, amount: payForm.amount, paymentMethod: payForm.paymentMethod, referenceNo: payForm.referenceNo || undefined, note: payForm.note || undefined });
   };
 
   const suppliers = summary?.suppliers ?? [];

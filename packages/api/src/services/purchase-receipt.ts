@@ -8,6 +8,7 @@ import {
 } from "@bikalpo-project/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { localDateString } from "../utils/date";
+import { deliveriesAreBooked } from "./order-purchase-accounting";
 import { postPurchaseJournal } from "./purchase-accounting";
 import {
   appendOrderPurchaseEvent,
@@ -167,7 +168,9 @@ export async function recognizePlatformPurchaseReceipt(
     });
   }
 
-  if (receiptPosting.receiptValue > 0) {
+  // Booked when it was delivered, for the whole invoice.
+  const booked = await deliveriesAreBooked(tx, input.orderId);
+  if (!booked && receiptPosting.receiptValue > 0) {
     await postPurchaseJournal(tx, {
       actorId: input.actorId,
       amount: receiptPosting.receiptValue,
@@ -181,7 +184,7 @@ export async function recognizePlatformPurchaseReceipt(
       transactionType: "purchase_receipt",
     });
   }
-  if (receiptPosting.advanceApplied > 0) {
+  if (!booked && receiptPosting.advanceApplied > 0) {
     await postPurchaseJournal(tx, {
       actorId: input.actorId,
       amount: receiptPosting.advanceApplied,
@@ -238,7 +241,7 @@ export async function recognizePlatformPurchaseReceipt(
     ownerId: input.ownerId,
     reference: purchaseOrder.orderNumber,
   });
-  if (receiptPosting.advanceApplied > 0) {
+  if (!booked && receiptPosting.advanceApplied > 0) {
     await appendOrderPurchaseEvent(tx, {
       actorId: input.actorId,
       amount: receiptPosting.advanceApplied,

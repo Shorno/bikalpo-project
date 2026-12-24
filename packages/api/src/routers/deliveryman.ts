@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import { adminProcedure, deliverymanProcedure, fulfillmentManagerProcedure, protectedProcedure, warehouseOrAdminProcedure } from "../index";
 import { recordHandoverPayment } from "../services/handover-payment";
+import { bookPaymentTakenBySeller } from "../services/order-purchase-accounting";
 import { bookOrderPayment } from "../services/order-sale-accounting";
 import { markOrderCartonsDispatched } from "./helpers/b2b-inventory-movement";
 import {
@@ -712,14 +713,16 @@ export const deliverymanRouter = {
                     });
                 }
                 if (deliveryInv.invoice?.order && input.amountCollected) {
-                    await bookOrderPayment(tx, {
-                        source: { kind: "rider", id: deliveryInv.id },
+                    const taken = {
+                        source: { kind: "rider" as const, id: deliveryInv.id },
                         order: deliveryInv.invoice.order,
                         amount: input.amountCollected,
                         paidAt: new Date(),
                         method: input.paymentMethod,
                         reference: deliveryInv.invoice.invoiceNumber,
-                    });
+                    };
+                    await bookOrderPayment(tx, taken);
+                    await bookPaymentTakenBySeller(tx, taken);
                 }
                 if (
                     deliveryInv.invoice?.order?.orderType === "b2c" &&

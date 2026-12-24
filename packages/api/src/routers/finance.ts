@@ -29,7 +29,6 @@ import {
   ilike,
   inArray,
   isNull,
-  lte,
   or,
   sql,
 } from "drizzle-orm";
@@ -44,6 +43,13 @@ import {
   resolveLedgerRowTargets,
   uniquePaymentAccounts,
 } from "../services/finance-account-groups";
+import {
+  carrySharedDetails,
+  findLedgerEntry,
+  hasPartnerRows,
+  isEditableLedgerRow,
+  ledgerEntryAmounts,
+} from "../services/ledger-entry";
 import { findOwnerAccountCopy } from "../services/owner-finance-accounts";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 import {
@@ -528,6 +534,79 @@ async function resolveLedgerBalanceTargets(input: {
       paymentIds.has(account.id),
     ),
   };
+}
+
+type LedgerRow = typeof financialLedger.$inferSelect;
+
+/**
+ * The whole entry of a row, so both its sides change together; null for a row
+ * that is an entry by itself. Rows that can't be changed by hand are refused.
+ */
+async function loadLedgerEntry(row: LedgerRow) {
+  if (!isEditableLedgerRow(row.description)) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "This entry also changed another account, so it can't be edited here. Correct it with a new Money In or Money Out.",
+    });
+  }
+  if (!hasPartnerRows(row.description)) return null;
+
+  const around = await db.query.financialLedger.findMany({
+    where: (table, { and: andFn, between, eq: eqFn }) =>
+      andFn(
+        eqFn(table.ownerId, row.ownerId),
+        eqFn(table.ownerType, row.ownerType),
+        between(table.id, row.id - 100, row.id + 100),
+      ),
+  });
+  const entry = findLedgerEntry(around, row.id);
+  if (!entry) {
+    throw new ORPCError("BAD_REQUEST", {
+      message:
+        "The other side of this entry was not found, so it can't be changed. Correct it with a new Money In or Money Out.",
+    });
+  }
+  return entry;
+}
+
+/** Adds `delta` of a row's amount to every balance the row counts in. */
+async function moveLedgerRowBalances(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  row: LedgerRow,
+  delta: number,
+) {
+  if (delta === 0) return;
+  const targets = await resolveLedgerBalanceTargets(row);
+  for (const account of targets.paymentTargets) {
+    const signed = signedLedgerAmount({
+      amount: delta,
+      direction: row.direction,
+      isPaymentAccount: true,
+    });
+    await tx
+      .update(financePaymentAccount)
+      .set({
+        currentBalance: sql`${financePaymentAccount.currentBalance}::numeric + ${signed}`,
+        updatedAt: new Date(),
+      })
+      .where(eq(financePaymentAccount.id, account.id));
+  }
+  for (const account of targets.financeTargets) {
+    const signed = signedLedgerAmount({
+      accountType: account.accountType,
+      amount: delta,
+      direction: row.direction,
+      isPaymentAccount: false,
+      normalBalance: account.normalBalance,
+    });
+    await tx
+      .update(financeAccount)
+      .set({
+        currentBalance: sql`${financeAccount.currentBalance}::numeric + ${signed}`,
+        updatedAt: new Date(),
+      })
+      .where(eq(financeAccount.id, account.id));
+  }
 }
 
 function signedLedgerAmount(input: {
@@ -3159,13 +3238,14 @@ export const financeRouter = {
               eqFn(table.ownerType, ownerType),
             ),
         }),
+        // Entries after the period too: they are taken off today's balance to
+        // get the balance on the period's last day.
         db.query.financialLedger.findMany({
-          where: (table, { and: andFn, eq: eqFn, gte: gteFn, lte: lteFn }) =>
+          where: (table, { and: andFn, eq: eqFn, gte: gteFn }) =>
             andFn(
               eqFn(table.ownerId, ownerId),
               eqFn(table.ownerType, ownerType),
               gteFn(table.createdAt, startDateTime),
-              lteFn(table.createdAt, endDateTime),
             ),
           orderBy: (table, { asc: ascFn }) => [
             ascFn(table.createdAt),
@@ -3196,7 +3276,6 @@ export const financeRouter = {
               eq(journalEntry.ownerType, ownerType),
               eq(journalEntry.status, "posted"),
               gte(journalEntry.transactionDate, input.startDate),
-              lte(journalEntry.transactionDate, input.endDate),
             ),
           )
           .orderBy(
@@ -3303,7 +3382,7 @@ export const financeRouter = {
               referenceType: row.referenceType,
             }),
             direction: row.direction,
-            editable: true,
+            editable: isEditableLedgerRow(row.description),
             id: row.id,
             referenceId: row.referenceId,
             referenceType: row.referenceType,
@@ -3363,14 +3442,13 @@ export const financeRouter = {
               left.createdAt.getTime() - right.createdAt.getTime() ||
               left.id - right.id,
           );
-          const currentBalance = group.balance;
-          const periodMovement = rows.reduce(
-            (sum, row) => sum + parseMoney(row.signedAmount),
-            0,
-          );
-          const openingBalance = currentBalance - periodMovement;
+          const movement = (list: typeof rows) =>
+            list.reduce((sum, row) => sum + parseMoney(row.signedAmount), 0);
+          const periodRows = rows.filter((row) => row.createdAt <= endDateTime);
+          const openingBalance = group.balance - movement(rows);
+          const closingBalance = openingBalance + movement(periodRows);
           let runningBalance = openingBalance;
-          const transactions = rows.map((row) => {
+          const transactions = periodRows.map((row) => {
             runningBalance += parseMoney(row.signedAmount);
 
             return {
@@ -3381,7 +3459,7 @@ export const financeRouter = {
 
           return {
             accountType: toUiAccountType(account.accountType),
-            balance: toMoney(currentBalance),
+            balance: toMoney(closingBalance),
             category: account.categoryName,
             id: String(account.id),
             memberIds: group.memberIds,
@@ -3400,7 +3478,9 @@ export const financeRouter = {
           }
 
           return (
-            parseMoney(account.balance) !== 0 || account.transactions.length > 0
+            parseMoney(account.balance) !== 0 ||
+            parseMoney(account.openingBalance) !== 0 ||
+            account.transactions.length > 0
           );
         })
         .map(({ memberIds: _memberIds, ...account }) => account);
@@ -3461,86 +3541,71 @@ export const financeRouter = {
         });
       }
 
-      const previousAmount = parseMoney(row.amount);
-      const delta = nextAmount - previousAmount;
-      const targets = await resolveLedgerBalanceTargets({
-        description: row.description,
-        ownerId,
-        ownerType,
-        referenceId: row.referenceId,
-        referenceType: row.referenceType,
-      });
+      const entry = await loadLedgerEntry(row);
+      const amounts = entry
+        ? ledgerEntryAmounts(entry, row.id, nextAmount)
+        : new Map([[row.id, nextAmount]]);
 
+      if (!amounts) {
+        throw new ORPCError("BAD_REQUEST", {
+          message:
+            "This entry has several lines. Change the amount on one of its lines instead.",
+        });
+      }
+
+      const description = input.description?.trim();
       await db.transaction(async (tx) => {
-        for (const account of targets.paymentTargets) {
-          const signedDelta = signedLedgerAmount({
-            amount: delta,
-            direction: row.direction,
-            isPaymentAccount: true,
-          });
+        for (const item of entry ? [entry.total, ...entry.lines] : [row]) {
+          const amount = amounts.get(item.id) ?? parseMoney(item.amount);
+          const delta = amount - parseMoney(item.amount);
+          await moveLedgerRowBalances(tx, item, delta);
 
           await tx
-            .update(financePaymentAccount)
+            .update(financialLedger)
             .set({
-              currentBalance: toMoney(
-                parseMoney(account.currentBalance) + signedDelta,
-              ),
-              updatedAt: new Date(),
+              amount: toMoney(amount),
+              balanceAfter:
+                item.balanceAfter === null
+                  ? null
+                  : toMoney(
+                      parseMoney(item.balanceAfter) +
+                        signedLedgerAmount({
+                          amount: delta,
+                          direction: item.direction,
+                          isPaymentAccount: true,
+                        }),
+                    ),
+              ...(input.description === undefined
+                ? {}
+                : item.id === row.id
+                  ? { description: description || null }
+                  : description
+                    ? {
+                        description: carrySharedDetails(
+                          item.description ?? "",
+                          description,
+                        ),
+                      }
+                    : {}),
+              ...(input.transactionDate
+                ? {
+                    createdAt: new Date(
+                      `${input.transactionDate}T12:00:00.000`,
+                    ),
+                  }
+                : {}),
             })
-            .where(eq(financePaymentAccount.id, account.id));
+            .where(eq(financialLedger.id, item.id));
         }
-
-        for (const account of targets.financeTargets) {
-          const signedDelta = signedLedgerAmount({
-            accountType: account.accountType,
-            amount: delta,
-            direction: row.direction,
-            isPaymentAccount: false,
-            normalBalance: account.normalBalance,
-          });
-
-          await tx
-            .update(financeAccount)
-            .set({
-              currentBalance: toMoney(
-                parseMoney(account.currentBalance) + signedDelta,
-              ),
-              updatedAt: new Date(),
-            })
-            .where(eq(financeAccount.id, account.id));
-        }
-
-        await tx
-          .update(financialLedger)
-          .set({
-            amount: toMoney(nextAmount),
-            balanceAfter:
-              row.balanceAfter === null
-                ? null
-                : toMoney(
-                    parseMoney(row.balanceAfter) +
-                      signedLedgerAmount({
-                        amount: delta,
-                        direction: row.direction,
-                        isPaymentAccount: true,
-                      }),
-                  ),
-            ...(input.description !== undefined
-              ? { description: input.description.trim() || null }
-              : {}),
-            ...(input.transactionDate
-              ? {
-                  createdAt: new Date(`${input.transactionDate}T12:00:00.000`),
-                }
-              : {}),
-          })
-          .where(eq(financialLedger.id, row.id));
 
         if (row.referenceType === "expense") {
           await tx
             .update(expense)
             .set({
               amount: toMoney(nextAmount),
+              ...(input.transactionDate
+                ? { paymentDate: input.transactionDate }
+                : {}),
               updatedAt: new Date(),
             })
             .where(eq(expense.id, row.referenceId));
@@ -3581,58 +3646,24 @@ export const financeRouter = {
           message: "Ledger transaction not found",
         });
       }
-      const targets = await resolveLedgerBalanceTargets({
-        description: row.description,
-        ownerId,
-        ownerType,
-        referenceId: row.referenceId,
-        referenceType: row.referenceType,
-      });
+      const entry = await loadLedgerEntry(row);
+      const rows = entry ? [entry.total, ...entry.lines] : [row];
 
       await db.transaction(async (tx) => {
-        for (const account of targets.paymentTargets) {
-          const signedAmount = signedLedgerAmount({
-            amount: parseMoney(row.amount),
-            direction: row.direction,
-            isPaymentAccount: true,
-          });
-
-          await tx
-            .update(financePaymentAccount)
-            .set({
-              currentBalance: toMoney(
-                parseMoney(account.currentBalance) - signedAmount,
-              ),
-              updatedAt: new Date(),
-            })
-            .where(eq(financePaymentAccount.id, account.id));
-        }
-
-        for (const account of targets.financeTargets) {
-          const signedAmount = signedLedgerAmount({
-            accountType: account.accountType,
-            amount: parseMoney(row.amount),
-            direction: row.direction,
-            isPaymentAccount: false,
-            normalBalance: account.normalBalance,
-          });
-
-          await tx
-            .update(financeAccount)
-            .set({
-              currentBalance: toMoney(
-                parseMoney(account.currentBalance) - signedAmount,
-              ),
-              updatedAt: new Date(),
-            })
-            .where(eq(financeAccount.id, account.id));
+        for (const item of rows) {
+          await moveLedgerRowBalances(tx, item, -parseMoney(item.amount));
         }
 
         if (row.referenceType === "expense") {
           await tx.delete(expense).where(eq(expense.id, row.referenceId));
         }
 
-        await tx.delete(financialLedger).where(eq(financialLedger.id, row.id));
+        await tx.delete(financialLedger).where(
+          inArray(
+            financialLedger.id,
+            rows.map((item) => item.id),
+          ),
+        );
       });
 
       return { message: "Ledger transaction deleted" };
@@ -5397,7 +5428,6 @@ export const financeRouter = {
     .input(
       z.object({
         accountType: z.enum(UI_ACCOUNT_TYPES),
-        amount: z.union([z.string(), z.number()]).optional(),
         categoryId: z.union([z.string(), z.number()]),
         description: z.string().optional().nullable(),
         id: z.union([z.string(), z.number()]),
@@ -5506,7 +5536,8 @@ export const financeRouter = {
         });
       }
 
-      const amount = parseMoney(input.amount);
+      // A balance only changes through an entry (client's Finance.pdf).
+      const amount = group?.balance ?? parseMoney(account.currentBalance);
       const reportLines = resolveAccountReportLines({
         accountName: name,
         accountType,
@@ -5514,23 +5545,6 @@ export const financeRouter = {
         categoryName: category.name,
       });
       const shouldCreatePaymentAccount = isCashAndBankCategory(category);
-      if (shouldCreatePaymentAccount && amount < 0) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: "Cash and bank account balance cannot be less than 0",
-        });
-      }
-
-      // The list shows one amount per name; keep it when old copies hold part
-      // of it.
-      const primaryPayment = pickPrimaryPayment(group?.payments ?? []);
-      const ownAmount =
-        amount -
-        ((group?.balance ?? 0) -
-          parseMoney(
-            primaryPayment?.currentBalance ??
-              (account.ownerId ? account.currentBalance : 0),
-          ));
-
       if (account.ownerId === null) {
         // Every business shares this account, so one owner can't change it.
         if (isRenamed || account.categoryId !== parsedCategoryId) {
@@ -5538,45 +5552,6 @@ export const financeRouter = {
             message:
               "This is a default account. Its name, type and category can't be changed.",
           });
-        }
-
-        if (primaryPayment) {
-          await db
-            .update(financePaymentAccount)
-            .set({
-              currentBalance: toMoney(ownAmount),
-              openingBalance: toMoney(ownAmount),
-              updatedAt: new Date(),
-            })
-            .where(eq(financePaymentAccount.id, primaryPayment.id));
-        } else if (amount !== 0) {
-          const copy = await resolveCentralMovementAccount({
-            accountId: account.id,
-            accountName: account.name,
-            ownerId,
-            ownerType,
-          });
-          await db
-            .update(
-              copy.isPaymentAccount ? financePaymentAccount : financeAccount,
-            )
-            .set({
-              currentBalance: toMoney(amount),
-              openingBalance: toMoney(amount),
-              updatedAt: new Date(),
-            })
-            .where(
-              copy.isPaymentAccount
-                ? and(
-                    eq(financePaymentAccount.financeAccountId, copy.id),
-                    eq(financePaymentAccount.ownerId, ownerId),
-                    eq(financePaymentAccount.ownerType, ownerType),
-                  )
-                : and(
-                    eq(financeAccount.id, copy.id),
-                    eq(financeAccount.ownerId, ownerId),
-                  ),
-            );
         }
 
         return {
@@ -5596,13 +5571,25 @@ export const financeRouter = {
         };
       }
 
+      // Moved into or out of Cash & Bank, its balance moves along with it.
+      const heldBy = await db.query.financePaymentAccount.findFirst({
+        where: (table, { and: andFn, eq: eqFn }) =>
+          andFn(
+            eqFn(table.financeAccountId, parsedAccountId),
+            eqFn(table.ownerId, ownerId),
+            eqFn(table.ownerType, ownerType),
+            eqFn(table.isActive, true),
+          ),
+      });
+      const ownBalance = heldBy?.currentBalance ?? account.currentBalance;
+
       await db
         .update(financeAccount)
         .set({
           accountType,
           balanceSheetLine: reportLines.balanceSheetLine,
           categoryId: parsedCategoryId,
-          currentBalance: String(ownAmount),
+          currentBalance: ownBalance,
           description: input.description?.trim() || null,
           isPaymentAccount: shouldCreatePaymentAccount,
           name,
@@ -5610,7 +5597,6 @@ export const financeRouter = {
             accountName: name,
             accountType,
           }),
-          openingBalance: String(ownAmount),
           parentAccountId: null,
           profitAndLossLine: reportLines.profitAndLossLine,
           updatedAt: new Date(),
@@ -5622,8 +5608,8 @@ export const financeRouter = {
           accountCode: account.code,
           accountId: parsedAccountId,
           accountName: name,
-          currentBalance: ownAmount,
-          openingBalance: ownAmount,
+          currentBalance: ownBalance,
+          openingBalance: account.openingBalance,
           ownerId,
           ownerType,
         });
@@ -5631,10 +5617,9 @@ export const financeRouter = {
         await db
           .update(financePaymentAccount)
           .set({
-            currentBalance: toMoney(ownAmount),
+            currentBalance: ownBalance,
             isActive: true,
             name,
-            openingBalance: toMoney(ownAmount),
             type: resolveCashBankPaymentAccountType(name),
             updatedAt: new Date(),
           })

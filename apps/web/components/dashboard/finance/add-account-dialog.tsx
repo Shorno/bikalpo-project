@@ -250,14 +250,24 @@ export function AddAccountDialog({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="account-amount">Amount</Label>
+            <Label htmlFor="account-amount">
+              {isEditing ? "Available Balance" : "Amount"}
+            </Label>
             <Input
               id="account-amount"
+              className={isEditing ? "bg-muted tabular-nums" : undefined}
               inputMode="decimal"
+              readOnly={isEditing}
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
               placeholder="Enter Amount"
             />
+            {isEditing ? (
+              <p className="text-muted-foreground text-xs">
+                The balance changes only through sales, purchases, payments,
+                Money In and Money Out.
+              </p>
+            ) : null}
           </div>
 
           <DialogFooter>

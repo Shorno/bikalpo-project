@@ -61,7 +61,6 @@ export default function PayablePage() {
       paymentMethod: payForm.paymentMethod,
       referenceNo: payForm.referenceNo || undefined,
       note: payForm.note || undefined,
-      ownerType: "shop",
     });
   };
 
