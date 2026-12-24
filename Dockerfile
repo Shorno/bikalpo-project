@@ -30,6 +30,8 @@ FROM oven/bun:1-slim AS runner
 
 WORKDIR /app
 
+ENV NODE_ENV=production
+
 # Copy built files and node_modules
 COPY --from=builder /app/apps/server/dist ./apps/server/dist
 COPY --from=builder /app/node_modules ./node_modules
@@ -40,4 +42,8 @@ WORKDIR /app/apps/server
 
 EXPOSE 3000
 
-CMD ["bun", "run", "dist/index.mjs"]
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 \
+    CMD bun -e "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+
+# Apply new database migrations first; if one fails, the API does not start.
+CMD ["sh", "-c", "bun run ../../packages/db/src/migrate.ts && exec bun run dist/index.mjs"]

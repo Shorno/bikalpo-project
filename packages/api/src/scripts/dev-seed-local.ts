@@ -502,7 +502,7 @@ if (!["127.0.0.1", "localhost"].includes(hostname)) {
   throw new Error("This seed only runs on a database on this PC.");
 }
 if (await db.query.product.findFirst({ columns: { id: true } })) {
-  throw new Error("This database already has products. Start from an empty one (db:setup).");
+  throw new Error("This database already has products. Start from an empty one (db:migrate).");
 }
 const ids = await accounts();
 await catalog(ids);

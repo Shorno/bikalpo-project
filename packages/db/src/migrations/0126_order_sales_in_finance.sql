@@ -1,2 +1,0 @@
-ALTER TYPE "public"."journal_transaction_type" ADD VALUE 'customer_payment' BEFORE 'operating_expense';--> statement-breakpoint
-ALTER TYPE "public"."journal_transaction_type" ADD VALUE 'sale_return' BEFORE 'operating_expense';

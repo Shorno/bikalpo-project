@@ -202,8 +202,10 @@ Next 16 calls `proxy.ts` instead of `middleware.ts`.
   - Inventory: `inventory`, `stock-*`, `carton*`, `warehouse-*`
   - Finance: `journal-*`, `financial-ledger`, `finance-*`, `expense`, `wallet`
   - To-Let: `tolet-property`, `tolet-listing` (unit + listing), `tolet-booking`, `tolet-rental` (contracts, rent cycles), `tolet-banner`
-- **Migrations:** `packages/db/src/migrations/NNNN_*.sql`, 0000 through **0090** at the time of writing.
-  - ⚠️ The shared database's `__drizzle_migrations` journal is **behind the SQL files** (it stopped around 0079). Newer migrations were applied by hand. **Do not run `pnpm db:migrate` or `db:push` blindly.** Inspect what is already applied and ask a human.
+- **Migrations:** `packages/db/src/migrations`, tracked by `meta/_journal.json`. `0000_baseline` is the whole schema as of 2026-12-24; the older files (0000 to 0126) are in git history only.
+  - New database: run `pnpm db:migrate` on it, nothing else.
+  - Schema change: edit `src/schema`, run `pnpm db:generate`, review the SQL, then `pnpm db:migrate`. Do not write migration files or change the journal by hand, and do not use `db:push`.
+  - On the server the API container applies new migrations itself before it starts (`packages/db/src/migrate.ts`).
 - **Scripts:** `db:generate`, `db:migrate`, `db:push`, `db:studio`, `db:seed-accounting`, `db:seed-subscriptions`, `db:reset-product-flow`. Dev/backfill files live in `packages/db/src/*.ts`. Every one of them writes to the live database (see §4).
 - **Spatial:** `spatial-helpers.ts` holds location and radius queries used by delivery and To-Let.
 

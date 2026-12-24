@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import * as schema from "@bikalpo-project/db/schema";
 import { PGlite } from "@electric-sql/pglite";
@@ -39,6 +38,10 @@ CREATE TABLE product_variant (id integer PRIMARY KEY, product_id integer, source
   "updatedAt" timestamp DEFAULT now());
 CREATE TABLE product_brand (id integer PRIMARY KEY, product_id integer, brand_id integer,
   created_at timestamp DEFAULT now(), updated_at timestamp DEFAULT now());
+CREATE TABLE consumer_price_log (id serial PRIMARY KEY, variant_price_id integer NOT NULL, product_id integer NOT NULL,
+  actor_id text NOT NULL, actor_name text NOT NULL, source varchar(20) NOT NULL, previous_price numeric(10,2) NOT NULL,
+  new_price numeric(10,2) NOT NULL, previous_exchange_price numeric(10,2), new_exchange_price numeric(10,2),
+  created_at timestamp DEFAULT now() NOT NULL);
 
 INSERT INTO product_type VALUES (1, 'LPG', 'lpg', 'lpg'), (2, 'Grocery', 'grocery', 'grocery');
 INSERT INTO category VALUES (1, 'Gas', 1), (2, 'Food', 2);
@@ -75,41 +78,6 @@ test("price console groups, searches, synchronizes and logs atomically without t
   const pg = new PGlite();
   try {
     await pg.exec(fixtureSql);
-    const migration = await readFile(
-      new URL(
-        "../../../db/src/migrations/0084_consumer_price_log.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    await pg.exec(migration);
-    await pg.exec(migration); // additive migration is safe to rerun
-    const codeMigration = await readFile(
-      new URL(
-        "../../../db/src/migrations/0085_price_user_display_codes.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    await pg.exec(codeMigration);
-    await pg.exec(codeMigration);
-    const removeCodeMigration = await readFile(
-      new URL(
-        "../../../db/src/migrations/0086_remove_price_user_display_codes.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    await pg.exec(removeCodeMigration);
-    await pg.exec(removeCodeMigration);
-    assert.deepEqual(
-      (
-        await pg.query(
-          "SELECT to_regclass('user_display_code') AS aliases, to_regclass('user_display_code_seq') AS sequence",
-        )
-      ).rows,
-      [{ aliases: null, sequence: null }],
-    );
     const { createConsumerPriceService } = await import(
       "./consumer-reference-prices"
     );
