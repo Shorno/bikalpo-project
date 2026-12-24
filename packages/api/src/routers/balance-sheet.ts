@@ -392,7 +392,9 @@ export const balanceSheetRouter = {
             row.line === "service_income" ||
             row.line === "other_income"
           ) {
-            totals.revenue += signedAmount;
+            // Sales Discount is a debit account: it lowers income.
+            totals.revenue +=
+              row.normalBalance === "debit" ? -signedAmount : signedAmount;
           } else if (
             row.line === "product_purchase_cost" ||
             row.line === "operating_expenses"
@@ -459,11 +461,9 @@ export const balanceSheetRouter = {
           to: asOfEnd,
         });
         revenue = isCashBasis ? invoices.received : invoices.sales;
-        revenue += await getRetailerPosJournalRevenue({
-          endDate,
-          ownerId,
-          startDate,
-        });
+        revenue += (
+          await getRetailerPosJournalRevenue({ endDate, ownerId, startDate })
+        ).total;
 
         // Customer Receivable, added below, holds the booked sales.
         receivable = isCashBasis ? 0 : invoices.unbookedDue;

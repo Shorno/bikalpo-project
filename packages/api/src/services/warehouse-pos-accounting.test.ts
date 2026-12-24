@@ -17,8 +17,40 @@ test("warehouse POS posting balances split receipts, receivable, and sales", () 
 		{ kind: "payment", paymentAccountId: 7, debit: 100, credit: 0 },
 		{ kind: "payment", paymentAccountId: 8, debit: 100, credit: 0 },
 		{ kind: "receivable", debit: 40, credit: 0 },
-		{ kind: "sales", debit: 0, credit: 240 },
+		{
+			kind: "income",
+			accountCode: "4001-product-sales",
+			debit: 0,
+			credit: 240,
+		},
 	]);
+	assert.equal(
+		posting.reduce((sum, line) => sum + line.debit, 0),
+		posting.reduce((sum, line) => sum + line.credit, 0),
+	);
+});
+
+test("warehouse POS posting keeps delivery and discount apart", () => {
+	const posting = buildWarehousePosPosting({
+		deliveryCharge: 60,
+		discount: 100,
+		total: 960,
+		due: 0,
+		payments: [{ paymentAccountId: 7, appliedAmount: 960 }],
+	});
+
+	assert.deepEqual(
+		posting.flatMap((line) =>
+			line.kind === "income"
+				? [[line.accountCode, line.credit - line.debit]]
+				: [],
+		),
+		[
+			["4001-product-sales", 1000],
+			["4002-delivery-charge-income", 60],
+			["4015-sales-discount", -100],
+		],
+	);
 	assert.equal(
 		posting.reduce((sum, line) => sum + line.debit, 0),
 		posting.reduce((sum, line) => sum + line.credit, 0),

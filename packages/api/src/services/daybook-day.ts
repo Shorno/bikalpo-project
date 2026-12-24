@@ -11,6 +11,26 @@ import {
 
 export const DISCREPANCY_ACCOUNT_CODE = "6801-discrepancy";
 
+/** An entry on Cash Over & Short: a day's difference between cash and books. */
+export function isCashDifference(row: {
+  code: string;
+  description: string | null;
+}) {
+  return row.code === DISCREPANCY_ACCOUNT_CODE || isDayClose(row.description);
+}
+
+/**
+ * How Cash Over & Short counts in the reports (client's Finance.pdf part 8):
+ * the days are added up, and what is left is Other Income when cash was over
+ * and an expense when it was short.
+ */
+export function cashOverShort(shortage: number) {
+  return {
+    expense: money(Math.max(0, shortage)),
+    income: money(Math.max(0, -shortage)),
+  };
+}
+
 /** Bangladesh has no daylight saving, so a day is always 24 hours at +06:00. */
 export function dhakaDayRange(date: string) {
   const start = new Date(`${date}T00:00:00.000+06:00`);
@@ -165,13 +185,7 @@ const DOCUMENT_LABELS = [
   "Advance",
   "Reference",
 ];
-const PARTY_LABELS = [
-  "Name",
-  "Supplier",
-  "Customer",
-  "Payee",
-  "Lender",
-];
+const PARTY_LABELS = ["Name", "Supplier", "Customer", "Payee", "Lender"];
 
 function firstValue(description: string, labels: string[]) {
   for (const label of labels) {
@@ -241,7 +255,9 @@ export function ledgerEvents(rows: LedgerRow[]): LedgerEvent[] {
       key: `ledger:${row.id}`,
       reference:
         [title, party, title ? null : document].filter(Boolean).join(" · ") ||
-        (type.kind === "other" ? description.split("|")[0]?.trim() || null : null),
+        (type.kind === "other"
+          ? description.split("|")[0]?.trim() || null
+          : null),
     });
   }
   return Array.from(events.values());

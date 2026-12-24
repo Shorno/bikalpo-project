@@ -12,6 +12,13 @@ import { and, eq, gte, inArray, isNotNull, like, lte, sql } from "drizzle-orm";
 import { localDateString } from "../utils/date";
 import { ensurePosPaymentAccount } from "./owner-finance-accounts";
 import { postOwnerJournal } from "./purchase-accounting";
+import {
+	addSaleParts,
+	invoiceSaleParts,
+	PRODUCT_SALES_CODE,
+	type SaleParts,
+	saleIncomeLines,
+} from "./sale-income";
 
 /**
  * A seller's order sales in Finance (client 2026-12-23, item 10): a
@@ -29,8 +36,12 @@ import { postOwnerJournal } from "./purchase-accounting";
 const PREFIX = "ORDF-";
 
 const RECEIVABLE = "1101-accounts-receivable";
-/** Product Sales, for both sides (client's Finance.pdf, 2026-12-24). */
-const SALES = "4001-product-sales";
+/** Product Sales, and the two names it had before 2026-12-24. */
+const SALES_CODES = [
+	PRODUCT_SALES_CODE,
+	"4004-wholesale-sales",
+	"4005-retail-sales",
+];
 /** Stands for the payment account, see postOwnerJournal. */
 const MONEY = "1001-cash-on-hand";
 
@@ -70,7 +81,10 @@ async function memoFor(tx: any, label: string, source: SourceOrder) {
 	].join(" | ");
 }
 
-/** The sale of a delivered invoice: the customer owes its total. */
+/**
+ * The sale of a delivered invoice: the customer owes its total, which is the
+ * goods, the delivery and any other charge, less the discount.
+ */
 export async function bookInvoiceSale(tx: any, invoiceId: number) {
 	const row = await tx.query.invoice.findFirst({
 		where: eq(invoice.id, invoiceId),
@@ -84,7 +98,7 @@ export async function bookInvoiceSale(tx: any, invoiceId: number) {
 		journalNumber: `${PREFIX}S${row.id}`,
 		lines: [
 			{ accountCode: RECEIVABLE, debit: amount, credit: 0 },
-			{ accountCode: SALES, debit: 0, credit: amount },
+			...saleIncomeLines(invoiceSaleParts(row)),
 		],
 		memo: await memoFor(tx, `Sale: ${row.invoiceNumber}`, row.order),
 		...seller,
@@ -217,7 +231,7 @@ async function soldUnder(tx: any, orderId: number, seller: Seller) {
 		.select({ id: invoice.id })
 		.from(invoice)
 		.where(eq(invoice.orderId, orderId));
-	if (invoices.length === 0) return SALES;
+	if (invoices.length === 0) return PRODUCT_SALES_CODE;
 	const [line] = await tx
 		.select({ code: journalLine.accountCode })
 		.from(journalLine)
@@ -230,11 +244,11 @@ async function soldUnder(tx: any, orderId: number, seller: Seller) {
 					journalEntry.journalNumber,
 					invoices.map((row: { id: number }) => `${PREFIX}S${row.id}`),
 				),
-				eq(journalLine.accountType, "income"),
+				inArray(journalLine.accountCode, SALES_CODES),
 			),
 		)
 		.limit(1);
-	return line?.code ?? SALES;
+	return line?.code ?? PRODUCT_SALES_CODE;
 }
 
 /**
@@ -293,7 +307,11 @@ export async function sellerInvoiceTotals(
 			.select({
 				id: invoice.id,
 				orderId: invoice.orderId,
-				total: invoice.grandTotal,
+				grandTotal: invoice.grandTotal,
+				discountAmount: invoice.discountAmount,
+				deliveryCharge: invoice.deliveryCharge,
+				shippingCharge: invoice.shippingCharge,
+				otherCharge: invoice.otherCharge,
 				deliveredAt: invoice.deliveredAt,
 				createdAt: invoice.createdAt,
 				saleId: journalEntry.id,
@@ -341,7 +359,7 @@ export async function sellerInvoiceTotals(
 		...new Set(rows.map((row) => row.orderId)),
 	]);
 
-	let sales = -Number(returned?.total ?? 0);
+	const parts: SaleParts[] = [];
 	let received = 0;
 	let unbookedDue = 0;
 	for (const row of rows) {
@@ -351,11 +369,21 @@ export async function sellerInvoiceTotals(
 		// A booked sale's due is on Customer Receivable already.
 		if (!row.saleId) unbookedDue += balance?.due ?? 0;
 		if (deliveredAt < input.from) continue;
-		sales += Number(row.total);
+		parts.push(invoiceSaleParts(row));
 		received += balance?.paid ?? 0;
 	}
+	const delivered = addSaleParts(parts);
+	// What came back comes off the goods.
+	const earned = {
+		...delivered,
+		goods: round(delivered.goods - Number(returned?.total ?? 0)),
+	};
 	return {
-		sales: round(sales),
+		...earned,
+		/** All of it together. */
+		sales: round(
+			earned.goods + earned.delivery + earned.other - earned.discount,
+		),
 		received: round(received),
 		/** Owed on invoices delivered before Finance booked these sales. */
 		unbookedDue: round(unbookedDue),

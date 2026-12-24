@@ -1,4 +1,5 @@
 /** The totals and graph of Financial Overview, from dated entries. */
+import { cashOverShort } from "./daybook-day";
 
 /** The ready-made date filters (user 2026-12-24), and a range of their own. */
 export const FINANCIAL_OVERVIEW_PERIODS = [
@@ -23,7 +24,8 @@ export type FinancialOverviewInput = {
 export type FinancialEntry = {
   /** "YYYY-MM-DD" in Bangladesh. */
   day: string;
-  kind: "income" | "purchase" | "other";
+  /** cash_short: Cash Over & Short, a minus when cash was over. */
+  kind: "income" | "purchase" | "other" | "cash_short";
   /** Negative for a return. */
   amount: number;
   /** Counts as one invoice (income) or one bill (expense). */
@@ -149,9 +151,10 @@ function sums(entries: FinancialEntry[]) {
       (sum, entry) => (entry.kind === kind ? sum + entry.amount : sum),
       0,
     );
-  const income = total("income");
+  const cash = cashOverShort(total("cash_short"));
+  const income = total("income") + cash.income;
   const purchases = total("purchase");
-  const other = total("other");
+  const other = total("other") + cash.expense;
   return {
     income: round(income),
     purchases: round(purchases),

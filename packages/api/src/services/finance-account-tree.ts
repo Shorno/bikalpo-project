@@ -5,6 +5,7 @@ import {
   MOBILE_BANKING_PARENT_CODE,
 } from "@bikalpo-project/db/accounting-defaults";
 
+import { DISCREPANCY_ACCOUNT_CODE } from "./daybook-day";
 import {
   type AccountGroup,
   type GroupableAccount,
@@ -12,6 +13,11 @@ import {
   normalizeAccountName,
   uniquePaymentAccounts,
 } from "./finance-account-groups";
+import {
+  DELIVERY_INCOME_CODE,
+  OTHER_INCOME_CODE,
+  SALES_DISCOUNT_CODE,
+} from "./sale-income";
 
 /**
  * Accounts under a parent (client's Finance.pdf parts 4 and 6, 2026-12-24).
@@ -86,6 +92,21 @@ export function accountTree<
     ]);
 }
 
+/**
+ * Accounts the client reads with the opposite sign (Finance.pdf parts 7 and
+ * 8): Sales Discount lowers income, so it is a minus; on Cash Over & Short a
+ * minus is short and a plus is over.
+ */
+export function shownSign(account: {
+  accountType: string;
+  code: string;
+  normalBalance: string;
+}) {
+  const lowersIncome =
+    account.accountType === "income" && account.normalBalance === "debit";
+  return lowersIncome || account.code === DISCREPANCY_ACCOUNT_CODE ? -1 : 1;
+}
+
 /** What an owner can change on an account. The balance is never one of them. */
 export type AccountEdit = {
   /** Category, parent and note. */
@@ -100,7 +121,10 @@ const POSTED_CODES = new Set<string>([
   ...Object.values(ACCOUNTING_POSTING_RULES).flatMap((rule) =>
     rule.lines.map((line) => line.accountCode as string),
   ),
-  "6801-discrepancy",
+  DISCREPANCY_ACCOUNT_CODE,
+  DELIVERY_INCOME_CODE,
+  OTHER_INCOME_CODE,
+  SALES_DISCOUNT_CODE,
   ...MONEY_PARENTS,
 ]);
 

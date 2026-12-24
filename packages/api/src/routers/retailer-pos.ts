@@ -915,6 +915,8 @@ export const retailerPosRouter = {
           });
           await postRetailerPosSaleAccounting(tx, {
             actorId: owner.id,
+            deliveryCharge: totals.deliveryCharge,
+            discount: totals.discount,
             invoiceNo: created.invoiceNo,
             ownerId: owner.id,
             paymentAccountId: account.id,

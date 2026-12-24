@@ -9,6 +9,14 @@ import {
 import { and, eq, gte, inArray, like, lte, sql } from "drizzle-orm";
 
 import { resolveOwnerPostingAccounts } from "./owner-finance-accounts";
+import {
+	DELIVERY_INCOME_CODE,
+	OTHER_INCOME_CODE,
+	SALES_DISCOUNT_CODE,
+	type SaleParts,
+	saleIncomeLines,
+	saleParts,
+} from "./sale-income";
 
 type PaymentPostingLine = {
 	kind: "payment";
@@ -17,13 +25,23 @@ type PaymentPostingLine = {
 	credit: number;
 };
 
-type NamedPostingLine = {
-	kind: "receivable" | "sales";
+type ReceivablePostingLine = {
+	kind: "receivable";
 	debit: number;
 	credit: number;
 };
 
-export type WarehousePosPostingLine = PaymentPostingLine | NamedPostingLine;
+type IncomePostingLine = {
+	kind: "income";
+	accountCode: string;
+	debit: number;
+	credit: number;
+};
+
+export type WarehousePosPostingLine =
+	| PaymentPostingLine
+	| ReceivablePostingLine
+	| IncomePostingLine;
 
 type PaymentAccountWithFinance = typeof financePaymentAccount.$inferSelect & {
 	financeAccount: typeof financeAccount.$inferSelect;
@@ -35,6 +53,8 @@ type WarehousePosTransaction = Parameters<
 >[0];
 
 export function buildWarehousePosPosting(input: {
+	deliveryCharge?: number;
+	discount?: number;
 	total: number;
 	due: number;
 	payments: Array<{ paymentAccountId: number; appliedAmount: number }>;
@@ -62,7 +82,13 @@ export function buildWarehousePosPosting(input: {
 		...(due > 0
 			? [{ kind: "receivable" as const, debit: due, credit: 0 }]
 			: []),
-		{ kind: "sales" as const, debit: 0, credit: total },
+		...saleIncomeLines(
+			saleParts({
+				delivery: input.deliveryCharge,
+				discount: input.discount,
+				total,
+			}),
+		).map((line) => ({ kind: "income" as const, ...line })),
 	];
 }
 
@@ -74,6 +100,8 @@ export async function postWarehousePosSaleAccounting(
 	tx: WarehousePosTransaction,
 	input: {
 		actorId: string;
+		deliveryCharge?: number;
+		discount?: number;
 		due: number;
 		invoiceNo: string;
 		ownerId: string;
@@ -93,6 +121,9 @@ export async function postWarehousePosSaleAccounting(
 	if (existing) return existing;
 
 	const posting = buildWarehousePosPosting(input);
+	const incomeCodes = posting.flatMap((line) =>
+		line.kind === "income" ? [line.accountCode] : [],
+	);
 	const paymentAccountIds = input.payments.map(
 		(payment) => payment.paymentAccountId,
 	);
@@ -118,22 +149,20 @@ export async function postWarehousePosSaleAccounting(
 
 	const accounts = await resolveOwnerPostingAccounts(tx, {
 		accountCodes: [
-			"4001-product-sales",
+			...incomeCodes,
 			...(input.due > 0 ? ["1101-accounts-receivable"] : []),
 		],
 		ownerId: input.ownerId,
 		ownerType: "warehouse",
 	});
 	const receivableAccount = accounts.get("1101-accounts-receivable") ?? null;
-	const salesAccount = accounts.get("4001-product-sales");
-	if (!salesAccount) throw new Error("Product Sales is not configured");
 	const resolvedLines = posting.map((line) => {
 		const account =
 			line.kind === "payment"
 				? paymentAccountById.get(line.paymentAccountId)?.financeAccount
 				: line.kind === "receivable"
 					? receivableAccount
-					: salesAccount;
+					: accounts.get(line.accountCode);
 		if (!account)
 			throw new Error(`Finance account for ${line.kind} is not configured`);
 		return { ...line, account };
@@ -204,22 +233,27 @@ export async function postWarehousePosSaleAccounting(
 		});
 	}
 
-	const refreshedSales = await tx.query.financeAccount.findFirst({
-		where: eq(financeAccount.id, salesAccount.id),
-	});
-	const salesBalanceAfter = Number(refreshedSales?.currentBalance ?? 0);
-	await tx.insert(financialLedger).values({
-		amount: toMoney(input.total),
-		balanceAfter: toMoney(salesBalanceAfter),
-		balanceBefore: toMoney(salesBalanceAfter - input.total),
-		description: `Warehouse POS sale ${input.invoiceNo} | Product Sales`,
-		direction: "credit",
-		entryType: "sale",
-		ownerId: input.ownerId,
-		ownerType: "warehouse",
-		referenceId: salesAccount.id,
-		referenceType: "adjustment",
-	});
+	for (const line of resolvedLines) {
+		if (line.kind !== "income") continue;
+		const refreshed = await tx.query.financeAccount.findFirst({
+			where: eq(financeAccount.id, line.account.id),
+		});
+		// Each of these lines adds to its account, the discount too.
+		const amount = line.credit || line.debit;
+		const balanceAfter = Number(refreshed?.currentBalance ?? 0);
+		await tx.insert(financialLedger).values({
+			amount: toMoney(amount),
+			balanceAfter: toMoney(balanceAfter),
+			balanceBefore: toMoney(balanceAfter - amount),
+			description: `Warehouse POS sale ${input.invoiceNo} | ${line.account.name}`,
+			direction: line.credit > 0 ? "credit" : "debit",
+			entryType: "sale",
+			ownerId: input.ownerId,
+			ownerType: "warehouse",
+			referenceId: line.account.id,
+			referenceType: "adjustment",
+		});
+	}
 
 	const paidTo = paymentAccounts.map((account) => account.name).join(", ");
 	const memo = `Warehouse POS sale ${input.invoiceNo}${
@@ -265,14 +299,16 @@ export const RETAILER_POS_JOURNAL_PREFIX = "RPOS-";
 
 /**
  * Books a retailer POS sale like the wholesaler's (client 2026-12-21, item
- * 23): the money goes into the payment account of the method, and Product Sales
- * gets the full amount paid (offer discount taken off, delivery charge added).
+ * 23): the money goes into the payment account of the method, and the goods,
+ * the delivery charge and the discount each go on their own income account.
  * Runs in the sale's own transaction; a sale is only ever booked once.
  */
 export async function postRetailerPosSaleAccounting(
 	tx: WarehousePosTransaction,
 	input: {
 		actorId: string;
+		deliveryCharge?: number;
+		discount?: number;
 		invoiceNo: string;
 		ownerId: string;
 		paymentAccountId: number;
@@ -288,6 +324,8 @@ export async function postRetailerPosSaleAccounting(
 	if (existing) return existing;
 
 	const posting = buildWarehousePosPosting({
+		deliveryCharge: input.deliveryCharge,
+		discount: input.discount,
 		due: 0,
 		payments: [
 			{
@@ -298,12 +336,12 @@ export async function postRetailerPosSaleAccounting(
 		total: input.total,
 	});
 	const accounts = await resolveOwnerPostingAccounts(tx, {
-		accountCodes: ["4001-product-sales"],
+		accountCodes: posting.flatMap((line) =>
+			line.kind === "income" ? [line.accountCode] : [],
+		),
 		ownerId: input.ownerId,
 		ownerType: "shop",
 	});
-	const salesAccount = accounts.get("4001-product-sales");
-	if (!salesAccount) throw new Error("Product Sales is not configured");
 
 	const [paymentAccount] = await tx
 		.update(financePaymentAccount)
@@ -324,13 +362,23 @@ export async function postRetailerPosSaleAccounting(
 		where: eq(financeAccount.id, paymentAccount.financeAccountId),
 	});
 	if (!moneyAccount) throw new Error("POS finance account was not found");
-	await tx
-		.update(financeAccount)
-		.set({
-			currentBalance: sql`${financeAccount.currentBalance}::numeric + ${input.total}`,
-			updatedAt: new Date(),
-		})
-		.where(eq(financeAccount.id, salesAccount.id));
+	const lines = posting.map((line) => {
+		const account =
+			line.kind === "income" ? accounts.get(line.accountCode) : moneyAccount;
+		if (!account) throw new Error("POS income account was not found");
+		return { ...line, account };
+	});
+	for (const line of lines) {
+		if (line.kind !== "income") continue;
+		await tx
+			.update(financeAccount)
+			.set({
+				// Each of these lines adds to its account, the discount too.
+				currentBalance: sql`${financeAccount.currentBalance}::numeric + ${line.credit || line.debit}`,
+				updatedAt: new Date(),
+			})
+			.where(eq(financeAccount.id, line.account.id));
+	}
 
 	const memo = `POS sale ${input.invoiceNo} | Payment account: ${paymentAccount.name}`;
 	const [created] = await tx
@@ -351,22 +399,18 @@ export async function postRetailerPosSaleAccounting(
 	if (!created) throw new Error("Could not create retailer POS journal");
 
 	await tx.insert(journalLine).values(
-		posting.map((line, index) => {
-			const account = line.kind === "payment" ? moneyAccount : salesAccount;
-			return {
-				accountCode: account.code,
-				accountName:
-					line.kind === "payment" ? paymentAccount.name : account.name,
-				accountType: account.accountType,
-				credit: toMoney(line.credit),
-				debit: toMoney(line.debit),
-				financeAccountId: account.id,
-				journalEntryId: created.id,
-				lineOrder: index + 1,
-				memo,
-				normalBalance: account.normalBalance,
-			};
-		}),
+		lines.map(({ account, ...line }, index) => ({
+			accountCode: account.code,
+			accountName: line.kind === "payment" ? paymentAccount.name : account.name,
+			accountType: account.accountType,
+			credit: toMoney(line.credit),
+			debit: toMoney(line.debit),
+			financeAccountId: account.id,
+			journalEntryId: created.id,
+			lineOrder: index + 1,
+			memo,
+			normalBalance: account.normalBalance,
+		})),
 	);
 
 	return created;
@@ -413,11 +457,13 @@ export async function voidRetailerPosSaleAccounting(
 			),
 		}),
 	]);
-	for (const line of lines.filter((row) => Number(row.credit) > 0)) {
+	// The income lines; the money is taken back out of its account below.
+	for (const line of lines.filter((row) => row.accountType === "income")) {
+		const amount = Number(line.credit) || Number(line.debit);
 		await tx
 			.update(financeAccount)
 			.set({
-				currentBalance: sql`${financeAccount.currentBalance}::numeric - ${line.credit}::numeric`,
+				currentBalance: sql`${financeAccount.currentBalance}::numeric - ${amount}`,
 				updatedAt: new Date(),
 			})
 			.where(
@@ -444,15 +490,19 @@ export async function voidRetailerPosSaleAccounting(
 	}
 }
 
-/** Retailer POS sales booked in Finance in a period; voided sales are out. */
+/**
+ * Retailer POS sales booked in Finance in a period, by what they earned;
+ * voided sales are out.
+ */
 export async function getRetailerPosJournalRevenue(input: {
 	endDate: string;
 	ownerId: string;
 	startDate: string;
-}) {
+}): Promise<SaleParts & { total: number }> {
 	const { db } = await import("@bikalpo-project/db");
-	const [row] = await db
+	const rows = await db
 		.select({
+			code: journalLine.accountCode,
 			total: sql<string>`COALESCE(SUM(${journalLine.credit}::numeric - ${journalLine.debit}::numeric), 0)::text`,
 		})
 		.from(journalLine)
@@ -467,6 +517,19 @@ export async function getRetailerPosJournalRevenue(input: {
 				gte(journalEntry.transactionDate, input.startDate),
 				lte(journalEntry.transactionDate, input.endDate),
 			),
-		);
-	return Number(row?.total ?? 0);
+		)
+		.groupBy(journalLine.accountCode);
+	const on = (code: string) =>
+		Number(rows.find((row) => row.code === code)?.total ?? 0);
+	const total = rows.reduce((sum, row) => sum + Number(row.total), 0);
+	const delivery = on(DELIVERY_INCOME_CODE);
+	const other = on(OTHER_INCOME_CODE);
+	const discount = -on(SALES_DISCOUNT_CODE);
+	return {
+		delivery,
+		discount,
+		goods: total + discount - delivery - other,
+		other,
+		total,
+	};
 }

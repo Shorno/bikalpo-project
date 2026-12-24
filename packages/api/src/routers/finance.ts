@@ -66,6 +66,7 @@ import {
   isSetUpPaymentAccount,
   listedAccounts,
   paymentAccountChoices,
+  shownSign,
   withOtherNames,
 } from "../services/finance-account-tree";
 import {
@@ -1634,7 +1635,7 @@ export const financeRouter = {
           const { name, primary } = node.group;
           return {
             accountType: toUiAccountType(primary.accountType),
-            amount: node.total,
+            amount: shownSign(primary) * node.total,
             categoryId: String(primary.categoryId),
             description: primary.description ?? "",
             edit: editOf(node),
@@ -2802,6 +2803,7 @@ export const financeRouter = {
           );
           const movement = (list: typeof rows) =>
             list.reduce((sum, row) => sum + parseMoney(row.signedAmount), 0);
+          const shown = shownSign(account);
           const periodRows = rows.filter((row) => row.createdAt <= endDateTime);
           const openingBalance = group.balance - movement(rows);
           const closingBalance = openingBalance + movement(periodRows);
@@ -2811,19 +2813,20 @@ export const financeRouter = {
 
             return {
               ...row,
-              balance: toMoney(runningBalance),
+              balance: toMoney(shown * runningBalance),
+              signedAmount: toMoney(shown * parseMoney(row.signedAmount)),
             };
           });
 
           return {
             accountType: toUiAccountType(account.accountType),
-            balance: toMoney(closingBalance),
+            balance: toMoney(shown * closingBalance),
             category: account.categoryName,
             id: String(account.id),
             // Choosing a parent shows every account under it too.
             memberIds: [...group.memberIds, ...(parent?.memberIds ?? [])],
             name: group.name,
-            openingBalance: toMoney(openingBalance),
+            openingBalance: toMoney(shown * openingBalance),
             transactions,
           };
         })

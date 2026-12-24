@@ -29,7 +29,9 @@ type CategoriesTableProps = {
 const SHOWN_UNDER_PARENT = 5;
 
 const taka = (value: number) =>
-  `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  `${value < 0 ? "-" : ""}৳ ${Math.abs(value).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  })}`;
 
 const TYPE_LABELS: Record<ListedAccount["accountType"], string> = {
   ASSET: "Asset",

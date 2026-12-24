@@ -10,7 +10,15 @@ import { and, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
+import { cashOverShort, isCashDifference } from "../services/daybook-day";
 import { sellerInvoiceTotals } from "../services/order-sale-accounting";
+import {
+  addSaleParts,
+  DELIVERY_INCOME_CODE,
+  posSaleParts,
+  SALES_DISCOUNT_CODE,
+  type SaleParts,
+} from "../services/sale-income";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -151,6 +159,8 @@ export const profitLossRouter = {
       const centralProfitLossRows = await db
         .select({
           accountName: financeAccount.name,
+          code: financeAccount.code,
+          description: financialLedger.description,
           direction: financialLedger.direction,
           line: financeAccount.profitAndLossLine,
           normalBalance: financeAccount.normalBalance,
@@ -184,7 +194,14 @@ export const profitLossRouter = {
             normalBalance: row.normalBalance,
           });
 
-          if (row.line === "product_sales") {
+          if (isCashDifference(row)) {
+            totals.cashShortage += signedAmount;
+            totals.cashAccountName = row.accountName;
+          } else if (row.code === DELIVERY_INCOME_CODE) {
+            totals.deliveryIncome += signedAmount;
+          } else if (row.code === SALES_DISCOUNT_CODE) {
+            totals.salesDiscount += signedAmount;
+          } else if (row.line === "product_sales") {
             totals.productSales += signedAmount;
           } else if (row.line === "service_income") {
             totals.serviceIncome += signedAmount;
@@ -204,15 +221,34 @@ export const profitLossRouter = {
           return totals;
         },
         {
+          cashAccountName: "Cash Over & Short",
+          cashShortage: 0,
+          deliveryIncome: 0,
           operatingExpenses: 0,
           otherIncome: 0,
           productPurchase: 0,
           productSales: 0,
+          salesDiscount: 0,
           serviceIncome: 0,
         },
       );
+      const cashDifference = cashOverShort(centralTotals.cashShortage);
+      if (cashDifference.expense > 0) {
+        centralExpenseBreakdown.set(
+          centralTotals.cashAccountName,
+          (centralExpenseBreakdown.get(centralTotals.cashAccountName) ?? 0) +
+            cashDifference.expense,
+        );
+      }
 
-      let productSales = 0;
+      /** Money received on a cash basis can't be told apart, so it is goods. */
+      const received = (goods: number): SaleParts => ({
+        delivery: 0,
+        discount: 0,
+        goods,
+        other: 0,
+      });
+      const sales: SaleParts[] = [];
       let productPurchase = 0;
 
       if (ownerType === "warehouse") {
@@ -226,6 +262,8 @@ export const profitLossRouter = {
           }),
           db
             .select({
+              deliveryCharge: warehousePosSale.deliveryCharge,
+              discount: warehousePosSale.discount,
               paid: warehousePosSale.paid,
               total: warehousePosSale.total,
             })
@@ -240,10 +278,11 @@ export const profitLossRouter = {
             ),
         ]);
 
-        productSales += isCashBasis ? invoices.received : invoices.sales;
-        productSales += posRevenueRows.reduce(
-          (sum, row) => sum + toNumber(isCashBasis ? row.paid : row.total),
-          0,
+        sales.push(
+          isCashBasis ? received(invoices.received) : invoices,
+          ...posRevenueRows.map((row) =>
+            isCashBasis ? received(toNumber(row.paid)) : posSaleParts(row),
+          ),
         );
       } else {
         const invoices = await sellerInvoiceTotals({
@@ -252,28 +291,36 @@ export const profitLossRouter = {
           from: startDateTime,
           to: endDateTime,
         });
-        productSales = isCashBasis ? invoices.received : invoices.sales;
-        productSales += await getRetailerPosJournalRevenue({
-          endDate,
-          ownerId,
-          startDate,
-        });
+        sales.push(
+          isCashBasis ? received(invoices.received) : invoices,
+          await getRetailerPosJournalRevenue({ endDate, ownerId, startDate }),
+        );
       }
 
       const serviceIncome = centralTotals.serviceIncome;
-      const otherIncome = centralTotals.otherIncome;
+      const sold = addSaleParts(sales);
+      const productSales =
+        sold.goods + manualProductSales + centralTotals.productSales;
+      const deliveryIncome = sold.delivery + centralTotals.deliveryIncome;
+      const salesDiscount = sold.discount + centralTotals.salesDiscount;
+      const otherIncome =
+        sold.other + centralTotals.otherIncome + cashDifference.income;
       const uncategorizedIncome = 0;
-      productSales += manualProductSales;
-      productSales += centralTotals.productSales;
       const revenue =
-        productSales + serviceIncome + otherIncome + uncategorizedIncome;
+        productSales +
+        serviceIncome +
+        deliveryIncome -
+        salesDiscount +
+        otherIncome +
+        uncategorizedIncome;
       productPurchase += manualProductSaleCost + centralTotals.productPurchase;
 
       const cogs = productPurchase;
       const grossProfit = revenue - cogs;
       const totalExpenses =
         expenseRows.reduce((sum, row) => sum + toNumber(row.total), 0) +
-        centralTotals.operatingExpenses;
+        centralTotals.operatingExpenses +
+        cashDifference.expense;
       const netProfit = grossProfit - totalExpenses;
       const incomeBreakdown = [
         {
@@ -285,6 +332,17 @@ export const profitLossRouter = {
           category: "Service Income",
           slug: "service-income",
           amount: toMoney(serviceIncome),
+        },
+        {
+          category: "Other Income (Delivery)",
+          slug: "delivery-income",
+          amount: toMoney(deliveryIncome),
+        },
+        {
+          // A discount lowers income, so it is a minus here.
+          category: "Sales Discount",
+          slug: "sales-discount",
+          amount: toMoney(-salesDiscount),
         },
         {
           category: "Other Income",

@@ -973,6 +973,7 @@ export const warehousePosRouter = {
 
                 await postWarehousePosSaleAccounting(tx, {
                     actorId: warehouseId,
+                    discount,
                     due: splitPayment.due,
                     invoiceNo: sale.invoiceNo,
                     ownerId: warehouseId,

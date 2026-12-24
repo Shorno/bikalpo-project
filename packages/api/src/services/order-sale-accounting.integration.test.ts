@@ -66,10 +66,12 @@ test(
 					.insert(invoice)
 					.values({
 						customerId: buyerId,
+						deliveryCharge: "50.00",
+						discountAmount: "80.00",
 						grandTotal: "1000.00",
 						invoiceNumber: `I-${suffix.slice(0, 20)}`,
 						orderId: parent!.id,
-						subtotal: "1000.00",
+						subtotal: "1030.00",
 					})
 					.returning();
 
@@ -144,7 +146,10 @@ test(
 				assert.deepEqual(await totals(), {
 					"Bank Account": 400,
 					"Customer Receivable": 500,
-					"Product Sales": -900,
+					"Other Income (Delivery)": -50,
+					// The return came off the goods.
+					"Product Sales": -930,
+					"Sales Discount": 80,
 				});
 
 				// The buyer owes what the seller is waiting for.
@@ -194,8 +199,10 @@ test(
 					"Bank Account": 400,
 					"Customer Receivable": 800,
 					"Mobile Banking (MFS)": 50,
+					"Other Income (Delivery)": -50,
 					// Both sellers sell under Product Sales, each in its own books.
-					"Product Sales": -1250,
+					"Product Sales": -1280,
+					"Sales Discount": 80,
 				});
 				assert.equal(
 					(await totals(buyerId))["Product Inventory"],

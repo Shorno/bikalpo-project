@@ -552,6 +552,8 @@ export const wholesalerPosRouter = {
         }
         await postWarehousePosSaleAccounting(tx, {
           actorId: owner.id,
+          deliveryCharge: totals.deliveryCharge,
+          discount: totals.discount,
           due: 0,
           invoiceNo: created.invoiceNo,
           ownerId: owner.id,

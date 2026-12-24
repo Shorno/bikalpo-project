@@ -1,6 +1,6 @@
 # Finance.pdf compared with what we built (24 December 2026)
 
-Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test data. A1–A5 are fixed: [changes-2026-12-24-finance-fixes](changes-2026-12-24-finance-fixes/README.md). B1, B2 and B5 are done: [changes-2026-12-24-accounts](changes-2026-12-24-accounts/README.md). B3, B4, C and questions 1 and 3 are open.
+Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test data. A1–A5 are fixed: [changes-2026-12-24-finance-fixes](changes-2026-12-24-finance-fixes/README.md). B1, B2 and B5 are done: [changes-2026-12-24-accounts](changes-2026-12-24-accounts/README.md). B3 and B4 are done: [changes-2026-12-24-step-3](changes-2026-12-24-step-3/README.md). C and questions 1 and 3 are open.
 **W** = wholesaler, **R** = retailer.
 
 ## Right already
@@ -25,8 +25,8 @@ Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test dat
 |---|-----|-----|
 | B1 (list done; choosing the exact bank or MFS on payments is open) | Bank Account and Mobile Banking (MFS) are parents. Money goes to one bank or MFS under them; the parent shows the total | Flat list. Bank Account and Online Banking hold money themselves. R POS cannot choose which bank |
 | B2 (done) | Its own list of 110 accounts, 62 of them banks | 98 accounts, 4 banks. 59 banks and 20 others are missing by name; about 65 of ours are not on his list |
-| B3 | Sales Discount (a minus) and Other Income (Delivery) are separate accounts | A sale is booked as one amount: discount already off, delivery inside |
-| B4 | Close Day: extra cash is Other Income, short cash is Other Expense, by the running total | Both go to "Discrepancy", an expense. Profit is right, but extra cash shows as a minus expense. New name: Cash Over & Short |
+| B3 (done) | Sales Discount (a minus) and Other Income (Delivery) are separate accounts | A sale is booked as one amount: discount already off, delivery inside |
+| B4 (done) | Close Day: extra cash is Other Income, short cash is Other Expense, by the running total | Both go to "Discrepancy", an expense. Profit is right, but extra cash shows as a minus expense. New name: Cash Over & Short |
 | B5 (done) | Edit account: with a balance only the name, and only for Asset, Liability, Equity. At zero everything | Default accounts cannot be renamed; own accounts can be changed fully |
 
 ## C. Screens
@@ -47,7 +47,7 @@ Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test dat
 ## Order
 1. ~~A1–A5, with a one-time correction of orders already delivered.~~ Done.
 2. ~~B1, B2, B5.~~ Done.
-3. B3, B4.
+3. B3, B4. Done.
 4. Cost of goods and Profit & Loss (needs answer 1).
 5. C1–C4 (this includes item 7, finance on a phone).
 6. Back to item 12: Purchase, Payable and Receivable reports.

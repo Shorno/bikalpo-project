@@ -61,7 +61,9 @@ test("retailer POS money reaches the account of its payment method", async () =>
       (1, '1001-cash-on-hand', 'Cash on Hand', 'asset', 'debit', 1, true, 0),
       (2, '1002-bank-account', 'Bank Account', 'asset', 'debit', 1, true, 0),
       (3, '1010-online-banking', 'Mobile Banking (MFS)', 'asset', 'debit', 1, true, 0),
-      (4, '4001-product-sales', 'Product Sales', 'income', 'credit', 2, false, 0);
+      (4, '4001-product-sales', 'Product Sales', 'income', 'credit', 2, false, 0),
+      (5, '4002-delivery-charge-income', 'Other Income (Delivery)', 'income', 'credit', 2, false, 0),
+      (6, '4015-sales-discount', 'Sales Discount', 'income', 'debit', 2, false, 0);
     SELECT setval(pg_get_serial_sequence('finance_account', 'id'), 50);
   `);
 
@@ -77,6 +79,8 @@ test("retailer POS money reaches the account of its payment method", async () =>
       saleDate: "2026-12-22",
       saleId: index + 1,
       total: 100 * (index + 1),
+      // The second sale has both.
+      ...(index === 1 ? { deliveryCharge: 30, discount: 20 } : {}),
     };
     await postRetailerPosSaleAccounting(db, sale);
     // A repeated request must not book the sale again.
@@ -97,29 +101,38 @@ test("retailer POS money reaches the account of its payment method", async () =>
     (await database.select().from(schema.financePaymentAccount))
       .sort((left, right) => left.financeAccountId - right.financeAccountId)
       .map((row) => Number(row.currentBalance));
-  const sales = async () =>
+  const onAccount = async (code: string) =>
     Number(
       (
         await resolveOwnerPostingAccounts(db, {
           ...owner,
-          accountCodes: ["4001-product-sales"],
+          accountCodes: [code],
         })
-      ).get("4001-product-sales")?.currentBalance,
+      ).get(code)?.currentBalance,
     );
+  const income = async () => [
+    await onAccount("4001-product-sales"),
+    await onAccount("4002-delivery-charge-income"),
+    await onAccount("4015-sales-discount"),
+  ];
 
   assert.deepEqual(await balances(), [100, 200, 300]);
-  assert.equal(await sales(), 600);
+  // 200 paid = 190 of goods + 30 delivery - 20 discount.
+  assert.deepEqual(await income(), [590, 30, 20]);
   const lines = await database.select().from(schema.journalLine);
-  assert.equal(lines.length, 6);
+  assert.equal(lines.length, 8);
   assert.equal(
     lines.reduce((sum, line) => sum + Number(line.debit), 0),
     lines.reduce((sum, line) => sum + Number(line.credit), 0),
   );
-  // Cash and bank never get an owner copy; Product Sales gets exactly one.
+  // Cash and bank never get an owner copy; each income account gets one.
   const accounts = await database.select().from(schema.financeAccount);
   assert.deepEqual(
-    accounts.filter((row) => row.ownerId).map((row) => row.name),
-    ["Product Sales"],
+    accounts
+      .filter((row) => row.ownerId)
+      .map((row) => row.name)
+      .sort(),
+    ["Other Income (Delivery)", "Product Sales", "Sales Discount"],
   );
   assert.ok(
     accounts
@@ -131,7 +144,7 @@ test("retailer POS money reaches the account of its payment method", async () =>
   await voidRetailerPosSaleAccounting(db, voided);
   await voidRetailerPosSaleAccounting(db, voided);
   assert.deepEqual(await balances(), [100, 0, 300]);
-  assert.equal(await sales(), 400);
+  assert.deepEqual(await income(), [400, 0, 0]);
   const [entry] = await database
     .select()
     .from(schema.journalEntry)

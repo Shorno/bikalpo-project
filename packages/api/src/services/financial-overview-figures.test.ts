@@ -75,6 +75,24 @@ test("every filter covers the right days and its graph adds up", () => {
   assert.equal(figures({ period: "last_12_months" }).trend[0]?.date, "Aug '25");
 });
 
+test("cash over and short is added up: income when over, expense when short", () => {
+  // The client's own example: 500 short, then 1,000 over the next day.
+  const short = entry("2026-07-17", "cash_short", 500, false);
+  const over = entry("2026-07-18", "cash_short", -1000, false);
+  const first = figures({ period: "custom", startDate: "2026-07-17" }, [short]);
+  assert.equal(first.income.total, 0);
+  assert.deepEqual(first.expense, {
+    total: 500,
+    purchases: 0,
+    other: 500,
+    bills: 0,
+  });
+  const both = figures({ period: "this_month" }, [short, over]);
+  assert.deepEqual(both.income, { total: 500, invoices: 0 });
+  assert.equal(both.expense.total, 0);
+  assert.equal(both.net.total, 500);
+});
+
 test("month ends and year changes are handled", () => {
   const range = (period: "last_month" | "last_6_months", day: string) =>
     financialOverviewRange({ period }, day).totals;

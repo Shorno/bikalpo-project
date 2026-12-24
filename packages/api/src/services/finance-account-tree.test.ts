@@ -12,6 +12,7 @@ import {
   formerNameCode,
   moneyTotals,
   paymentAccountChoices,
+  shownSign,
 } from "./finance-account-tree";
 
 test("the default list is the client's: 110 accounts, 62 banks, 4 MFS", () => {
@@ -113,4 +114,13 @@ test("an entry from before still finds its account", () => {
   assert.equal(formerNameCode("Online Banking"), MOBILE_BANKING_PARENT_CODE);
   assert.equal(formerNameCode("Discrepancy"), "6801-discrepancy");
   assert.equal(formerNameCode("Staff Salary"), undefined);
+});
+
+test("Sales Discount shows a minus, Cash Over & Short a plus when over", () => {
+  const sign = (accountType: string, code: string, normalBalance: string) =>
+    shownSign({ accountType, code, normalBalance });
+  assert.equal(sign("income", "4015-sales-discount", "debit"), -1);
+  assert.equal(sign("expense", "6801-discrepancy", "debit"), -1);
+  assert.equal(sign("income", "4001-product-sales", "credit"), 1);
+  assert.equal(sign("expense", "6203-office-rent", "debit"), 1);
 });

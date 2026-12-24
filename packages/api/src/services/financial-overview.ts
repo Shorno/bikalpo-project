@@ -23,12 +23,14 @@ import {
   sql,
 } from "drizzle-orm";
 import { dhakaDateString } from "../utils/date";
+import { isCashDifference } from "./daybook-day";
 import {
   type FinancialEntry,
   type FinancialOverviewInput,
   financialOverviewFigures,
   financialOverviewRange,
 } from "./financial-overview-figures";
+import { SALES_DISCOUNT_CODE } from "./sale-income";
 import { RETAILER_POS_JOURNAL_PREFIX } from "./warehouse-pos-accounting";
 
 type Owner = { ownerId: string; ownerType: "shop" | "warehouse" };
@@ -292,6 +294,7 @@ async function daybookAccounts(
       createdAt: financialLedger.createdAt,
       description: financialLedger.description,
       direction: financialLedger.direction,
+      code: financeAccount.code,
       line: financeAccount.profitAndLossLine,
       normalBalance: financeAccount.normalBalance,
     })
@@ -331,6 +334,11 @@ async function daybookAccounts(
     const document = !seen.has(key);
     seen.add(key);
     const amount = Number(row.amount) || 0;
+    const signed = row.direction === row.normalBalance ? amount : -amount;
+    // A closed day is not a bill.
+    if (isCashDifference(row)) {
+      return { day, kind: "cash_short", amount: signed, document: false };
+    }
     return {
       day,
       kind:
@@ -339,7 +347,8 @@ async function daybookAccounts(
           : row.line === "operating_expenses"
             ? "other"
             : "income",
-      amount: row.direction === row.normalBalance ? amount : -amount,
+      // Sales Discount lowers income.
+      amount: row.code === SALES_DISCOUNT_CODE ? -signed : signed,
       document,
     };
   });

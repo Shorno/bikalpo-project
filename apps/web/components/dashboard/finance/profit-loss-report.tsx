@@ -534,7 +534,7 @@ function AccountDetailsTable({
       </div>
 
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[680px] border-collapse text-sm">
+        <table className="w-full border-collapse text-sm sm:min-w-[680px]">
           <tbody>
             <SectionHeader title="Income" />
             {totals.incomeRows.map((row) => (
