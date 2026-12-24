@@ -1,11 +1,11 @@
 import type { AppRouterClient } from "@bikalpo-project/api/routers/index";
-import { env } from "@bikalpo-project/env/web";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
+import { getApiBaseUrl } from "@/lib/api-base-url";
 
 export function getPublicOrpcClient(revalidate: number): AppRouterClient {
   const link = new RPCLink({
-    url: `${env.NEXT_PUBLIC_SERVER_URL}/rpc`,
+    url: `${getApiBaseUrl()}/rpc`,
     async fetch(request, init, _options, path) {
       const requestInfo = {
         method: request.method,

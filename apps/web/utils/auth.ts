@@ -1,4 +1,5 @@
 import type { Session as AuthSession } from "@bikalpo-project/auth";
+import { getApiBaseUrl } from "@/lib/api-base-url";
 
 export type UserRole =
   | "guest"
@@ -10,14 +11,6 @@ export type UserRole =
   | "warehouse";
 
 type SessionPayload = AuthSession | null;
-
-function getAuthBaseUrl(): string {
-  const base = process.env.NEXT_PUBLIC_AUTH_URL;
-  if (!base) {
-    throw new Error("NEXT_PUBLIC_AUTH_URL is not configured");
-  }
-  return base.replace(/\/$/, "");
-}
 
 export async function getSession() {
   // During build/pre-render, the auth backend may not be running (e.g. local port 3000),
@@ -34,7 +27,7 @@ export async function getSession() {
       typeof window === "undefined"
         ? (await (await import("next/headers")).headers()).get("cookie")
         : undefined;
-    const response = await fetch(`${getAuthBaseUrl()}/auth/get-session`, {
+    const response = await fetch(`${getApiBaseUrl()}/auth/get-session`, {
       method: "GET",
       headers: cookie ? { cookie } : {},
       cache: "no-store",

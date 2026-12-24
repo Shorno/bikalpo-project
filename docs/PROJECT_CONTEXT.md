@@ -125,6 +125,7 @@ On Windows PowerShell use `pnpm.cmd`. `.claude/launch.json` defines `web` and `s
   - The schema is in `packages/env/src/server.ts`.
 - `apps/web/.env.local`:
   - `NEXT_PUBLIC_SERVER_URL`, `NEXT_PUBLIC_AUTH_URL`, `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`
+  - `INTERNAL_API_URL` (server only, optional): the API inside the Docker network, `http://bikalpo-api:3000` on the VPS. Pages rendered on the server use it through `lib/api-base-url.ts`; browsers always use the public address.
   - `NEXT_PUBLIC_APP_SUBDOMAIN_URL`
   - `NEXT_PUBLIC_SHOP_SUBDOMAIN_URL`, `NEXT_PUBLIC_B2B_SUBDOMAIN_URL`, `NEXT_PUBLIC_WAREHOUSE_SUBDOMAIN_URL`, `NEXT_PUBLIC_DELIVERY_SUBDOMAIN_URL`, `NEXT_PUBLIC_SALES_SUBDOMAIN_URL`
 
