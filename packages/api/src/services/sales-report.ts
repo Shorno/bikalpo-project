@@ -10,10 +10,10 @@ import {
 import { and, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { dhakaDateString } from "../utils/date";
 import {
+  reportNet,
   returnsByInvoice,
   type SalesReportRow,
-  salesReportNet,
-} from "./sales-report-figures";
+} from "./report-figures";
 
 type Owner = { ownerId: string; ownerType: "shop" | "warehouse" };
 
@@ -111,7 +111,7 @@ async function deliveredInvoices(
             ? row.shippingPhone || row.phone
             : row.phone || row.shippingPhone) || null,
         ...figures,
-        net: salesReportNet(figures),
+        net: reportNet(figures),
       },
     };
   });
@@ -214,7 +214,7 @@ async function completedPosSales(
         customer: row.customerName,
         phone: row.customerPhone,
         ...figures,
-        net: salesReportNet(figures),
+        net: reportNet(figures),
       },
     };
   });

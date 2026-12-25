@@ -1,6 +1,15 @@
-/** The Sales Report's sums, from invoices and their returns. */
+/** The sums of the Sales and Purchase Reports. */
 
-export type SalesReportRow = {
+export type ReportAmounts = {
+  /** Before the discount, charges included. */
+  amount: number;
+  discount: number;
+  returned: number;
+  /** Amount less discount less return. */
+  net: number;
+};
+
+export type SalesReportRow = ReportAmounts & {
   /** What the Sales View opens. */
   kind: "pos" | "invoice";
   id: number;
@@ -11,30 +20,32 @@ export type SalesReportRow = {
   customerKey: string;
   customer: string;
   phone: string | null;
-  /** Before the discount, charges included. */
-  amount: number;
-  discount: number;
-  returned: number;
-  /** Amount less discount less return. */
-  net: number;
+};
+
+export type PurchaseReportRow = ReportAmounts & {
+  /** An order from a wholesaler, or a purchase entered by hand. */
+  kind: "order" | "manual";
+  id: number;
+  number: string;
+  /** "YYYY-MM-DD" in Bangladesh, the day the goods arrived. */
+  day: string;
+  supplierKey: string;
+  supplier: string;
+  phone: string | null;
 };
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-export function salesReportNet(row: {
-  amount: number;
-  discount: number;
-  returned: number;
-}) {
+export function reportNet(row: Omit<ReportAmounts, "net">) {
   return round(row.amount - row.discount - row.returned);
 }
 
-/** Total Invoice, Total Sales, Discount, Return and Net Sales. */
-export function salesReportTotals(rows: SalesReportRow[]) {
-  const sum = (key: "amount" | "discount" | "returned" | "net") =>
+/** His line of totals: how many, Amount, Discount, Return and Net. */
+export function reportTotals(rows: ReportAmounts[]) {
+  const sum = (key: keyof ReportAmounts) =>
     round(rows.reduce((total, row) => total + row[key], 0));
   return {
-    invoices: rows.length,
+    count: rows.length,
     amount: sum("amount"),
     discount: sum("discount"),
     returned: sum("returned"),
@@ -76,4 +87,40 @@ export function returnsByInvoice(
     }
   }
   return returned;
+}
+
+/**
+ * Delivered invoices as one row per order: an order that came in parts shows
+ * once, on the day of its latest delivery.
+ */
+export function purchaseOrderFigures(
+  invoices: Array<{
+    orderId: number;
+    at: Date;
+    total: number;
+    discount: number;
+    returned: number;
+  }>,
+) {
+  const orders = new Map<
+    number,
+    {
+      orderId: number;
+      at: Date;
+      amount: number;
+      discount: number;
+      returned: number;
+    }
+  >();
+  for (const row of invoices) {
+    const known = orders.get(row.orderId);
+    orders.set(row.orderId, {
+      orderId: row.orderId,
+      at: known && known.at > row.at ? known.at : row.at,
+      amount: round((known?.amount ?? 0) + row.total + row.discount),
+      discount: round((known?.discount ?? 0) + row.discount),
+      returned: round((known?.returned ?? 0) + row.returned),
+    });
+  }
+  return [...orders.values()];
 }

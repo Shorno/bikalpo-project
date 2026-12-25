@@ -1,11 +1,12 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
+  purchaseOrderFigures,
+  reportNet,
+  reportTotals,
   returnsByInvoice,
   type SalesReportRow,
-  salesReportNet,
-  salesReportTotals,
-} from "./sales-report-figures";
+} from "./report-figures";
 
 test("the totals add up like the client's example", () => {
   const rows = [
@@ -25,15 +26,15 @@ test("the totals add up like the client's example", () => {
       amount,
       discount,
       returned,
-      net: salesReportNet({ amount, discount, returned }),
+      net: reportNet({ amount, discount, returned }),
     }),
   );
   assert.deepEqual(
     rows.map((row) => row.net),
     [24_500, 18_000, 30_500, 45_000],
   );
-  assert.deepEqual(salesReportTotals(rows), {
-    invoices: 4,
+  assert.deepEqual(reportTotals(rows), {
+    count: 4,
     amount: 120_000,
     discount: 1_500,
     returned: 500,
@@ -66,4 +67,26 @@ test("a return bigger than the order still counts in full", () => {
     [{ orderId: 10, invoiceId: 99, amount: 130 }],
   );
   assert.equal(returned.get(1), 130);
+});
+
+test("an order that came in parts is one purchase", () => {
+  const first = new Date("2026-07-17T04:00:00Z");
+  const second = new Date("2026-07-18T04:00:00Z");
+  assert.deepEqual(
+    purchaseOrderFigures([
+      { orderId: 1, at: second, total: 24_500, discount: 500, returned: 0 },
+      { orderId: 2, at: first, total: 18_000, discount: 0, returned: 0 },
+      { orderId: 1, at: first, total: 7_000, discount: 1_000, returned: 500 },
+    ]),
+    [
+      {
+        orderId: 1,
+        at: second,
+        amount: 33_000,
+        discount: 1_500,
+        returned: 500,
+      },
+      { orderId: 2, at: first, amount: 18_000, discount: 0, returned: 0 },
+    ],
+  );
 });

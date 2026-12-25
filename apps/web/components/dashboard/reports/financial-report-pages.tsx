@@ -39,10 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  useAccountsPayableReport,
-  usePurchaseReport,
-} from "@/hooks/use-shop-owner-api";
+import { useAccountsPayableReport } from "@/hooks/use-shop-owner-api";
 import { cn } from "@/lib/utils";
 
 const BDT = "\u09F3";
@@ -112,19 +109,6 @@ type ReportTableRow = {
   links?: Record<string, string>;
   status?: "Overdue" | "Paid" | "Partial" | "Unpaid";
   values: Record<string, string>;
-};
-
-type PurchaseRow = {
-  amount: number;
-  date: string;
-  dateIso: string;
-  discount: number;
-  id: string;
-  net: number;
-  poNo: string;
-  returnAmount: number;
-  supplier: string;
-  detailHref: string;
 };
 
 type PayableRow = {
@@ -329,16 +313,6 @@ function shortReportDate(dateIso: string) {
   }).format(date);
 }
 
-const purchaseColumns: ReportColumn[] = [
-  { key: "poNo", label: "PO No." },
-  { key: "date", label: "Date" },
-  { key: "supplier", label: "Supplier" },
-  { align: "right", key: "amount", label: "Amount" },
-  { align: "right", key: "discount", label: "Discount" },
-  { align: "right", key: "returnAmount", label: "Return" },
-  { align: "right", key: "net", label: "Net" },
-];
-
 const payableColumns: ReportColumn[] = [
   { key: "billNo", label: "Bill No." },
   { key: "date", label: "Date" },
@@ -456,22 +430,6 @@ function exportMatrixCsv(filename: string, rows: PnlDisplayRow[]) {
   URL.revokeObjectURL(url);
 }
 
-function mapPurchaseRows(rows: PurchaseRow[]): ReportTableRow[] {
-  return rows.map((row) => ({
-    id: row.id,
-    links: { poNo: row.detailHref },
-    values: {
-      amount: money(row.amount),
-      date: row.date,
-      discount: money(row.discount),
-      net: money(row.net),
-      poNo: row.poNo,
-      returnAmount: money(row.returnAmount),
-      supplier: row.supplier,
-    },
-  }));
-}
-
 function mapPayableRows(
   rows: PayableRow[],
   entries: Record<string, EditableEntry> = {},
@@ -560,98 +518,6 @@ export function ReportsIndexPage() {
         ))}
       </section>
     </div>
-  );
-}
-
-export function PurchaseReportPage() {
-  const { filters, updateFilter } = useReportFilters();
-  const purchaseReport = usePurchaseReport({
-    dateFrom: filters.startDate,
-    dateTo: filters.endDate,
-    warehouseId: filters.party === "all" ? undefined : filters.party,
-  });
-  const rows: PurchaseRow[] = (purchaseReport.data?.rows ?? []).map((row) => {
-    const dateIso = new Date(row.date).toISOString().slice(0, 10);
-
-    return {
-      ...row,
-      date: shortReportDate(dateIso),
-      dateIso,
-      detailHref:
-        "detailHref" in row && row.detailHref
-          ? row.detailHref
-          : `/dashboard/orders/${row.id}`,
-      id: String(row.id),
-    };
-  });
-  const tableRows = mapPurchaseRows(rows);
-  const summary = purchaseReport.data?.summary ?? {
-    discount: 0,
-    netPurchase: 0,
-    returnAmount: 0,
-    totalOrders: 0,
-    totalPurchase: 0,
-  };
-  const partyOptions = [
-    { label: "All Suppliers", value: "all" },
-    ...(purchaseReport.data?.suppliers ?? []).map((supplier) => ({
-      label: supplier.name,
-      value: supplier.id,
-    })),
-  ];
-
-  return (
-    <ReportShell
-      exportLabel="purchase-report.csv"
-      icon={FileTextIcon}
-      onExport={() =>
-        downloadCsv("purchase-report.csv", purchaseColumns, tableRows)
-      }
-      title="Purchase Report"
-    >
-      <ReportFilters
-        filters={filters}
-        onChange={updateFilter}
-        onUpdate={() => purchaseReport.refetch()}
-        partyLabel="Supplier"
-        partyOptions={partyOptions}
-        updating={purchaseReport.isFetching}
-      />
-      <SummaryStrip
-        metrics={[
-          {
-            label: "Total Purchase Orders",
-            tone: "blue",
-            value: `${summary.totalOrders} ${summary.totalOrders === 1 ? "Order" : "Orders"}`,
-          },
-          {
-            label: "Total Purchase",
-            tone: "emerald",
-            value: money(summary.totalPurchase),
-          },
-          { label: "Discount", tone: "amber", value: money(summary.discount) },
-          {
-            label: "Return",
-            tone: "rose",
-            value: money(summary.returnAmount),
-          },
-          {
-            label: "Net Purchase",
-            tone: "slate",
-            value: money(summary.netPurchase),
-          },
-        ]}
-      />
-      {purchaseReport.isLoading ? (
-        <ReportNotice>Loading received purchases...</ReportNotice>
-      ) : purchaseReport.isError ? (
-        <ReportNotice tone="error">
-          Could not load the purchase report. Please update the report again.
-        </ReportNotice>
-      ) : (
-        <ReportTable columns={purchaseColumns} rows={tableRows} />
-      )}
-    </ReportShell>
   );
 }
 

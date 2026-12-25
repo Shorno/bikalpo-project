@@ -1,5 +1,10 @@
-import { PurchaseReportPage as PurchaseReport } from "@/components/dashboard/reports/financial-report-pages";
+import { PurchaseReport } from "@/components/features/reports/purchase-report";
 
-export default function PurchaseReportPage() {
-  return <PurchaseReport />;
+export default function RetailerPurchaseReportPage() {
+  return (
+    <PurchaseReport
+      orderBase="/dashboard/orders"
+      manualBase="/dashboard/purchases/manual"
+    />
+  );
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { shopOrWarehousePermissionProcedure } from "../index";
+import { purchaseReport } from "../services/purchase-report";
 import { salesReport } from "../services/sales-report";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -34,6 +35,25 @@ export const ownerReportsRouter = {
     .handler(async ({ context, input }) => ({
       ...input,
       rows: await salesReport(
+        shopOrWarehouseOwnerScope(context.session.user, "finance"),
+        input,
+      ),
+    })),
+  purchases: shopOrWarehousePermissionProcedure(
+    "shop_purchase_report",
+    "view",
+    "finance",
+  )
+    .route({
+      method: "POST",
+      path: "/reports/purchases",
+      tags: ["Reports"],
+      summary: "Purchase orders that arrived, with discount and return",
+    })
+    .input(reportDates)
+    .handler(async ({ context, input }) => ({
+      ...input,
+      rows: await purchaseReport(
         shopOrWarehouseOwnerScope(context.session.user, "finance"),
         input,
       ),
