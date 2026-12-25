@@ -121,7 +121,8 @@ type ListRow = {
   status: "active" | "inactive";
 };
 
-async function applicationNumbers(warehouseIds: string[]) {
+/** A wholesaler's ID (WAREHOUSE-2026-000001), from its application. */
+export async function applicationNumbers(warehouseIds: string[]) {
   if (warehouseIds.length === 0) return new Map<string, string>();
   const rows = await db
     .select({

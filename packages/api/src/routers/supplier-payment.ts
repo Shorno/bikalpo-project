@@ -1,7 +1,7 @@
 import { db } from "@bikalpo-project/db";
 import { purchase, supplier } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
@@ -15,6 +15,10 @@ import {
 } from "../services/manual-supplier-pay";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 import { manualSupplierCode } from "./helpers/supplier-pages";
+import {
+  type PayableOrder,
+  platformPayables,
+} from "./helpers/supplier-payables";
 
 export const supplierPaymentRouter = {
   /** Pay a supplier: the money leaves Cash or Bank and the due goes down. */
@@ -89,7 +93,10 @@ export const supplierPaymentRouter = {
       }),
     ),
 
-  /** Get total outstanding payables across all suppliers */
+  /**
+   * Every supplier money is owed to, the most first: suppliers added by hand,
+   * and wholesalers ordered from on the platform.
+   */
   getPayableSummary: payablePermission("view")
     .route({
       method: "POST",
@@ -102,6 +109,7 @@ export const supplierPaymentRouter = {
         context.session.user,
         "purchase",
       );
+      const platformRows = platformPayables(ownerId);
       const suppliers = await db.query.supplier.findMany({
         where: and(
           eq(supplier.addedBy, ownerId),
@@ -113,7 +121,6 @@ export const supplierPaymentRouter = {
           name: true,
           currentPayable: true,
         },
-        orderBy: [desc(supplier.currentPayable)],
       });
       const billDate = sql<
         string | null
@@ -139,20 +146,33 @@ export const supplierPaymentRouter = {
         oldestBills.map((row) => [row.supplierId, row.date]),
       );
 
-      const totalPayable = suppliers.reduce(
-        (sum, s) => sum + parseFloat(s.currentPayable),
-        0,
+      const rows = [
+        ...suppliers.map((row) => ({
+          id: String(row.id),
+          kind: "manual" as const,
+          code: manualSupplierCode(row.id) as string | null,
+          name: row.name,
+          currentPayable: Number(row.currentPayable),
+          /** The oldest unpaid bill's date; none for a due without a bill. */
+          dueSince: dueSince.get(row.id) ?? null,
+          orders: [] as PayableOrder[],
+        })),
+        ...(await platformRows).map(({ due, ...row }) => ({
+          ...row,
+          kind: "connected" as const,
+          currentPayable: due,
+        })),
+      ].sort(
+        (a, b) =>
+          b.currentPayable - a.currentPayable || a.name.localeCompare(b.name),
       );
 
       return {
-        suppliers: suppliers.map((row) => ({
-          ...row,
-          code: manualSupplierCode(row.id),
-          /** The oldest unpaid bill's date; none for a due without a bill. */
-          dueSince: dueSince.get(row.id) ?? null,
-        })),
-        totalPayable: totalPayable.toFixed(2),
-        supplierCount: suppliers.length,
+        suppliers: rows,
+        totalPayable: rows
+          .reduce((sum, row) => sum + row.currentPayable, 0)
+          .toFixed(2),
+        supplierCount: rows.length,
       };
     }),
 };

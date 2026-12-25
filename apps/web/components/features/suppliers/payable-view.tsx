@@ -38,10 +38,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { wholeTaka } from "@/lib/phone-list";
+import { shortPartyId, wholeTaka } from "@/lib/phone-list";
 import { orpc } from "@/utils/orpc";
 import { PayButton } from "./supplier-detail-view";
-import type { SupplierPortal } from "./supplier-portal";
+import { SupplierPayDialog } from "./supplier-pay-dialog";
+import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
 
 type Method = "cash" | "bank" | "mobile_banking";
 type PayableSupplier = Awaited<
@@ -66,13 +67,17 @@ const shortDate = (value: string, isMobile: boolean) =>
 /**
  * Finance > Payable for the retailer and the wholesaler, with the client's
  * columns (Finance.pdf part 3): ID, Supplier Name, Date, Amount, Action. Date
- * is the oldest unpaid bill's. The name opens the supplier's page, where the
- * bills and payments are.
+ * is the oldest unpaid bill's. Suppliers added by hand and wholesalers ordered
+ * from on the platform are both here. The name opens the supplier's page,
+ * where the bills and payments are.
  */
 export function PayableView({ portal }: { portal: SupplierPortal }) {
   const isMobile = useIsMobile();
   const [page, setPage] = useState(1);
+  const queryClient = useQueryClient();
   const [paying, setPaying] = useState<PayableSupplier | null>(null);
+  /** A wholesaler is paid order by order, as on its supplier page. */
+  const payingOrders = paying?.kind === "connected" ? paying.orders : [];
   const list = useQuery(
     orpc.supplierPayment.getPayableSummary.queryOptions({}),
   );
@@ -166,13 +171,15 @@ export function PayableView({ portal }: { portal: SupplierPortal }) {
             ) : (
               rows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="text-muted-foreground tabular-nums">
-                    {row.code}
+                  <TableCell className="whitespace-normal text-muted-foreground tabular-nums sm:whitespace-nowrap">
+                    {(isMobile && row.code
+                      ? shortPartyId(row.code)
+                      : row.code) ?? "—"}
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     <Link
                       className="line-clamp-2 font-medium hover:underline"
-                      href={`${SUPPLIERS_HREF[portal]}/${row.id}`}
+                      href={`${SUPPLIERS_HREF[portal]}/${encodeURIComponent(row.id)}`}
                     >
                       {row.name}
                     </Link>
@@ -216,13 +223,30 @@ export function PayableView({ portal }: { portal: SupplierPortal }) {
         />
       </section>
 
-      {paying ? (
+      {paying?.kind === "manual" ? (
         <PayDialog
           key={paying.id}
           onClose={() => setPaying(null)}
           supplier={paying}
         />
       ) : null}
+      {/* The oldest order first; the supplier's page can pay any of them. */}
+      <SupplierPayDialog
+        supplierKind="connected"
+        supplierName={paying?.name ?? ""}
+        purchases={payingOrders}
+        purchaseId={payingOrders[0]?.id ?? null}
+        onClose={() => setPaying(null)}
+        onPaid={() => {
+          for (const queryKey of [
+            orpc.supplierPayment.key(),
+            orpc.finance.key(),
+            [SUPPLIER_PORTALS[portal].queryRoot, "supplierPage"],
+          ]) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        }}
+      />
     </div>
   );
 }
@@ -273,7 +297,7 @@ function PayDialog({
               amount,
               paymentMethod,
               referenceNo: referenceNo.trim() || undefined,
-              supplierId: supplier.id,
+              supplierId: Number(supplier.id),
             });
           }}
         >

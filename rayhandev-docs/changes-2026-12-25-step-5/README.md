@@ -100,7 +100,7 @@ Both shops, on a desktop and on 390 and 360 px phones: no page scrolls sideways.
 
 ## Found, not changed
 
-1. **Payable leaves out what a shop owes wholesalers.** It lists only suppliers added by hand. Mirpur Bazar Store owes Algoverse Wholesale ৳93,842.37: Algoverse sees it under Receivable, Mirpur does not see it under Payable.
+1. (Fixed the same day, see [changes-2026-12-25-payable](../changes-2026-12-25-payable/README.md).) **Payable leaves out what a shop owes wholesalers.** It lists only suppliers added by hand. Mirpur Bazar Store owes Algoverse Wholesale ৳93,842.37: Algoverse sees it under Receivable, Mirpur does not see it under Payable.
 2. **Transactions does not list bought stock**, so its Expense total is lower than on the Financial Overview, which counts it.
 3. **An expense from the Expenses page** takes the money from Cash in the Ledger but does not appear under its own account, such as Rent.
 
