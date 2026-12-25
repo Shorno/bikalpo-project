@@ -38,6 +38,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { wholeTaka } from "@/lib/phone-list";
 import { orpc } from "@/utils/orpc";
 import { PayButton } from "./supplier-detail-view";
 import type { SupplierPortal } from "./supplier-portal";
@@ -54,10 +55,6 @@ const SUPPLIERS_HREF: Record<SupplierPortal, string> = {
 
 const money = (value: number | string) =>
   `৳ ${Number(value).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-
-/** The phone's narrow amount column, as in the other lists. */
-const wholeTaka = (value: number) =>
-  value.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 
 const shortDate = (value: string, isMobile: boolean) =>
   new Date(`${value}T00:00:00`).toLocaleDateString("en-GB", {

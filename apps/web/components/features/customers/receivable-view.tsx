@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/table";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { shortNumber, shortPartyId, wholeTaka } from "@/lib/phone-list";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 import {
@@ -34,10 +35,6 @@ import {
 
 const money = (value: number) =>
   `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-
-/** The phone's narrow amount columns, as in the other lists. */
-const wholeTaka = (value: number) =>
-  value.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 
 const shortDate = (value: string | Date | null, isMobile: boolean) =>
   value
@@ -243,8 +240,8 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
                         )}
                         title={row.code ?? undefined}
                       >
-                        {(isMobile
-                          ? row.code?.replace(/^[A-Z]+-/, "")
+                        {(isMobile && row.code
+                          ? shortPartyId(row.code)
                           : row.code) ?? "—"}
                       </TableCell>
                       <TableCell
@@ -409,7 +406,7 @@ function UnpaidBills({
                     isMobile && "text-xs",
                   )}
                 >
-                  {isMobile ? bill.number.replace(/^INV-/, "") : bill.number}
+                  {isMobile ? shortNumber(bill.number) : bill.number}
                 </Button>
                 {isMobile ? null : <p className={note}>{bill.orderNumber}</p>}
               </TableCell>

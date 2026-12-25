@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { shortPartyId, wholeTaka } from "@/lib/phone-list";
 import { cn } from "@/lib/utils";
 import { SUPPLIER_PORTALS, type SupplierPortal } from "./supplier-portal";
 
@@ -121,7 +122,7 @@ export function SupplierListView({
   const href = (key: string) => `${detailBase}/${encodeURIComponent(key)}`;
   // The period is said once, in the note under the table (client 2026-12-14).
   const purchaseLabel = "Purchase";
-  const columns = isMobile ? 4 : 5;
+  const columns = 5;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
@@ -173,24 +174,31 @@ export function SupplierListView({
         aria-label={`${title} list`}
         className="overflow-hidden rounded-lg border bg-card"
       >
-        <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+        <Table
+          className={
+            isMobile ? "table-fixed text-xs [&_td]:px-1 [&_th]:px-1" : undefined
+          }
+        >
           {isMobile ? (
             <colgroup>
               <col className="w-[22%]" />
-              <col className="w-[38%]" />
+              <col className="w-[22%]" />
+              <col className="w-[21%]" />
               <col className="w-[24%]" />
-              <col className="w-[16%]" />
+              <col className="w-[11%]" />
             </colgroup>
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               <TableHead>ID</TableHead>
-              <TableHead>Supplier Name</TableHead>
-              {isMobile ? null : <TableHead>Location</TableHead>}
+              <TableHead>{isMobile ? "Name" : "Supplier Name"}</TableHead>
+              <TableHead>Location</TableHead>
               <TableHead className="text-right">
                 {isMobile ? "Purchase" : purchaseLabel}
               </TableHead>
-              <TableHead className="text-right">Action</TableHead>
+              <TableHead className="text-right">
+                {isMobile ? <span className="sr-only">Action</span> : "Action"}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -243,58 +251,61 @@ export function SupplierListView({
                   <TableCell
                     className={cn(
                       "tabular-nums text-muted-foreground",
-                      isMobile && "truncate",
+                      isMobile && "whitespace-normal",
                     )}
                     title={row.code ?? undefined}
                   >
-                    {row.code ?? "—"}
+                    {(isMobile && row.code
+                      ? shortPartyId(row.code)
+                      : row.code) ?? "—"}
                   </TableCell>
-                  <TableCell className={cn(isMobile && "truncate")}>
+                  <TableCell className={cn(isMobile && "whitespace-normal")}>
                     <Link
                       href={href(row.key)}
                       onClick={(event) => event.stopPropagation()}
-                      className="font-medium hover:underline"
+                      className={cn(
+                        "font-medium hover:underline",
+                        isMobile && "line-clamp-2",
+                      )}
                     >
                       {row.name}
                     </Link>
-                    {isMobile && row.location ? (
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {row.location}
-                      </p>
-                    ) : null}
                   </TableCell>
-                  {isMobile ? null : (
-                    <TableCell
-                      className="max-w-40 truncate xl:max-w-64"
-                      title={row.location ?? undefined}
-                    >
-                      {row.location ?? (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                  )}
+                  <TableCell
+                    className={
+                      isMobile
+                        ? "whitespace-normal"
+                        : "max-w-40 truncate xl:max-w-64"
+                    }
+                    title={row.location ?? undefined}
+                  >
+                    {row.location ? (
+                      <span className={cn(isMobile && "line-clamp-2")}>
+                        {row.location}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {isMobile
-                      ? row.purchase.toLocaleString("en-IN")
-                      : money(row.purchase)}
+                    {isMobile ? wholeTaka(row.purchase) : money(row.purchase)}
                   </TableCell>
                   <TableCell className="text-right">
                     <Button
                       asChild
-                      size="sm"
-                      variant="ghost"
-                      className={cn(
-                        "h-8 gap-1.5 px-2 text-primary",
-                        isMobile && "h-7 px-1.5 text-xs",
-                      )}
+                      size={isMobile ? "icon" : "sm"}
+                      variant={isMobile ? "outline" : "ghost"}
+                      className={
+                        isMobile ? "size-7" : "h-8 gap-1.5 px-2 text-primary"
+                      }
                     >
                       <Link
                         href={href(row.key)}
                         aria-label={`View ${row.name}`}
                         onClick={(event) => event.stopPropagation()}
                       >
-                        {isMobile ? null : <Eye className="size-4" />}
-                        View
+                        <Eye className={isMobile ? "size-3.5" : "size-4"} />
+                        {isMobile ? null : "View"}
                       </Link>
                     </Button>
                   </TableCell>
