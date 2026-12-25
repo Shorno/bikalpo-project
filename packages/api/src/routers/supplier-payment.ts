@@ -1,7 +1,7 @@
 import { db } from "@bikalpo-project/db";
-import { supplier } from "@bikalpo-project/db/schema";
+import { purchase, supplier } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
@@ -14,6 +14,7 @@ import {
   payManualSupplier,
 } from "../services/manual-supplier-pay";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
+import { manualSupplierCode } from "./helpers/supplier-pages";
 
 export const supplierPaymentRouter = {
   /** Pay a supplier: the money leaves Cash or Bank and the due goes down. */
@@ -97,12 +98,13 @@ export const supplierPaymentRouter = {
       summary: "Payable summary",
     })
     .handler(async ({ context }) => {
+      const { ownerId } = shopOrWarehouseOwnerScope(
+        context.session.user,
+        "purchase",
+      );
       const suppliers = await db.query.supplier.findMany({
         where: and(
-          eq(
-            supplier.addedBy,
-            shopOrWarehouseOwnerScope(context.session.user, "purchase").ownerId,
-          ),
+          eq(supplier.addedBy, ownerId),
           eq(supplier.isActive, true),
           gt(supplier.currentPayable, "0"),
         ),
@@ -110,10 +112,32 @@ export const supplierPaymentRouter = {
           id: true,
           name: true,
           currentPayable: true,
-          creditLimit: true,
         },
         orderBy: [desc(supplier.currentPayable)],
       });
+      const billDate = sql<
+        string | null
+      >`MIN(COALESCE(${purchase.purchaseDate}::date, ${purchase.createdAt}::date))::text`;
+      const oldestBills = suppliers.length
+        ? await db
+            .select({ date: billDate, supplierId: purchase.supplierId })
+            .from(purchase)
+            .where(
+              and(
+                eq(purchase.warehouseId, ownerId),
+                eq(purchase.status, "received"),
+                gt(purchase.dueAmount, "0"),
+                inArray(
+                  purchase.supplierId,
+                  suppliers.map((row) => row.id),
+                ),
+              ),
+            )
+            .groupBy(purchase.supplierId)
+        : [];
+      const dueSince = new Map(
+        oldestBills.map((row) => [row.supplierId, row.date]),
+      );
 
       const totalPayable = suppliers.reduce(
         (sum, s) => sum + parseFloat(s.currentPayable),
@@ -121,7 +145,12 @@ export const supplierPaymentRouter = {
       );
 
       return {
-        suppliers,
+        suppliers: suppliers.map((row) => ({
+          ...row,
+          code: manualSupplierCode(row.id),
+          /** The oldest unpaid bill's date; none for a due without a bill. */
+          dueSince: dueSince.get(row.id) ?? null,
+        })),
         totalPayable: totalPayable.toFixed(2),
         supplierCount: suppliers.length,
       };

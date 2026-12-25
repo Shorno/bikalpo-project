@@ -13,7 +13,6 @@ import { CategoriesToolbar } from "@/components/dashboard/finance/categories-too
 import type {
   AccountType,
   ChartAccount,
-  ListedAccount,
 } from "@/components/dashboard/finance/chart-of-accounts-data";
 import { NewCategoryDialog } from "@/components/dashboard/finance/new-category-dialog";
 import { orpc } from "@/utils/orpc";
@@ -22,9 +21,6 @@ export function CategoriesManager() {
   const queryClient = useQueryClient();
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
-  const [editingAccount, setEditingAccount] = useState<ListedAccount | null>(
-    null,
-  );
   const [searchTerm, setSearchTerm] = useState("");
   const [accountTypeFilter, setAccountTypeFilter] =
     useState<AccountTypeFilter>("ALL");
@@ -32,7 +28,6 @@ export function CategoriesManager() {
   const [accountError, setAccountError] = useState("");
   const closeAccountDialog = () => {
     setAddAccountOpen(false);
-    setEditingAccount(null);
     setAccountError("");
   };
 
@@ -68,21 +63,6 @@ export function CategoriesManager() {
 
   const createAccountMutation = useMutation(
     orpc.finance.createAccount.mutationOptions({
-      onSuccess: (result) => {
-        toast.success(result.message);
-        refresh();
-        closeAccountDialog();
-        setAccountTypeFilter(result.account.accountType);
-        setSearchTerm(result.account.name);
-      },
-      onError: (error) => {
-        setAccountError(error.message || "The account could not be saved.");
-      },
-    }),
-  );
-
-  const updateAccountMutation = useMutation(
-    orpc.finance.updateAccount.mutationOptions({
       onSuccess: (result) => {
         toast.success(result.message);
         refresh();
@@ -134,21 +114,8 @@ export function CategoriesManager() {
     });
   };
 
-  const handleUpdateAccount = (account: ChartAccount) => {
-    setAccountError("");
-    updateAccountMutation.mutate({
-      accountType: account.accountType,
-      categoryId: account.categoryId,
-      description: account.description,
-      id: account.id,
-      isSubaccount: account.isSubaccount,
-      name: account.name,
-      parentAccountId: account.parentAccountId || null,
-    });
-  };
-
   return (
-    <main className="min-h-screen bg-background px-4 py-6 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-background sm:px-6 sm:py-6 lg:px-8">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         <header className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold text-foreground">Accounts</h1>
@@ -189,10 +156,6 @@ export function CategoriesManager() {
               accounts={filteredAccounts}
               categories={categories}
               isSearching={searchTerm.trim() !== ""}
-              onEditAccount={(account) => {
-                setEditingAccount(account);
-                setAddAccountOpen(true);
-              }}
             />
           )}
         </section>
@@ -203,17 +166,13 @@ export function CategoriesManager() {
           onOpenChange={setAddCategoryOpen}
         />
         <AddAccountDialog
-          account={editingAccount}
           accounts={accounts}
           categories={categories}
           error={accountError}
           open={addAccountOpen}
-          saving={
-            createAccountMutation.isPending || updateAccountMutation.isPending
-          }
+          saving={createAccountMutation.isPending}
           onCreate={handleCreateAccount}
           onOpenChange={(open) => !open && closeAccountDialog()}
-          onUpdate={handleUpdateAccount}
         />
       </div>
     </main>

@@ -35,12 +35,16 @@ import {
 const money = (value: number) =>
   `৳ ${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
-const shortDate = (value: string | Date | null) =>
+/** The phone's narrow amount columns, as in the other lists. */
+const wholeTaka = (value: number) =>
+  value.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+
+const shortDate = (value: string | Date | null, isMobile: boolean) =>
   value
     ? new Date(value).toLocaleDateString("en-GB", {
         day: "2-digit",
         month: "short",
-        year: "numeric",
+        year: isMobile ? "2-digit" : "numeric",
       })
     : null;
 
@@ -80,7 +84,7 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
     (currentPage - 1) * LIST_PAGE_SIZE,
     currentPage * LIST_PAGE_SIZE,
   );
-  const columns = isMobile ? 4 : 5;
+  const columns = 5;
 
   // Money that is near this total but not in it, only when there is some.
   const notes = summary
@@ -96,7 +100,7 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-      <h1 className="text-xl font-bold tracking-tight">Receivable</h1>
+      <h1 className="text-xl font-bold tracking-tight">Accounts Receivable</h1>
 
       <Card className="py-4 sm:py-5">
         <CardContent className="flex flex-col gap-4 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -159,24 +163,29 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
         aria-label="Customers who owe you"
         className="overflow-hidden rounded-lg border bg-card"
       >
-        <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+        <Table
+          className={
+            isMobile ? "table-fixed text-xs [&_td]:px-1 [&_th]:px-1" : undefined
+          }
+        >
           {isMobile ? (
             <colgroup>
-              <col className="w-[40%]" />
-              <col className="w-[18%]" />
-              <col className="w-[26%]" />
-              <col className="w-[16%]" />
+              <col className="w-[28%]" />
+              <col className="w-[21%]" />
+              <col className="w-[21%]" />
+              <col className="w-[19%]" />
+              <col className="w-[11%]" />
             </colgroup>
           ) : null}
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              <TableHead>Customer</TableHead>
-              <TableHead className="text-right">Invoices</TableHead>
-              <TableHead className="text-right">Due Amount</TableHead>
-              {isMobile ? null : (
-                <TableHead className="pl-10">Last Payment</TableHead>
-              )}
-              <TableHead className="text-right">Action</TableHead>
+              <TableHead>ID</TableHead>
+              <TableHead>{isMobile ? "Name" : "Customer Name"}</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="text-right">
+                {isMobile ? <span className="sr-only">Action</span> : "Action"}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -218,7 +227,6 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
             ) : (
               rows.map((row) => {
                 const href = CUSTOMER_PORTALS[portal].detailHref(row.key);
-                const paid = shortDate(row.lastPaymentAt);
                 const open = openKey === row.key;
                 const billsId = `bills-${row.key}`;
                 const toggle = () => setOpenKey(open ? null : row.key);
@@ -228,7 +236,20 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
                       className={cn("cursor-pointer", open && "border-b-0")}
                       onClick={toggle}
                     >
-                      <TableCell className={cn(isMobile && "truncate")}>
+                      <TableCell
+                        className={cn(
+                          "text-muted-foreground tabular-nums",
+                          isMobile && "truncate",
+                        )}
+                        title={row.code ?? undefined}
+                      >
+                        {(isMobile
+                          ? row.code?.replace(/^[A-Z]+-/, "")
+                          : row.code) ?? "—"}
+                      </TableCell>
+                      <TableCell
+                        className={cn(isMobile && "whitespace-normal")}
+                      >
                         <Button
                           type="button"
                           variant="link"
@@ -240,63 +261,54 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
                           }}
                           className={cn(
                             "h-auto max-w-full justify-start gap-1.5 p-0 font-medium text-foreground has-[>svg]:px-0",
-                            isMobile && "text-xs",
+                            isMobile && "whitespace-normal text-left text-xs",
                           )}
                         >
-                          <span className="truncate">{row.name}</span>
+                          <span
+                            className={isMobile ? "line-clamp-2" : "truncate"}
+                          >
+                            {row.name}
+                          </span>
                           <ChevronDown
                             aria-hidden="true"
                             className={cn(
                               "size-4 shrink-0 text-muted-foreground",
+                              isMobile && "hidden",
                               open && "rotate-180",
                             )}
                           />
                         </Button>
-                        <p
-                          className={cn(
-                            "truncate text-muted-foreground tabular-nums",
-                            isMobile ? "text-[11px]" : "text-xs",
-                          )}
-                        >
-                          {isMobile
-                            ? paid
-                              ? `Paid ${paid}`
-                              : "No payment yet"
-                            : (row.phone ?? "—")}
-                        </p>
+                        {isMobile ? null : (
+                          <p className="truncate text-muted-foreground text-xs tabular-nums">
+                            {row.phone ?? "—"}
+                          </p>
+                        )}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {row.invoices.toLocaleString("en-IN")}
+                      {/* Since when they owe: the oldest unpaid bill. */}
+                      <TableCell className="tabular-nums">
+                        {shortDate(row.bills[0]?.date ?? null, isMobile)}
                       </TableCell>
                       <TableCell className="text-right font-semibold text-orange-600 tabular-nums">
-                        {money(row.due)}
+                        {isMobile ? wholeTaka(row.due) : money(row.due)}
                       </TableCell>
-                      {isMobile ? null : (
-                        <TableCell className="pl-10 tabular-nums">
-                          {paid ?? (
-                            <span className="text-muted-foreground">
-                              No payment yet
-                            </span>
-                          )}
-                        </TableCell>
-                      )}
                       <TableCell className="text-right">
                         <Button
                           asChild
-                          size="sm"
-                          variant="ghost"
-                          className={cn(
-                            "h-8 gap-1.5 px-2 text-primary",
-                            isMobile && "h-7 px-1.5 text-xs",
-                          )}
+                          size={isMobile ? "icon" : "sm"}
+                          variant={isMobile ? "outline" : "ghost"}
+                          className={
+                            isMobile
+                              ? "size-7"
+                              : "h-8 gap-1.5 px-2 text-primary"
+                          }
                         >
                           <Link
                             href={href}
                             aria-label={`View ${row.name}`}
                             onClick={(event) => event.stopPropagation()}
                           >
-                            {isMobile ? null : <Eye className="size-4" />}
-                            View
+                            <Eye className={isMobile ? "size-3.5" : "size-4"} />
+                            {isMobile ? null : "View"}
                           </Link>
                         </Button>
                       </TableCell>
@@ -352,28 +364,35 @@ function UnpaidBills({
   const total = (pick: (bill: Bill) => number) =>
     bills.reduce((sum, bill) => sum + pick(bill), 0);
   const returned = total((bill) => bill.returned);
-  const note = cn(
-    "text-muted-foreground tabular-nums",
-    isMobile ? "text-[11px]" : "text-xs",
-  );
+  const note = "text-muted-foreground text-xs tabular-nums";
+  // On a phone the bill is shown after returns, so Bill less Paid is the due.
+  const billed = (bill: Bill) => bill.total - (isMobile ? bill.returned : 0);
+  const amount = isMobile ? wholeTaka : money;
   return (
     <div className="overflow-hidden rounded-md border bg-muted/40">
-      <Table className={isMobile ? "table-fixed text-xs" : undefined}>
+      <Table
+        className={
+          isMobile ? "table-fixed text-xs [&_td]:px-1 [&_th]:px-1" : undefined
+        }
+      >
         {isMobile ? (
           <colgroup>
-            <col className="w-[37%]" />
+            <col className="w-[34%]" />
             <col className="w-[21%]" />
-            <col className="w-[21%]" />
-            <col className="w-[21%]" />
+            <col className="w-[15%]" />
+            <col className="w-[15%]" />
+            <col className="w-[15%]" />
           </colgroup>
         ) : null}
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead>Unpaid Bill</TableHead>
-            {isMobile ? null : <TableHead>Delivered</TableHead>}
+            <TableHead>{isMobile ? "Date" : "Delivered"}</TableHead>
             <TableHead className="text-right">Bill</TableHead>
             <TableHead className="text-right">Paid</TableHead>
-            <TableHead className="text-right">Still Due</TableHead>
+            <TableHead className="text-right">
+              {isMobile ? "Due" : "Still Due"}
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -390,28 +409,24 @@ function UnpaidBills({
                     isMobile && "text-xs",
                   )}
                 >
-                  {bill.number}
+                  {isMobile ? bill.number.replace(/^INV-/, "") : bill.number}
                 </Button>
-                <p className={note}>
-                  {isMobile ? shortDate(bill.date) : bill.orderNumber}
-                </p>
+                {isMobile ? null : <p className={note}>{bill.orderNumber}</p>}
               </TableCell>
-              {isMobile ? null : (
-                <TableCell className="tabular-nums">
-                  {shortDate(bill.date)}
-                </TableCell>
-              )}
+              <TableCell className="tabular-nums">
+                {shortDate(bill.date, isMobile)}
+              </TableCell>
               <TableCell className="text-right whitespace-normal tabular-nums">
-                {money(bill.total)}
-                {bill.returned > 0 ? (
+                {amount(billed(bill))}
+                {!isMobile && bill.returned > 0 ? (
                   <p className={note}>{money(bill.returned)} returned</p>
                 ) : null}
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {money(bill.paid)}
+                {amount(bill.paid)}
               </TableCell>
               <TableCell className="text-right font-medium text-orange-600 tabular-nums">
-                {money(bill.due)}
+                {amount(bill.due)}
               </TableCell>
             </TableRow>
           ))}
@@ -419,20 +434,20 @@ function UnpaidBills({
         {bills.length > 1 ? (
           <TableFooter>
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={isMobile ? 1 : 2}>Total</TableCell>
+              <TableCell colSpan={2}>Total</TableCell>
               <TableCell className="text-right whitespace-normal tabular-nums">
-                {money(total((bill) => bill.total))}
-                {returned > 0 ? (
+                {amount(total(billed))}
+                {!isMobile && returned > 0 ? (
                   <p className={cn(note, "font-normal")}>
                     {money(returned)} returned
                   </p>
                 ) : null}
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {money(total((bill) => bill.paid))}
+                {amount(total((bill) => bill.paid))}
               </TableCell>
               <TableCell className="text-right text-orange-600 tabular-nums">
-                {money(total((bill) => bill.due))}
+                {amount(total((bill) => bill.due))}
               </TableCell>
             </TableRow>
           </TableFooter>

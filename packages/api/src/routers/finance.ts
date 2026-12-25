@@ -734,6 +734,43 @@ function ledgerDateValue(value: Date) {
   )}-${String(value.getDate()).padStart(2, "0")}`;
 }
 
+/** The side an account type normally grows on. */
+function typeNormalBalance(accountType: string) {
+  return ["asset", "cogs", "expense"].includes(accountType)
+    ? "debit"
+    : "credit";
+}
+
+/**
+ * The cash, bank or mobile account of each journal entry. An entry no money
+ * moved in, e.g. a delivered invoice, has the account that carries the due.
+ */
+function journalMoneyAccounts(
+  rows: Array<{ accountId: number; entryId: number }>,
+  accountOf: (id: number) =>
+    | { name: string; primary: { code: string; isPaymentAccount: boolean } }
+    | undefined,
+) {
+  const money = new Map<number, Set<string>>();
+  const due = new Map<number, Set<string>>();
+  for (const row of rows) {
+    const account = accountOf(row.accountId);
+    if (!account) continue;
+    const { code, isPaymentAccount } = account.primary;
+    const isDue =
+      code === "1101-accounts-receivable" || code === "2001-accounts-payable";
+    if (!isPaymentAccount && !isDue) continue;
+    const names = isPaymentAccount ? money : due;
+    names.set(
+      row.entryId,
+      (names.get(row.entryId) ?? new Set()).add(account.name),
+    );
+  }
+  return new Map(
+    [...due, ...money].map(([id, names]) => [id, [...names].join(", ")]),
+  );
+}
+
 function journalTransactionTypeLabel(value: string) {
   return value
     .split("_")
@@ -2679,7 +2716,11 @@ export const financeRouter = {
           description: string;
           direction: "credit" | "debit";
           editable: boolean;
+          /** Rows of one sale or payment that booked itself share this. */
+          entryId: number | null;
           id: number;
+          /** Where the money of the entry went, or who still owes it. */
+          moneyAccount: string | null;
           referenceId: number;
           referenceType: string;
           signedAmount: string;
@@ -2742,7 +2783,9 @@ export const financeRouter = {
             }),
             direction: row.direction,
             editable: isEditableLedgerRow(row.description),
+            entryId: null,
             id: row.id,
+            moneyAccount: null,
             referenceId: row.referenceId,
             referenceType: row.referenceType,
             signedAmount: toMoney(signedAmount),
@@ -2754,6 +2797,10 @@ export const financeRouter = {
           ledgerByAccount.set(accountId, currentRows);
         }
       }
+
+      const moneyAccountByEntry = journalMoneyAccounts(journalRows, (id) =>
+        groupByAccountId.get(id),
+      );
 
       for (const row of journalRows) {
         const account = groupByAccountId.get(row.accountId)?.primary;
@@ -2784,7 +2831,9 @@ export const financeRouter = {
             row.memo || journalTransactionTypeLabel(row.transactionType),
           direction,
           editable: false,
+          entryId: row.entryId,
           id: -row.lineId,
+          moneyAccount: moneyAccountByEntry.get(row.entryId) ?? null,
           referenceId: Number.isFinite(referenceId) ? referenceId : row.entryId,
           referenceType: row.sourceType,
           signedAmount: toMoney(signedAmount),
@@ -2828,6 +2877,12 @@ export const financeRouter = {
             name: group.name,
             openingBalance: toMoney(shown * openingBalance),
             transactions,
+            // An account on the other side, e.g. Sales Discount, comes off
+            // its type's total.
+            typeAmount:
+              account.normalBalance === typeNormalBalance(account.accountType)
+                ? closingBalance
+                : -closingBalance,
           };
         })
         .filter((account) => {
@@ -2853,13 +2908,29 @@ export const financeRouter = {
           );
         })
         .map(({ memberIds: _memberIds, ...account }) => account);
+      const typeTotals: Partial<Record<UIAccountType, string>> = {};
+      for (const type of UI_ACCOUNT_TYPES) {
+        const rows = accounts.filter((account) => account.accountType === type);
+        const [only] = rows;
+        if (!only) continue;
+        // One account alone reads as it does on its own line: Cash Over &
+        // Short shows its sign the other way round.
+        typeTotals[type] =
+          rows.length === 1
+            ? only.balance
+            : toMoney(rows.reduce((sum, row) => sum + row.typeAmount, 0));
+      }
 
       return {
-        accounts,
+        accounts: accounts.map(
+          ({ typeAmount: _typeAmount, ...account }) => account,
+        ),
         period: {
           endDate: input.endDate,
           startDate: input.startDate,
         },
+        /** What the listed accounts of each type add up to. */
+        typeTotals,
       };
     }),
 

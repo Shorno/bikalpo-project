@@ -3,19 +3,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
-  CalendarIcon,
+  DownloadIcon,
   EditIcon,
   EyeIcon,
   Loader2Icon,
+  PlusIcon,
   PrinterIcon,
   RefreshCcwIcon,
   SaveIcon,
   ScanLineIcon,
   SearchIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  LIST_PAGE_SIZE,
+  ListFooter,
+} from "@/components/features/lists/list-footer";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogContent,
@@ -32,7 +39,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { downloadCsv } from "@/lib/download-csv";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
@@ -47,7 +64,11 @@ type LedgerTransaction = {
   direction: "credit" | "debit";
   /** False for entries booked by a sale or purchase; those change there. */
   editable: boolean;
+  /** Rows of one sale or payment that booked itself share this. */
+  entryId: number | null;
   id: number;
+  /** The payment account of an entry a sale or payment booked by itself. */
+  moneyAccount: string | null;
   referenceId: number;
   referenceType: string;
   signedAmount: string;
@@ -75,10 +96,15 @@ type TransactionRecord = LedgerTransaction & {
   displayDescription: string;
   displayType: string;
   kind: TransactionKind;
+  /** The biggest line of a sale: which account its row is named after. */
+  mainAmount?: number;
   movementNo: string;
   partyName: string;
   paymentAccount: string;
   referenceNo: string;
+  /** What the list shows as Payment Account; none for a bill not paid yet. */
+  shownAccount: string;
+  title: string;
 };
 
 type TransactionDraft = {
@@ -126,6 +152,15 @@ function money(value: number | string | null | undefined) {
 
 function formattedTransactionAmount(transaction: TransactionRecord) {
   const amount = money(transaction.amount);
+  return transaction.kind === "expense" ? `(${amount})` : amount;
+}
+
+/** The phone's narrow amount column: whole taka, as in the other lists. */
+function phoneAmount(transaction: TransactionRecord) {
+  const amount = Math.abs(toNumber(transaction.amount)).toLocaleString(
+    "en-IN",
+    { maximumFractionDigits: 0 },
+  );
   return transaction.kind === "expense" ? `(${amount})` : amount;
 }
 
@@ -177,11 +212,21 @@ function businessTransactionKind(
     return "expense";
   }
 
+  // A discount comes off its sale, see flattenTransactions.
+  if (accountType === "income" && transaction.entryId !== null) {
+    return "income";
+  }
+
   if (
     (accountType === "expense" || accountType === "cogs") &&
     transaction.direction === "debit"
   ) {
     return "expense";
+  }
+
+  // Money that came back into an expense account, e.g. extra cash at Close Day.
+  if (accountType === "expense" && transaction.direction === "credit") {
+    return "income";
   }
 
   // A paid bill for an asset, e.g. furniture, is money out too. The same entry
@@ -231,11 +276,11 @@ function expenseCategory(
   return categoryMatch?.[1]?.trim() || account.category || "Other";
 }
 
-function incomeType(
-  transaction: LedgerTransaction,
-  account: LedgerAccount,
-) {
-  const source = `${transaction.transactionType} ${transaction.description}`.toLowerCase();
+function incomeType(transaction: LedgerTransaction, account: LedgerAccount) {
+  if (account.accountType.toLowerCase() === "expense") return account.name;
+
+  const source =
+    `${transaction.transactionType} ${transaction.description}`.toLowerCase();
 
   if (
     transaction.transactionType === "Sale Invoice" ||
@@ -267,6 +312,8 @@ function expenseDescription(transaction: LedgerTransaction) {
   return value.replace(/\s*\([^()]*\)\s*$/, "").trim();
 }
 
+const POS_SALE = /^(?:warehouse )?pos sale\s+/i;
+
 function transactionRecord(
   transaction: LedgerTransaction,
   account: LedgerAccount,
@@ -283,7 +330,7 @@ function transactionRecord(
     descriptionValue(transaction.description, "Sale return") ||
     descriptionValue(transaction.description, "Bill") ||
     descriptionValue(transaction.description, "Advance") ||
-    transaction.description.split("|")[0]?.trim() ||
+    transaction.description.split("|")[0]?.replace(POS_SALE, "").trim() ||
     `${transaction.referenceType.toUpperCase()}-${transaction.referenceId}`;
   const lineDescription = descriptionValue(
     transaction.description,
@@ -293,37 +340,46 @@ function transactionRecord(
     descriptionValue(transaction.description, "Accounts") ||
     descriptionValue(transaction.description, "Account");
 
+  const partyName =
+    descriptionValue(transaction.description, "Customer") ||
+    descriptionValue(transaction.description, "Payee") ||
+    descriptionValue(transaction.description, "Supplier") ||
+    descriptionValue(transaction.description, "Name");
+  const namedAccount =
+    descriptionValue(transaction.description, "Cash/Bank") ||
+    descriptionValue(transaction.description, "Payment account") ||
+    descriptionValue(transaction.description, "Deposit account");
+  const displayDescription =
+    lineDescription ||
+    (kind === "expense" ? expenseDescription(transaction) : "") ||
+    descriptionValue(transaction.description, "Items") ||
+    accountDescription ||
+    descriptionValue(transaction.description, "Customer") ||
+    descriptionValue(transaction.description, "Name") ||
+    transaction.transactionType;
+
   return {
     ...transaction,
     accountName: account.name,
     accountType: account.accountType,
     categoryName,
-    displayDescription:
-      lineDescription ||
-      (kind === "expense" ? expenseDescription(transaction) : "") ||
-      descriptionValue(transaction.description, "Items") ||
-      accountDescription ||
-      descriptionValue(transaction.description, "Customer") ||
-      descriptionValue(transaction.description, "Name") ||
-      transaction.transactionType,
+    displayDescription,
     displayType:
       kind === "income"
         ? `Income (${categoryName})`
         : `Expense (${categoryName})`,
     kind,
     movementNo,
-    partyName:
-      descriptionValue(transaction.description, "Customer") ||
-      descriptionValue(transaction.description, "Payee") ||
-      descriptionValue(transaction.description, "Supplier") ||
-      descriptionValue(transaction.description, "Name"),
-    paymentAccount:
-      descriptionValue(transaction.description, "Cash/Bank") ||
-      descriptionValue(transaction.description, "Payment account") ||
-      descriptionValue(transaction.description, "Deposit account") ||
-      account.name,
+    partyName,
+    paymentAccount: namedAccount || account.name,
     referenceNo:
       descriptionValue(transaction.description, "Reference") || movementNo,
+    shownAccount: transaction.moneyAccount || namedAccount || "—",
+    title:
+      partyName ||
+      (POS_SALE.test(transaction.description)
+        ? "POS sale"
+        : displayDescription),
   };
 }
 
@@ -339,23 +395,89 @@ function flattenTransactions(report: LedgerReport | undefined) {
       }
 
       const record = transactionRecord(transaction, account, kind);
-      const key = `ledger:${transaction.id}`;
+      // A sale is one row: goods and delivery, less the discount.
+      const isSaleLine =
+        transaction.entryId !== null &&
+        kind === "income" &&
+        account.accountType.toLowerCase() === "income";
+      const key = isSaleLine
+        ? `entry:${transaction.entryId}`
+        : `ledger:${transaction.id}`;
       const existing = grouped.get(key);
+      const amount =
+        toNumber(transaction.amount) *
+        (isSaleLine && transaction.direction === "debit" ? -1 : 1);
 
       if (!existing) {
-        grouped.set(key, record);
+        grouped.set(key, {
+          ...record,
+          amount: String(amount),
+          mainAmount: amount,
+        });
+      } else if (isSaleLine) {
+        // The row keeps the account with the most money, the sale itself.
+        const main = amount > toNumber(existing.mainAmount) ? record : existing;
+        grouped.set(key, {
+          ...main,
+          amount: String(toNumber(existing.amount) + amount),
+          mainAmount: Math.max(amount, toNumber(existing.mainAmount)),
+        });
       }
     }
   }
 
-  return Array.from(grouped.values()).toSorted(
+  const records = Array.from(grouped.values(), (record) =>
+    toNumber(record.amount) < 0
+      ? // Only a discount or refund was booked: money off, not income.
+        {
+          ...record,
+          amount: String(-toNumber(record.amount)),
+          displayType: `Expense (${record.accountName})`,
+          kind: "expense" as const,
+        }
+      : record,
+  );
+
+  return records.toSorted(
     (first, second) =>
       new Date(`${second.date}T12:00:00`).getTime() -
         new Date(`${first.date}T12:00:00`).getTime() || second.id - first.id,
   );
 }
 
-export function TransactionsPage() {
+/** What the listed rows add up to; expenses are taken off. */
+function netAmount(transactions: TransactionRecord[]) {
+  return transactions.reduce(
+    (sum, row) =>
+      sum + (row.kind === "expense" ? -1 : 1) * Math.abs(toNumber(row.amount)),
+    0,
+  );
+}
+
+function exportTransactions(transactions: TransactionRecord[], period: string) {
+  downloadCsv(`transactions-${period}.csv`, [
+    ["ID", "Title/Name", "Type", "Date", "Payment Account", "Amount"],
+    ...transactions.map((row) => [
+      row.movementNo,
+      row.title,
+      row.displayType,
+      row.date,
+      row.shownAccount,
+      netAmount([row]),
+    ]),
+    ["Total", "", "", "", "", netAmount(transactions)],
+  ]);
+}
+
+/**
+ * Finance > Transactions for the retailer and the wholesaler, laid out as in
+ * the client's Finance.pdf part 2.
+ */
+export function TransactionsPage({
+  daybookHref = "/dashboard/daybook",
+}: {
+  daybookHref?: string;
+}) {
   const now = new Date();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [year, setYear] = useState(String(now.getFullYear()));
@@ -365,6 +487,7 @@ export function TransactionsPage() {
   const [endDate, setEndDate] = useState(dateValue(now));
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<TransactionFilter>("all");
+  const [page, setPage] = useState(1);
   const [selectedTransaction, setSelectedTransaction] =
     useState<TransactionRecord | null>(null);
   const ledgerQuery = useQuery(
@@ -395,6 +518,8 @@ export function TransactionsPage() {
 
       return [
         transaction.movementNo,
+        transaction.title,
+        transaction.shownAccount,
         transaction.displayType,
         transaction.displayDescription,
         transaction.accountName,
@@ -404,42 +529,76 @@ export function TransactionsPage() {
     });
   }, [filter, search, transactions]);
 
+  const net = netAmount(filteredTransactions);
+
   const changeYear = (nextYear: string) => {
+    setPage(1);
     setYear(nextYear);
     setStartDate(`${nextYear}-01-01`);
     setEndDate(`${nextYear}-12-31`);
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1500px] space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-950">Transactions</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Review income and expenses, then open a transaction for full details.
-        </p>
-      </div>
+    <div className="mx-auto w-full max-w-6xl space-y-4">
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold tracking-tight">Transactions</h1>
+        <div className="flex gap-2">
+          <Button
+            aria-label="Add a transaction in the Daybook"
+            asChild
+            size="icon"
+            title="Add a transaction in the Daybook"
+          >
+            <Link href={daybookHref}>
+              <PlusIcon />
+            </Link>
+          </Button>
+          <Button
+            aria-label="Export"
+            disabled={filteredTransactions.length === 0}
+            onClick={() =>
+              exportTransactions(
+                filteredTransactions,
+                `${startDate}-to-${endDate}`,
+              )
+            }
+            size="icon"
+            title="Export"
+            type="button"
+            variant="outline"
+          >
+            <DownloadIcon />
+          </Button>
+        </div>
+      </header>
 
-      <section className="border bg-white p-4 shadow-sm sm:p-5">
-        <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_auto_auto]">
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+      <section className="rounded-lg border bg-card p-3 sm:p-4">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-4 sm:left-2.5 -translate-y-1/2 text-muted-foreground" />
             <Input
-              className="h-10 pl-9"
-              onChange={(event) => setSearch(event.target.value)}
+              aria-label="Search transaction"
+              className="h-9 pr-1 pl-7 text-[13px] sm:pl-8 sm:text-sm"
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
               placeholder="Search transaction"
               ref={searchInputRef}
               value={search}
             />
           </div>
           <Button
+            className="px-2.5 has-[>svg]:px-2.5 sm:has-[>svg]:px-3"
             onClick={() => searchInputRef.current?.focus()}
             type="button"
             variant="outline"
           >
-            <ScanLineIcon />
+            <ScanLineIcon className="hidden sm:block" />
             Scan
           </Button>
           <Button
+            className="px-2.5 has-[>svg]:px-2.5 sm:has-[>svg]:px-3"
             disabled={ledgerQuery.isFetching}
             onClick={() => void ledgerQuery.refetch()}
             type="button"
@@ -451,9 +610,12 @@ export function TransactionsPage() {
           </Button>
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-[5.25rem_1fr_1fr] gap-2 sm:grid-cols-3 sm:gap-3">
           <Select onValueChange={changeYear} value={year}>
-            <SelectTrigger className="h-10 w-full bg-white">
+            <SelectTrigger
+              aria-label="Year"
+              className="w-full px-2.5 data-[size=default]:h-9 sm:px-3"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -467,21 +629,39 @@ export function TransactionsPage() {
               })}
             </SelectContent>
           </Select>
-          <DateInput onChange={setStartDate} value={startDate} />
-          <DateInput onChange={setEndDate} value={endDate} />
+          <DateInput
+            label="Start date"
+            onChange={(next) => {
+              setStartDate(next);
+              setPage(1);
+            }}
+            value={startDate}
+          />
+          <DateInput
+            label="End date"
+            onChange={(next) => {
+              setEndDate(next);
+              setPage(1);
+            }}
+            value={endDate}
+          />
         </div>
 
-        <div className="mt-4 grid grid-cols-3 border bg-slate-50 p-1">
+        <div className="mt-3 grid grid-cols-3 rounded-md border bg-muted/40 p-1">
           {FILTER_OPTIONS.map((option) => (
             <button
+              aria-pressed={filter === option.value}
               className={cn(
-                "h-9 border text-sm font-semibold transition-colors",
+                "h-8 rounded-sm border font-semibold text-sm transition-colors",
                 filter === option.value
-                  ? "border-blue-600 bg-white text-blue-700 shadow-sm"
-                  : "border-transparent text-slate-600 hover:text-slate-950",
+                  ? "border-primary bg-background text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
               )}
               key={option.value}
-              onClick={() => setFilter(option.value)}
+              onClick={() => {
+                setFilter(option.value);
+                setPage(1);
+              }}
               type="button"
             >
               {option.label}
@@ -490,9 +670,35 @@ export function TransactionsPage() {
         </div>
       </section>
 
+      <section
+        aria-label="Totals"
+        className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-lg border bg-card px-4 py-3 text-sm"
+      >
+        <p>
+          <span className="text-muted-foreground">Transaction : </span>
+          <span className="font-bold tabular-nums">
+            {ledgerQuery.isLoading
+              ? "…"
+              : filteredTransactions.length.toLocaleString("en-US")}
+          </span>
+        </p>
+        <p>
+          <span className="text-muted-foreground">Amount : </span>
+          <span className="font-bold tabular-nums">
+            {ledgerQuery.isLoading
+              ? "…"
+              : net < 0
+                ? `(${money(net)})`
+                : money(net)}
+          </span>
+        </p>
+      </section>
+
       <TransactionList
         isLoading={ledgerQuery.isLoading}
+        onPageChange={setPage}
         onView={setSelectedTransaction}
+        page={page}
         transactions={filteredTransactions}
       />
 
@@ -509,163 +715,173 @@ export function TransactionsPage() {
 }
 
 function DateInput({
+  label,
   onChange,
   value,
 }: {
+  label: string;
   onChange: (value: string) => void;
   value: string;
 }) {
+  const isMobile = useIsMobile();
   return (
-    <div className="relative">
-      <Input
-        className="h-10 pr-9"
-        onChange={(event) => onChange(event.target.value)}
-        type="date"
-        value={value}
-      />
-      <CalendarIcon className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
-    </div>
+    <DatePicker
+      className="min-w-0 px-2 text-xs *:[svg]:mr-0 sm:px-3 sm:text-sm"
+      closeOnSelect
+      displayFormat={isMobile ? "d MMM yy" : "d MMM yyyy"}
+      fromYear={2020}
+      label={label}
+      onChange={(next) => next && onChange(next)}
+      value={value}
+    />
   );
 }
 
+/**
+ * The client's six columns on a desktop. A phone has five, without Date
+ * (Finance.pdf part 3); View shows it.
+ */
 function TransactionList({
   isLoading,
+  onPageChange,
   onView,
+  page,
   transactions,
 }: {
   isLoading: boolean;
+  onPageChange: (page: number) => void;
   onView: (transaction: TransactionRecord) => void;
+  page: number;
   transactions: TransactionRecord[];
 }) {
+  const isMobile = useIsMobile();
+
   if (isLoading) {
     return (
-      <div className="flex min-h-64 items-center justify-center border bg-white">
-        <Loader2Icon className="size-6 animate-spin text-blue-700" />
+      <div className="flex min-h-64 items-center justify-center rounded-lg border bg-card">
+        <Loader2Icon className="size-6 animate-spin text-primary" />
       </div>
     );
   }
 
   if (transactions.length === 0) {
     return (
-      <div className="flex min-h-64 items-center justify-center border bg-white px-5 text-center text-sm text-slate-500">
+      <div className="flex min-h-64 items-center justify-center rounded-lg border bg-card px-5 text-center text-muted-foreground text-sm">
         No transactions match the selected filters.
       </div>
     );
   }
 
+  // On a phone, as in the other lists: one value per column, short IDs, whole
+  // taka and an icon to open.
+  const cell = "px-1 whitespace-normal sm:px-3";
   return (
-    <section className="overflow-hidden border bg-white shadow-sm">
-      <div className="divide-y md:hidden">
-        {transactions.map((transaction) => (
-          <article className="p-4" key={transaction.id}>
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="font-semibold text-slate-950">
-                  {transaction.displayType}
-                </div>
-                <div className="mt-1 truncate text-sm text-slate-500">
-                  {transaction.movementNo}
-                </div>
-              </div>
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-              <MobileValue label="Date" value={formatDate(transaction.date)} />
-              <MobileValue
-                align="right"
-                label="Amount"
-                value={formattedTransactionAmount(transaction)}
-              />
-              <MobileValue
-                label="Description"
-                value={transaction.displayDescription}
-              />
-              <MobileValue
-                align="right"
-                label="Account"
-                value={transaction.accountName}
-              />
-            </div>
-            <Button
-              className="mt-4 w-full"
-              onClick={() => onView(transaction)}
-              type="button"
-              variant="outline"
-            >
-              <EyeIcon />
-              View Details
-            </Button>
-          </article>
-        ))}
-      </div>
-
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[900px] text-sm">
-          <thead className="border-b bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-4 py-3 font-semibold">Date</th>
-              <th className="px-4 py-3 font-semibold">Transaction Type</th>
-              <th className="px-4 py-3 font-semibold">Description</th>
-              <th className="px-4 py-3 font-semibold">Account</th>
-              <th className="px-4 py-3 text-right font-semibold">Amount</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {transactions.map((transaction) => (
-              <tr
-                className="cursor-pointer hover:bg-slate-50"
+    <section
+      aria-label="Transactions"
+      className="overflow-hidden rounded-lg border bg-card"
+    >
+      <Table className="table-fixed text-xs sm:text-sm">
+        <colgroup>
+          <col className="w-[30%] sm:w-[19%]" />
+          <col className="w-[19%] sm:w-[22%]" />
+          <col className="hidden sm:table-column sm:w-[13%]" />
+          <col className="w-[21%] sm:w-[19%]" />
+          <col className="w-[19%] sm:w-[17%]" />
+          <col className="w-[11%] sm:w-[10%]" />
+        </colgroup>
+        <TableHeader>
+          <TableRow className="bg-muted/40 hover:bg-muted/40">
+            <TableHead className={cell}>ID</TableHead>
+            <TableHead className={cell}>
+              {isMobile ? "Name" : "Title/Name"}
+            </TableHead>
+            <TableHead className={cn(cell, "hidden sm:table-cell")}>
+              Date
+            </TableHead>
+            <TableHead className={cell}>Payment Account</TableHead>
+            <TableHead className={cn(cell, "text-right")}>Amount</TableHead>
+            <TableHead className={cn(cell, "text-right")}>
+              {isMobile ? <span className="sr-only">Action</span> : "Action"}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {transactions
+            .slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE)
+            .map((transaction) => (
+              <TableRow
+                className="cursor-pointer"
                 key={transaction.id}
                 onClick={() => onView(transaction)}
               >
-                <td className="px-4 py-3 text-slate-700">
-                  {formatDate(transaction.date)}
-                </td>
-                <td className="px-4 py-3">
-                  <button
-                    className="text-left font-medium text-slate-950"
-                    type="button"
-                  >
+                <TableCell
+                  className={cn(
+                    cell,
+                    "truncate text-muted-foreground tabular-nums",
+                  )}
+                  title={transaction.movementNo}
+                >
+                  {isMobile
+                    ? transaction.movementNo.replace(/^(INV|RET|EXP)-/, "")
+                    : transaction.movementNo}
+                </TableCell>
+                <TableCell className={cn(cell, "wrap-break-word")}>
+                  <span className="line-clamp-2 font-medium sm:line-clamp-none">
+                    {transaction.title}
+                  </span>
+                  <span className="hidden text-muted-foreground text-xs sm:block">
                     {transaction.displayType}
-                  </button>
-                  <div className="mt-1 text-xs text-slate-500">
-                    {transaction.movementNo}
-                  </div>
-                </td>
-                <td className="max-w-80 px-4 py-3 text-slate-700">
-                  <div className="truncate">
-                    {transaction.displayDescription}
-                  </div>
-                </td>
-                <td className="px-4 py-3 text-slate-700">
-                  {transaction.accountName}
-                </td>
-                <td className="px-4 py-3 text-right font-semibold text-slate-950 tabular-nums">
-                  {formattedTransactionAmount(transaction)}
-                </td>
-              </tr>
+                  </span>
+                </TableCell>
+                <TableCell
+                  className={cn(cell, "hidden tabular-nums sm:table-cell")}
+                >
+                  {formatDate(transaction.date)}
+                </TableCell>
+                <TableCell className={cn(cell, "wrap-break-word")}>
+                  <span className="line-clamp-2 sm:line-clamp-none">
+                    {transaction.shownAccount}
+                  </span>
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    cell,
+                    "whitespace-nowrap text-right font-semibold tabular-nums",
+                  )}
+                >
+                  {isMobile
+                    ? phoneAmount(transaction)
+                    : formattedTransactionAmount(transaction)}
+                </TableCell>
+                <TableCell className={cn(cell, "text-right")}>
+                  <Button
+                    aria-label={`View ${transaction.movementNo}`}
+                    className={
+                      isMobile ? "size-7" : "h-8 gap-1.5 px-2 text-primary"
+                    }
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onView(transaction);
+                    }}
+                    size={isMobile ? "icon" : "sm"}
+                    type="button"
+                    variant={isMobile ? "outline" : "ghost"}
+                  >
+                    <EyeIcon className={isMobile ? "size-3.5" : "size-4"} />
+                    {isMobile ? null : "View"}
+                  </Button>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
+        </TableBody>
+      </Table>
+      <ListFooter
+        noun="transaction"
+        onPageChange={onPageChange}
+        page={page}
+        total={transactions.length}
+      />
     </section>
-  );
-}
-
-function MobileValue({
-  align,
-  label,
-  value,
-}: {
-  align?: "right";
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className={cn("min-w-0", align === "right" && "text-right")}>
-      <div className="text-[11px] font-semibold uppercase text-slate-500">
-        {label}
-      </div>
-      <div className="mt-1 break-words text-slate-800">{value}</div>
-    </div>
   );
 }
 
@@ -826,7 +1042,10 @@ function TransactionReadOnlyDetails({
           value={transaction.partyName || "Not specified"}
         />
         <ReadOnlyValue label="Account" value={transaction.accountName} />
-        <ReadOnlyValue label="Cash / Bank" value={transaction.paymentAccount} />
+        <ReadOnlyValue
+          label="Payment Account"
+          value={transaction.shownAccount}
+        />
       </div>
 
       <div className="mt-4">
@@ -1084,7 +1303,9 @@ function buildTransactionDescription(
   transaction: TransactionRecord,
   draft: TransactionDraft,
 ) {
-  const isBill = ["Bill Due", "Bill Paid"].includes(transaction.transactionType);
+  const isBill = ["Bill Due", "Bill Paid"].includes(
+    transaction.transactionType,
+  );
   const movementLabel = isBill
     ? "Bill"
     : transaction.kind === "income"

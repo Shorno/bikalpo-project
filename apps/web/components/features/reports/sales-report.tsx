@@ -42,6 +42,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { downloadCsv } from "@/lib/download-csv";
 import { cn } from "@/lib/utils";
 import { orpc } from "@/utils/orpc";
 
@@ -484,15 +485,6 @@ function ReportTable({
 
 /** All seven of his columns, for Excel. */
 function exportReport(rows: SalesReportRow[], dates: Filters) {
-  const cell = (value: string | number) => {
-    const text = String(value);
-    // A name that starts like a formula must stay text in Excel.
-    const safe =
-      typeof value === "string" && /^[=+\-@\t\r]/.test(text)
-        ? `'${text}`
-        : text;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
   const totals = salesReportTotals(rows);
   const lines: Array<Array<string | number>> = [
     ["Invoice No", "Date", "Customer", "Amount", "Discount", "Return", "Net"],
@@ -515,14 +507,5 @@ function exportReport(rows: SalesReportRow[], dates: Filters) {
       totals.net,
     ],
   ];
-  const csv = lines.map((line) => line.map(cell).join(",")).join("\n");
-  // The mark at the start lets Excel read Bangla names.
-  const url = URL.createObjectURL(
-    new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `sales-report-${dates.startDate}-to-${dates.endDate}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadCsv(`sales-report-${dates.startDate}-to-${dates.endDate}.csv`, lines);
 }

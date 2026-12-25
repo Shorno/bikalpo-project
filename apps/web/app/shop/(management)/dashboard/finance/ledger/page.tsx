@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CalendarIcon,
   ChevronDownIcon,
   DownloadIcon,
   Loader2Icon,
@@ -13,7 +12,10 @@ import {
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { AccountEditButton } from "@/components/dashboard/finance/account-edit-button";
+import { ACCOUNT_TYPES } from "@/components/dashboard/finance/chart-of-accounts-data";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { downloadCsv } from "@/lib/download-csv";
 import { orpc } from "@/utils/orpc";
 
 type LedgerTransaction = {
@@ -64,6 +67,7 @@ type LedgerReport = {
     endDate: string;
     startDate: string;
   };
+  typeTotals: Record<string, string | undefined>;
 };
 
 type SelectedLedgerTransaction = LedgerTransaction & {
@@ -125,6 +129,9 @@ function formatDate(value: string) {
     year: "numeric",
   }).format(new Date(year, month - 1, day));
 }
+
+const headerButton =
+  "h-9 rounded-full border-blue-600 px-2.5 has-[>svg]:px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 hover:text-blue-800 sm:h-10 sm:px-5 sm:has-[>svg]:px-5 sm:text-sm";
 
 export default function LedgerPage() {
   const today = new Date();
@@ -233,30 +240,38 @@ export default function LedgerPage() {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-950">General Ledger</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Double-click a transaction to edit or delete it.
-          </p>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="whitespace-nowrap text-lg font-bold text-slate-950 sm:text-3xl">
+          General Ledger
+        </h1>
+        <div className="flex shrink-0 items-center gap-2">
+          {accountId === "all" ? null : (
+            <AccountEditButton
+              accountId={report?.accounts[0]?.id ?? accountId}
+              className={headerButton}
+              onSaved={setAccountId}
+            />
+          )}
+          <Button
+            className={headerButton}
+            disabled={!report || report.accounts.length === 0}
+            onClick={() => report && exportLedger(report)}
+            type="button"
+            variant="outline"
+          >
+            <DownloadIcon />
+            Export
+            <ChevronDownIcon />
+          </Button>
         </div>
-        <Button
-          className="h-10 w-fit rounded-full border-blue-600 px-5 font-semibold text-blue-700 hover:bg-blue-50 hover:text-blue-800"
-          type="button"
-          variant="outline"
-        >
-          <DownloadIcon />
-          Export
-          <ChevronDownIcon />
-        </Button>
       </div>
 
-      <div className="rounded-lg bg-slate-100 p-4 sm:p-5">
-        <div className="grid gap-4 lg:grid-cols-[minmax(180px,1fr)_minmax(140px,220px)_minmax(140px,220px)_auto] lg:items-end">
-          <div className="grid gap-2">
+      <div className="rounded-lg bg-slate-100 p-3 sm:p-5">
+        <div className="grid grid-cols-2 items-end gap-3 sm:gap-4 lg:grid-cols-[minmax(180px,1fr)_minmax(140px,220px)_minmax(140px,220px)_auto]">
+          <div className="-order-2 grid min-w-0 gap-2 lg:order-none">
             <Label>Account</Label>
             <Select onValueChange={setAccountId} value={accountId}>
-              <SelectTrigger className="h-10 border-blue-200 bg-white">
+              <SelectTrigger className="h-10 max-w-full border-blue-200 bg-white *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate data-[size=default]:h-10">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -276,7 +291,7 @@ export default function LedgerPage() {
           />
           <DateInput label="End Date" onChange={setEndDate} value={endDate} />
           <Button
-            className="h-10 rounded-full bg-blue-600 px-5 hover:bg-blue-700"
+            className="-order-1 h-10 justify-self-end rounded-full bg-blue-600 px-4 hover:bg-blue-700 lg:order-none lg:px-5"
             disabled={ledgerQuery.isFetching}
             onClick={() => void ledgerQuery.refetch()}
             type="button"
@@ -291,7 +306,7 @@ export default function LedgerPage() {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-3">
         <div className="rounded-lg border border-slate-200 bg-white px-4 py-3">
           <p className="text-slate-500 text-xs uppercase">Accounts</p>
           <p className="mt-1 font-bold text-2xl text-slate-950">
@@ -311,7 +326,7 @@ export default function LedgerPage() {
           <Loader2Icon className="size-8 animate-spin text-slate-400" />
         </div>
       ) : report && report.accounts.length > 0 ? (
-        <LedgerTable accounts={report.accounts} onOpen={openTransaction} />
+        <LedgerTable onOpen={openTransaction} report={report} />
       ) : (
         <div className="rounded-lg border border-slate-200 bg-white p-10 text-center text-slate-500">
           No non-zero ledger accounts found for this period.
@@ -509,42 +524,105 @@ function DateInput({
   value: string;
 }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid min-w-0 gap-2">
       <Label>{label}</Label>
-      <div className="relative">
-        <Input
-          className="h-10 border-blue-200 bg-white pr-9"
-          onChange={(event) => onChange(event.target.value)}
-          type="date"
-          value={value}
-        />
-        <CalendarIcon className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
-      </div>
+      <DatePicker
+        className="h-10 border-blue-200 bg-white"
+        closeOnSelect
+        displayFormat="d MMM yyyy"
+        fromYear={2020}
+        label={label}
+        onChange={(next) => next && onChange(next)}
+        value={value}
+      />
     </div>
   );
 }
 
+const LEDGER_HEADS = [
+  "Date",
+  "Transaction Type",
+  "Description",
+  "Amount",
+] as const;
+const cellClass = "px-1.5 py-3 align-top sm:px-3";
+const firstCellClass = "py-3 pr-1.5 pl-2 align-top sm:px-3 sm:pl-8";
+
+/** Four columns on every screen, as in the client's Finance.pdf part 5. */
 function LedgerTable({
-  accounts,
   onOpen,
+  report,
 }: {
-  accounts: LedgerAccount[];
   onOpen: (transaction: LedgerTransaction, account: LedgerAccount) => void;
+  report: LedgerReport;
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[900px] border-collapse text-sm">
-        <tbody>
-          {accounts.map((account) => (
-            <LedgerAccountRows
-              account={account}
-              key={account.id}
-              onOpen={onOpen}
-            />
-          ))}
+    <table className="w-full table-fixed border-collapse text-[11px] sm:text-sm">
+      <colgroup>
+        <col className="w-[18%] sm:w-[16%]" />
+        <col className="w-[23%] sm:w-[18%]" />
+        <col />
+        <col className="w-[27%] sm:w-[18%]" />
+      </colgroup>
+      {accountTypesOf(report).map((type) => (
+        <tbody key={type}>
+          <BandRow
+            amount={report.typeTotals[type] ?? "0"}
+            className="bg-slate-300 py-3 pl-2 sm:pl-4"
+            name={type}
+          />
+          {report.accounts
+            .filter((account) => account.accountType === type)
+            .map((account) => (
+              <LedgerAccountRows
+                account={account}
+                key={account.id}
+                onOpen={onOpen}
+              />
+            ))}
         </tbody>
-      </table>
-    </div>
+      ))}
+    </table>
+  );
+}
+
+function BandRow({
+  amount,
+  className,
+  name,
+}: {
+  amount: string;
+  className: string;
+  name: string;
+}) {
+  return (
+    <tr>
+      <th
+        className={`${className} pr-1.5 text-left text-xs font-bold text-slate-950 sm:pr-3 sm:text-sm`}
+        colSpan={4}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <span>{name}</span>
+          <span className="whitespace-nowrap tabular-nums">
+            {money(amount)}
+          </span>
+        </div>
+      </th>
+    </tr>
+  );
+}
+
+function BalanceRow({ amount, label }: { amount: string; label: string }) {
+  return (
+    <tr className="border-b border-slate-200">
+      <td className={`${firstCellClass} text-slate-500`}>{label}</td>
+      <td colSpan={2} />
+      <td
+        className={`${cellClass} whitespace-nowrap text-right font-semibold tabular-nums`}
+      >
+        {money(amount)}
+      </td>
+    </tr>
   );
 }
 
@@ -557,83 +635,86 @@ function LedgerAccountRows({
 }) {
   return (
     <>
-      <tr>
-        <td
-          className="bg-slate-300 px-4 py-3 font-bold text-slate-950"
-          colSpan={5}
-        >
-          <div className="flex items-center justify-between gap-4">
-            <span>{account.accountType}</span>
-            <span className="tabular-nums">{money(account.balance)}</span>
-          </div>
-        </td>
-      </tr>
-      <tr>
-        <td
-          className="bg-slate-100 px-8 py-2.5 font-bold text-slate-950"
-          colSpan={5}
-        >
-          <div className="flex items-center justify-between gap-4">
-            <span>{account.name}</span>
-            <span className="tabular-nums">{money(account.balance)}</span>
-          </div>
-        </td>
-      </tr>
-      <tr className="border-b border-slate-200 text-slate-500 text-xs uppercase">
-        <th className="px-8 py-2 text-left">Date</th>
-        <th className="px-3 py-2 text-left">Transaction Type</th>
-        <th className="px-3 py-2 text-left">Description</th>
-        <th className="px-3 py-2 text-right">Amount</th>
-        <th className="px-3 py-2 text-right">Balance</th>
-      </tr>
-      <tr className="border-b border-slate-200">
-        <td className="px-8 py-3 text-slate-500">Opening Balance</td>
-        <td className="px-3 py-3" />
-        <td className="px-3 py-3" />
-        <td className="px-3 py-3" />
-        <td className="px-3 py-3 text-right font-medium tabular-nums">
-          {money(account.openingBalance)}
-        </td>
-      </tr>
-      {account.transactions.length > 0 ? (
-        account.transactions.map((transaction) => (
-          <tr
-            className="cursor-pointer border-b border-slate-200 hover:bg-blue-50"
-            key={`${account.id}-${transaction.id}`}
-            onDoubleClick={() => onOpen(transaction, account)}
-            title={
-              transaction.editable
-                ? "Double-click to edit transaction"
-                : "Double-click to view transaction"
-            }
+      <BandRow
+        amount={account.balance}
+        className="bg-slate-100 py-2.5 pl-2 sm:pl-8"
+        name={account.name}
+      />
+      <tr className="border-b border-slate-200 text-[9px] text-slate-500 uppercase sm:text-xs">
+        {LEDGER_HEADS.map((head, index) => (
+          <th
+            className={`${index === 0 ? firstCellClass : cellClass} py-2 ${
+              head === "Amount" ? "text-right" : "text-left"
+            }`}
+            key={head}
           >
-            <td className="px-8 py-3 text-slate-600">
-              {formatDate(transaction.date)}
-            </td>
-            <td className="px-3 py-3 font-medium text-slate-800">
-              {transaction.transactionType}
-            </td>
-            <td className="max-w-[420px] truncate px-3 py-3 text-slate-600">
+            {head}
+          </th>
+        ))}
+      </tr>
+      <BalanceRow amount={account.openingBalance} label="Opening Balance" />
+      {account.transactions.map((transaction) => (
+        <tr
+          className="cursor-pointer border-b border-slate-200 hover:bg-blue-50"
+          key={`${account.id}-${transaction.id}`}
+          onClick={() => onOpen(transaction, account)}
+        >
+          <td className={`${firstCellClass} text-slate-600`}>
+            {formatDate(transaction.date)}
+          </td>
+          <td className={`${cellClass} font-medium text-slate-800`}>
+            {transaction.transactionType}
+          </td>
+          <td className={`${cellClass} text-slate-600`}>
+            <span className="wrap-anywhere line-clamp-3 sm:line-clamp-2">
               {transaction.description || transaction.referenceType}
-            </td>
-            <td className="px-3 py-3 text-right font-medium tabular-nums">
-              {money(transaction.signedAmount)}
-            </td>
-            <td className="px-3 py-3 text-right font-medium tabular-nums">
-              {money(transaction.balance)}
-            </td>
-          </tr>
-        ))
-      ) : (
-        <tr className="border-b border-slate-200">
-          <td className="px-8 py-3 text-slate-400" colSpan={5}>
-            No transaction in this period.
+            </span>
+          </td>
+          <td
+            className={`${cellClass} whitespace-nowrap text-right font-medium tabular-nums`}
+          >
+            {money(transaction.signedAmount)}
           </td>
         </tr>
-      )}
+      ))}
+      <BalanceRow amount={account.balance} label="Closing Balance" />
       <tr>
-        <td className="py-4" colSpan={5} />
+        <td className="py-2 sm:py-3" colSpan={4} />
       </tr>
     </>
+  );
+}
+
+function accountTypesOf(report: LedgerReport) {
+  return ACCOUNT_TYPES.filter((type) =>
+    report.accounts.some((account) => account.accountType === type),
+  );
+}
+
+/** The same rows as on the page, for Excel. */
+function exportLedger(report: LedgerReport) {
+  const lines: Array<Array<string | number>> = [
+    ["Account Type", "Account", ...LEDGER_HEADS],
+  ];
+  for (const type of accountTypesOf(report)) {
+    for (const account of report.accounts) {
+      if (account.accountType !== type) continue;
+      const head = [type, account.name];
+      lines.push(
+        [...head, "Opening Balance", "", "", toNumber(account.openingBalance)],
+        ...account.transactions.map((item) => [
+          ...head,
+          item.date,
+          item.transactionType,
+          item.description,
+          toNumber(item.signedAmount),
+        ]),
+        [...head, "Closing Balance", "", "", toNumber(account.balance)],
+      );
+    }
+  }
+  downloadCsv(
+    `general-ledger-${report.period.startDate}-to-${report.period.endDate}.csv`,
+    lines,
   );
 }

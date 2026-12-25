@@ -1,7 +1,8 @@
 "use client";
 
+import { EyeIcon } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
-import { CategoriesAccountActions } from "@/components/dashboard/finance/categories-account-actions";
 import type {
   FinanceCategory,
   ListedAccount,
@@ -15,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 type CategoriesTableProps = {
@@ -22,7 +24,6 @@ type CategoriesTableProps = {
   categories: FinanceCategory[];
   /** Search results are never folded away under their parent. */
   isSearching: boolean;
-  onEditAccount: (account: ListedAccount) => void;
 };
 
 /** With more accounts than this under a parent, the empty ones are folded. */
@@ -46,8 +47,8 @@ export function CategoriesTable({
   accounts,
   categories,
   isSearching,
-  onEditAccount,
 }: CategoriesTableProps) {
+  const isMobile = useIsMobile();
   const [openParents, setOpenParents] = useState<string[]>([]);
   const categoryById = new Map(
     categories.map((category) => [category.id, category]),
@@ -68,22 +69,36 @@ export function CategoriesTable({
     return (
       <TableRow key={account.id}>
         <TableCell
-          className={cn("whitespace-normal font-medium", isChild && "pl-7")}
+          className={cn(
+            "whitespace-normal font-medium",
+            isChild && "pl-4! sm:pl-8!",
+          )}
         >
           {account.name}
-          {account.amount !== 0 || account.isMoneyParent ? (
+          {/* On a phone one value per column; View shows the balance. */}
+          {!isMobile && (account.amount !== 0 || account.isMoneyParent) ? (
             <span className="block font-normal text-muted-foreground text-xs tabular-nums">
               {taka(account.amount)}
             </span>
           ) : null}
-          <span className="block font-normal text-muted-foreground text-xs sm:hidden">
-            {type} · {category}
-          </span>
         </TableCell>
-        <TableCell className="hidden sm:table-cell">{type}</TableCell>
-        <TableCell className="hidden sm:table-cell">{category}</TableCell>
+        <TableCell>{type}</TableCell>
+        <TableCell className="whitespace-normal">{category}</TableCell>
         <TableCell className="text-right">
-          <CategoriesAccountActions account={account} onEdit={onEditAccount} />
+          <Button
+            asChild
+            className={isMobile ? "size-7" : "h-8 gap-1.5 px-2 text-primary"}
+            size={isMobile ? "icon" : "sm"}
+            variant={isMobile ? "outline" : "ghost"}
+          >
+            <Link
+              aria-label={`View ${account.name}`}
+              href={`/dashboard/finance/ledger?accountId=${account.id}`}
+            >
+              <EyeIcon className={isMobile ? "size-3.5" : "size-4"} />
+              {isMobile ? null : "View"}
+            </Link>
+          </Button>
         </TableCell>
       </TableRow>
     );
@@ -91,13 +106,21 @@ export function CategoriesTable({
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-background">
-      <Table>
+      <Table className="table-fixed text-xs sm:table-auto sm:text-sm [&_td]:px-1.5 sm:[&_td]:px-3 [&_th]:px-1.5 sm:[&_th]:px-3">
+        <colgroup>
+          <col className="w-[39%] sm:w-auto" />
+          <col className="w-[18%] sm:w-auto" />
+          <col className="w-[31%] sm:w-auto" />
+          <col className="w-[12%] sm:w-auto" />
+        </colgroup>
         <TableHeader>
-          <TableRow>
+          <TableRow className="bg-muted/40 hover:bg-muted/40">
             <TableHead>Name</TableHead>
-            <TableHead className="hidden sm:table-cell">Type</TableHead>
-            <TableHead className="hidden sm:table-cell">Category</TableHead>
-            <TableHead className="text-right">Action</TableHead>
+            <TableHead>Type</TableHead>
+            <TableHead>Category</TableHead>
+            <TableHead className="text-right">
+              {isMobile ? <span className="sr-only">Action</span> : "Action"}
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
