@@ -5,6 +5,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { protectedProcedure } from "../index";
+import { returnExchangeEmpties } from "./helpers/empty-pack-stock";
 
 function deliverymanOrderScope(context: { session: { user: unknown } }) {
     const rider = context.session.user as {
@@ -497,6 +498,13 @@ export const returnsRouter = {
                                         updatedAt: new Date(),
                                     },
                                 });
+                            await returnExchangeEmpties(tx, {
+                                actorId: context.session.user.id,
+                                line: orderLine,
+                                quantity: Number(requestedItem.quantity),
+                                returnId,
+                                seller: inventoryOwner,
+                            });
                             restockedLines += 1;
                         }
 

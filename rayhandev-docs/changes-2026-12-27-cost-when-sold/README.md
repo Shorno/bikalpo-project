@@ -63,14 +63,31 @@ Rony's example buys and sells on Exchange, so its 483.50 stays the same. This is
 
 Without the empties, Mirpur would show a loss of ৳23,933.40 and Algoverse a loss of ৳4,965.18.
 
-### The Empty Pack page counts differently (not changed)
+### The Empty Pack page now counts the same way
 
-| Case | Page | Really |
+The page looks as before. Only the numbers change.
+
+| Case | Before | Now |
 |---|---|---|
-| Customer brought no empty and paid for it (Omera, Mirpur) | counts 1 | 0 |
-| Returned Exchange sale (Bashundhara, Algoverse) | still counts 3 | 0 |
-| Order delivered in parts (Omera, Algoverse) | counts 0 until the whole order is delivered | 4 |
-| Shop buys on Exchange and gives its empties away | not taken off | should go down |
+| Customer brought no empty and paid for it | Counted in hand and In Market, so twice in the Total | Only In Market |
+| Returned Exchange sale | The seller kept the empty | It goes back to the buyer |
+| Shop buys on Exchange, from a wholesaler or a supplier added by hand | Not taken off | Taken off when the full cylinders are received |
+| That supplier bill is cancelled | - | The empties come back |
+
+- An order delivered in parts is not changed. The full cylinders leave and the empties arrive together when the whole order is delivered, so the Total was right.
+- A count never goes below 0. A shop can hand over empties it had before it used the app.
+
+### Old counts to correct (live, not done yet)
+
+`packages/api/src/scripts/fix-empty-pack-counts.ts` shows this. It saves only with `--save`. Run it after the new version is live.
+
+| Shop | Product | Now | Correct |
+|---|---|---|---|
+| Algoverse Wholesale | Bashundhara 12 KG | 22 | 19 |
+| Mirpur Bazar Store | Bashundhara 12 KG | 3 | 4 |
+| Mirpur Bazar Store | Omera 12 KG | 5 | 4 |
+
+The other six are right.
 
 ## Good to know
 

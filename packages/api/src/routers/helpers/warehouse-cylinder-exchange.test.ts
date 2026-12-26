@@ -104,6 +104,15 @@ test("New sales do not credit empty pack and Exchange credits delivered quantity
     }),
     4,
   );
+  // One customer brought no empty and paid the New price.
+  assert.equal(
+    warehouseExchangeEmptyCreditQty({
+      convertedToNewQty: 1,
+      cylinderSaleMode: "exchange",
+      quantity: 4,
+    }),
+    3,
+  );
 });
 
 test("creditRetailerExchangeOrder credits shop empty stock for Exchange lines", async () => {

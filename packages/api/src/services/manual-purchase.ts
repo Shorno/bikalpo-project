@@ -9,6 +9,7 @@ import {
   supplier,
 } from "@bikalpo-project/db/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { giveEmptiesForSupplierBill } from "../routers/helpers/empty-pack-stock";
 import { localDateStamp, localDateString } from "../utils/date";
 import { billIdPrefix, formatBillId, maxBillSerial } from "./bill-id";
 import {
@@ -365,6 +366,14 @@ export async function confirmManualPurchaseReceipt(
       .update(purchaseItem)
       .set({ receivedQty: item.quantity, updatedAt: receivedAt })
       .where(eq(purchaseItem.id, item.id));
+    await giveEmptiesForSupplierBill(tx, {
+      actorId: scope.actorId,
+      ownerId: scope.ownerId,
+      ownerType: scope.ownerType,
+      purchaseItemId: item.id,
+      quantity: Number(item.exchangeQty),
+      variantId: item.variantId,
+    });
     await appendPurchaseInventoryMovement(tx, {
       createdById: scope.actorId,
       idempotencyKey: `manual-purchase:${purchaseId}:item:${item.id}:receipt`,
@@ -752,6 +761,19 @@ export async function cancelManualPurchase(
         unit: movement.unit,
         unitCost: Number(movement.unitCost ?? 0),
         variantId: movement.variantId,
+      });
+    }
+
+    for (const item of purchaseRecord.items) {
+      if (!item.variantId) continue;
+      await giveEmptiesForSupplierBill(tx, {
+        actorId: scope.actorId,
+        cancelled: true,
+        ownerId: scope.ownerId,
+        ownerType: scope.ownerType,
+        purchaseItemId: item.id,
+        quantity: Number(item.exchangeQty),
+        variantId: item.variantId,
       });
     }
 

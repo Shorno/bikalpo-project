@@ -952,7 +952,8 @@ test(
             eq(emptyPackStock.variantId, testVariantId),
           ),
         );
-      assert.equal(emptyStockAfterZeroReturn?.availableQty, 2);
+      // The second customer brought no empty, so there is still only one.
+      assert.equal(emptyStockAfterZeroReturn?.availableQty, 1);
 
     } finally {
       if (inventoryId) {

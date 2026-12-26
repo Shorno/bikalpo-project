@@ -45,6 +45,7 @@ import {
     ensureShopBuyerTargetVariant,
     ensureWarehouseBuyerTargetVariant,
 } from "./b2b-buyer-target";
+import { giveEmptiesForReceivedOrder } from "./empty-pack-stock";
 
 /** Seller reserved stock is owned by consumeB2bOrderReservations once it has run. */
 export function shouldDeductWarehouseSellerStock(order: {
@@ -116,6 +117,11 @@ export async function convertB2bOrderToRetailInventory(tx: any, orderId: number)
             supplierWarehouseId: sourceOwnerId,
             items,
             deductSellerStock: shouldDeductWarehouseSellerStock(orderData),
+        });
+        await giveEmptiesForReceivedOrder(tx, {
+            ownerType: "warehouse",
+            ownerId: orderData.userId,
+            orderId,
         });
         return;
     }
@@ -678,6 +684,11 @@ export async function convertB2bOrderToRetailInventory(tx: any, orderId: number)
             })
             .where(eq(orderItem.id, item.id));
     }
+    await giveEmptiesForReceivedOrder(tx, {
+        ownerType: "shop",
+        ownerId: orderData.userId,
+        orderId,
+    });
 }
 
 async function transferB2bOrderToWarehouseInventory(
@@ -1162,6 +1173,11 @@ export async function receiveB2bInvoiceShipment(
     if (claimed.length === 0) {
         throw new Error("Shipment was already received");
     }
+    await giveEmptiesForReceivedOrder(tx, {
+        ownerType: "warehouse",
+        ownerId: input.buyerWarehouseId,
+        orderId: inv.orderId,
+    });
 
     const allInvoices = await tx.query.invoice.findMany({
         where: eq(invoice.orderId, inv.orderId),

@@ -25,6 +25,7 @@ import {
   orderLineProductCode,
   orderLineSize,
 } from "../routers/helpers/product-codes";
+import { returnExchangeEmpties } from "../routers/helpers/empty-pack-stock";
 import { dhakaDateString } from "../utils/date";
 import {
   allocateReturnSettlement,
@@ -1123,6 +1124,14 @@ export async function collectBuyerReturnRequest(input: {
         unit: orderLine.inventoryUnit ?? orderLine.quantityUnit ?? "unit",
         unitCost: sellerQty > 0 ? lineValue / sellerQty : 0,
         variantId: orderLine.variantId,
+      });
+      await returnExchangeEmpties(tx, {
+        actorId: input.actorId,
+        buyer: { ownerId: buyerId, ownerType: "shop" },
+        line: orderLine,
+        quantity: qty,
+        returnId: input.returnId,
+        seller: { ownerId: input.warehouseId, ownerType: "warehouse" },
       });
       restocked += 1;
       // order_item.returned_qty is left alone: it counts units cancelled
