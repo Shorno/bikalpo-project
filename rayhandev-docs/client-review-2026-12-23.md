@@ -136,9 +136,10 @@ Do this **after item 10**. Before that, income would show only POS and manual en
 **Finincial impact.pdf** (8 pages): one worked example, from buying 4 LPG cylinders to selling them.
 - A purchase is not an expense. It is stock (Inventory Asset) at its landed cost: 8,260 - 826 discount + 371.70 tax + 80 delivery = 7,885.70. It becomes a cost (Cost of Goods Sold) only when it is sold.
 - Sale: 8,369.20 after discount - 7,885.70 cost = 483.50 gross profit; + 120 delivery income = 603.50 net profit.
-- **This is the opposite of what is live since 25 December** (step 4: bought stock is a cost on the day it arrives, no stock in the Balance Sheet). Profit & Loss, Balance Sheet and Financial Overview would all change. Decide before the Profit & Loss Report.
+- **Built 27 December** in Profit & Loss, Balance Sheet and Financial Overview (Shorno: follow Rony's rules). It replaces step 4 of 25 December. See [changes-2026-12-27-cost-when-sold](changes-2026-12-27-cost-when-sold/README.md).
 
 Questions for Rony:
 - Due Date "13 Days": days left to pay, or days of credit given? And what makes a bill Overdue? Built as days left, Overdue once the date has passed.
 - Where does a seller set the credit days? No screen for it exists, so no bill has a due date yet.
-- Page 5 of the example takes the 120 delivery off as an expense (net profit 483.50); the last pages add it as income (603.50). 603.50 fits his 7.11%. Which is right?
+- ~~Do the empty cylinders that come back from an exchange sale count as stock, at their Empty Pack Price?~~ Yes (Shorno, 27 December). Built.
+- ~~Page 5 of the example: net profit 483.50 or 603.50?~~ Both are right: page 5 also has a 120 delivery cost paid by the shop.

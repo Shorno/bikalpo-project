@@ -17,10 +17,10 @@ const entry = (
 const entries = [
   entry("2026-07-18", "income", 1000),
   entry("2026-07-18", "income", -100, false),
-  entry("2026-07-18", "purchase", 400),
+  entry("2026-07-18", "goods", 400, false),
   entry("2026-07-02", "other", 50),
   entry("2026-03-31", "income", 500),
-  entry("2026-02-28", "purchase", 700),
+  entry("2026-02-28", "goods", 700, false),
 ];
 
 const figures = (
@@ -33,9 +33,9 @@ test("Today counts one day, its graph runs January to December", () => {
   assert.deepEqual(result.income, { total: 900, invoices: 1 });
   assert.deepEqual(result.expense, {
     total: 400,
-    purchases: 400,
+    goods: 400,
     other: 0,
-    bills: 1,
+    bills: 0,
   });
   assert.deepEqual(result.net, { total: 500, percent: 55.56 });
   assert.equal(result.trend.length, 12);
@@ -83,7 +83,7 @@ test("cash over and short is added up: income when over, expense when short", ()
   assert.equal(first.income.total, 0);
   assert.deepEqual(first.expense, {
     total: 500,
-    purchases: 0,
+    goods: 0,
     other: 500,
     bills: 0,
   });

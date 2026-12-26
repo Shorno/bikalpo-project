@@ -11,7 +11,6 @@ import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { cashOverShort, isCashDifference } from "../services/daybook-day";
-import { stockPurchaseCost } from "../services/financial-overview";
 import { sellerInvoiceTotals } from "../services/order-sale-accounting";
 import {
   addSaleParts,
@@ -20,6 +19,7 @@ import {
   SALES_DISCOUNT_CODE,
   type SaleParts,
 } from "../services/sale-income";
+import { costBetween, stockCosts } from "../services/stock-cost";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -34,6 +34,10 @@ function toNumber(value: number | string | null | undefined) {
 
 function toMoney(value: number) {
   return value.toFixed(2);
+}
+
+function hasAmount(row: { amount: string }) {
+  return Math.abs(toNumber(row.amount)) >= 0.005;
 }
 
 function endOfMonth(year: number, month: number) {
@@ -300,27 +304,28 @@ export const profitLossRouter = {
       const salesDiscount = sold.discount + centralTotals.salesDiscount;
       const otherIncome =
         sold.other + centralTotals.otherIncome + cashDifference.income;
-      const uncategorizedIncome = 0;
-      const revenue =
-        productSales +
-        serviceIncome +
-        deliveryIncome -
-        salesDiscount +
-        otherIncome +
-        uncategorizedIncome;
-      // Bought stock is a cost the day it arrives, so the cost typed with a
-      // Daybook sale is left out: it was counted then.
-      const cogs =
-        (await stockPurchaseCost(
-          { ownerId, ownerType },
-          { from: startDateTime, to: endDateTime },
-        )) + centralTotals.productPurchase;
-      const grossProfit = revenue - cogs;
+      // The client's order (Finincial impact.pdf, 2026-12-27): what the goods
+      // sold for, less what they cost, is the gross profit. A delivery charge
+      // is Other Income, never part of the sales.
+      const netSales = productSales - salesDiscount;
+      const otherIncomeTotal = serviceIncome + deliveryIncome + otherIncome;
+      const revenue = netSales + otherIncomeTotal;
+      const { costs } = await stockCosts({ ownerId, ownerType });
+      const costOf = (kind: "lost" | "sold") =>
+        costBetween(
+          costs.filter((row) => row.kind === kind),
+          startDateTime,
+          endDateTime,
+        );
+      const soldCost = costOf("sold");
+      const lostCost = costOf("lost");
+      const cogs = soldCost + lostCost + centralTotals.productPurchase;
+      const grossProfit = netSales - cogs;
       const totalExpenses =
         expenseRows.reduce((sum, row) => sum + toNumber(row.total), 0) +
         centralTotals.operatingExpenses +
         cashDifference.expense;
-      const netProfit = grossProfit - totalExpenses;
+      const netProfit = grossProfit + otherIncomeTotal - totalExpenses;
       const incomeBreakdown = [
         {
           category: "Product Sales",
@@ -328,32 +333,47 @@ export const profitLossRouter = {
           amount: toMoney(productSales),
         },
         {
-          category: "Service Income",
-          slug: "service-income",
-          amount: toMoney(serviceIncome),
+          // A discount lowers income, so it is a minus here.
+          category: "Less: Sales Discount",
+          slug: "sales-discount",
+          amount: toMoney(-salesDiscount),
         },
+      ].filter(hasAmount);
+      const otherIncomeBreakdown = [
         {
-          category: "Other Income (Delivery)",
+          category: "Delivery Charge Income",
           slug: "delivery-income",
           amount: toMoney(deliveryIncome),
         },
         {
-          // A discount lowers income, so it is a minus here.
-          category: "Sales Discount",
-          slug: "sales-discount",
-          amount: toMoney(-salesDiscount),
+          category: "Service Income",
+          slug: "service-income",
+          amount: toMoney(serviceIncome),
         },
         {
           category: "Other Income",
           slug: "other-income",
           amount: toMoney(otherIncome),
         },
+      ].filter(hasAmount);
+      const costBreakdown = [
         {
-          category: "Uncategorized Income",
-          slug: "uncategorized-income",
-          amount: toMoney(uncategorizedIncome),
+          category: "Cost of Goods Sold",
+          slug: "cost-of-goods-sold",
+          amount: toMoney(soldCost),
         },
-      ].filter((row) => Math.abs(toNumber(row.amount)) >= 0.005);
+        {
+          category: "Damaged or Lost Stock",
+          slug: "lost-stock",
+          amount: toMoney(lostCost),
+        },
+        {
+          // Typed straight on a purchase cost account in the Daybook.
+          category: "Other Purchase Cost",
+          slug: "other-purchase-cost",
+          amount: toMoney(centralTotals.productPurchase),
+        },
+      ].filter(hasAmount);
       const expenseBreakdown = [
         ...expenseRows.map((row) => ({
           category: row.categoryName,
@@ -367,7 +387,7 @@ export const profitLossRouter = {
             amount: toMoney(amount),
           }),
         ),
-      ].filter((row) => Math.abs(toNumber(row.amount)) >= 0.005);
+      ].filter(hasAmount);
 
       return {
         period: {
@@ -380,24 +400,22 @@ export const profitLossRouter = {
         revenue: toMoney(revenue),
         income: {
           breakdown: incomeBreakdown,
-          total: toMoney(revenue),
+          total: toMoney(netSales),
         },
         cogs: toMoney(cogs),
         costOfGoods: {
-          breakdown: [
-            {
-              category: "Product Purchase",
-              slug: "product-purchase",
-              amount: toMoney(cogs),
-            },
-          ],
+          breakdown: costBreakdown,
           total: toMoney(cogs),
         },
         grossProfit: toMoney(grossProfit),
-        grossProfitPercent: percentage(grossProfit, revenue),
+        grossProfitPercent: percentage(grossProfit, netSales),
         expenses: {
           breakdown: expenseBreakdown,
           total: toMoney(totalExpenses),
+        },
+        otherIncome: {
+          breakdown: otherIncomeBreakdown,
+          total: toMoney(otherIncomeTotal),
         },
         netProfit: toMoney(netProfit),
         netProfitPercent: percentage(netProfit, revenue),

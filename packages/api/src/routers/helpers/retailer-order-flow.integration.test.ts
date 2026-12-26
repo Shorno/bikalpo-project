@@ -821,7 +821,36 @@ test(
         ),
         sheet.summary.receivable,
       );
-      // Goods bought through the Daybook are a cost the day they are bought.
+      // Ten bought for 720 with the delivery, so each one costs 72.
+      const [ownSupplier] = await db
+        .insert(schema.supplier)
+        .values({ addedBy: shopId, name: "Retailer Flow Supplier" })
+        .returning({ id: schema.supplier.id });
+      assert.ok(ownSupplier);
+      const [bill] = await db
+        .insert(schema.purchase)
+        .values({
+          ownerType: "shop",
+          purchaseNumber: `TEST-${suffix}`,
+          receivedAt: new Date(),
+          status: "received",
+          subtotal: "700.00",
+          supplierId: ownSupplier.id,
+          total: "720.00",
+          warehouseId: shopId,
+        })
+        .returning({ id: schema.purchase.id });
+      assert.ok(bill);
+      await db.insert(schema.purchaseItem).values({
+        productName: "Retailer Flow Product",
+        purchaseId: bill.id,
+        quantity: "10.00",
+        quantityUnit: "unit",
+        totalCost: "700.00",
+        unitCost: "70.00",
+        variantId: testVariantId,
+      });
+      // Goods bought through the Daybook are stock too, not a cost.
       await db.insert(schema.financialLedger).values({
         amount: "250.00",
         description: "Product purchase | Items: Test (Product Purchased)",
@@ -836,7 +865,7 @@ test(
       const year = new Date().getFullYear();
       const overview = await invokeProcedure<{
         income: { total: number; invoices: number };
-        expense: { other: number; purchases: number };
+        expense: { goods: number; other: number };
         net: { total: number };
         trend: Array<{ profit: number | null }>;
       }>(financialOverviewRouter.get, shopContext, { period: "this_year" });
@@ -854,8 +883,46 @@ test(
       assert.ok(overview.income.invoices > 0);
       assert.equal(overview.income.total.toFixed(2), statement.revenue);
       assert.equal(overview.expense.other.toFixed(2), statement.expenses.total);
-      assert.ok(overview.expense.purchases >= 250);
-      assert.equal(overview.expense.purchases.toFixed(2), statement.cogs);
+      const soldLines = await db
+        .select({ quantity: schema.invoiceItem.quantity })
+        .from(schema.invoiceItem)
+        .innerJoin(invoice, eq(schema.invoiceItem.invoiceId, invoice.id))
+        .innerJoin(order, eq(invoice.orderId, order.id))
+        .where(
+          and(eq(order.shopId, shopId), eq(invoice.deliveryStatus, "delivered")),
+        );
+      // One Exchange customer brought the empty, worth 20. The other brought
+      // none and paid for it, so only one empty came into the stock.
+      const soldCost =
+        72 * soldLines.reduce((sum, line) => sum + Number(line.quantity), 0) -
+        20;
+      assert.ok(soldCost > 0);
+      assert.equal(statement.cogs, soldCost.toFixed(2));
+      assert.equal(overview.expense.goods.toFixed(2), statement.cogs);
+      const stockSheet = await invokeProcedure<{
+        summary: {
+          inventory: string;
+          retainedEarnings: string;
+          totalAssets: string;
+          totalEquity: string;
+          totalLiabilities: string;
+        };
+      }>(balanceSheetRouter.getBalanceSheet, shopContext, {
+        year,
+        reportType: "accrual",
+      });
+      assert.equal(
+        stockSheet.summary.inventory,
+        (720 + 250 - soldCost).toFixed(2),
+      );
+      assert.equal(stockSheet.summary.retainedEarnings, statement.netProfit);
+      assert.equal(
+        stockSheet.summary.totalAssets,
+        (
+          Number(stockSheet.summary.totalLiabilities) +
+          Number(stockSheet.summary.totalEquity)
+        ).toFixed(2),
+      );
       assert.equal(overview.net.total.toFixed(2), statement.netProfit);
       assert.equal(
         overview.trend
@@ -902,6 +969,12 @@ test(
       await db
         .delete(schema.financialLedger)
         .where(eq(schema.financialLedger.ownerId, shopId));
+      await db
+        .delete(schema.purchase)
+        .where(eq(schema.purchase.warehouseId, shopId));
+      await db
+        .delete(schema.supplier)
+        .where(eq(schema.supplier.addedBy, shopId));
       // Handing an order over books its sale and records its payment.
       await db
         .delete(schema.journalEntry)

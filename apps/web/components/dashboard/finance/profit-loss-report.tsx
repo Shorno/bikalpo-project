@@ -46,13 +46,15 @@ type ReportTotals = {
   cogsRows: BreakdownRow[];
   grossProfit: number;
   grossProfitPercent: number;
-  income: number;
   incomeRows: BreakdownRow[];
   isProfit: boolean;
   netProfit: number;
   netProfitPercent: number;
+  netSales: number;
   operatingExpenseRows: BreakdownRow[];
   operatingExpenses: number;
+  otherIncome: number;
+  otherIncomeRows: BreakdownRow[];
 };
 
 function money(value: number | string | null | undefined) {
@@ -126,15 +128,8 @@ function yearFromDate(value: string) {
   return Number.isFinite(year) ? year : null;
 }
 
-function normalizeRows(
-  rows: BreakdownRow[] | undefined,
-  fallback: BreakdownRow,
-) {
-  if (!rows || rows.length === 0) {
-    return hasReportBalance(fallback.amount) ? [fallback] : [];
-  }
-
-  return rows.filter((row) => hasReportBalance(row.amount));
+function normalizeRows(rows: BreakdownRow[] | undefined) {
+  return (rows ?? []).filter((row) => hasReportBalance(row.amount));
 }
 
 function normalizeBreakdownKey(row: BreakdownRow) {
@@ -262,39 +257,17 @@ export function ProfitLossReport() {
     );
     const productSaleTotals =
       summarizeDaybookProductSales(unsyncedProductSales);
-    const incomeRows = normalizeRows(
-      pnl?.income?.breakdown,
-      pnl?.revenue
-        ? {
-            amount: pnl.revenue,
-            category: "Product Sales",
-            slug: "product-sales",
-          }
-        : {
-            amount: "0",
-            category: "Product Sales",
-            slug: "product-sales",
-          },
-    );
-    const cogsRows = normalizeRows(
-      pnl?.costOfGoods?.breakdown,
-      pnl?.cogs
-        ? {
-            amount: pnl.cogs,
-            category: "Product Purchase",
-            slug: "product-purchase",
-          }
-        : {
-            amount: "0",
-            category: "Product Purchase",
-            slug: "product-purchase",
-          },
-    );
-    const adjustedIncomeRows = addToBreakdownRow(
-      incomeRows,
+    const incomeRows = addToBreakdownRow(
+      normalizeRows(pnl?.income?.breakdown),
       "product-sales",
       "Product Sales",
       productSaleTotals.totalSales,
+    );
+    const cogsRows = addToBreakdownRow(
+      normalizeRows(pnl?.costOfGoods?.breakdown),
+      "cost-of-goods-sold",
+      "Cost of Goods Sold",
+      productSaleTotals.totalCost,
     );
     const operatingExpenseRows = mergeBreakdownRows(
       [...(pnl?.expenses?.breakdown ?? []), ...daybookExpenseRows],
@@ -309,27 +282,28 @@ export function ProfitLossReport() {
       (sum, row) => sum + toNumber(row.amount),
       0,
     );
-    const income =
-      toNumber(pnl?.income?.total ?? pnl?.revenue) +
-      productSaleTotals.totalSales;
-    const cogs = toNumber(pnl?.costOfGoods?.total ?? pnl?.cogs);
-    const grossProfit = income - cogs;
-    const netProfit = grossProfit - operatingExpenses;
+    const netSales =
+      toNumber(pnl?.income?.total) + productSaleTotals.totalSales;
+    const cogs =
+      toNumber(pnl?.costOfGoods?.total) + productSaleTotals.totalCost;
+    const otherIncome = toNumber(pnl?.otherIncome?.total);
+    const grossProfit = netSales - cogs;
+    const netProfit = grossProfit + otherIncome - operatingExpenses;
 
     return {
       cogs,
       cogsRows,
       grossProfit,
-      grossProfitPercent: toNumber(
-        pnl?.grossProfitPercent ?? toPercent(grossProfit, income),
-      ),
-      income,
-      incomeRows: adjustedIncomeRows,
+      grossProfitPercent: toPercent(grossProfit, netSales),
+      incomeRows,
       isProfit: netProfit >= 0,
       netProfit,
-      netProfitPercent: toPercent(netProfit, income),
+      netProfitPercent: toPercent(netProfit, netSales + otherIncome),
+      netSales,
       operatingExpenseRows,
       operatingExpenses,
+      otherIncome,
+      otherIncomeRows: normalizeRows(pnl?.otherIncome?.breakdown),
     };
   }, [daybookExpenses, daybookProductSales, endDate, pnl, startDate]);
 
@@ -532,7 +506,7 @@ function AccountDetailsTable({
             {totals.incomeRows.map((row) => (
               <AccountRow key={row.slug ?? row.category} row={row} />
             ))}
-            <TotalRow label="Total Income" value={totals.income} />
+            <TotalRow label="Net Product Sales" value={totals.netSales} />
 
             <SpacerRow />
             <SectionHeader title="Cost of Goods Sold" />
@@ -544,6 +518,7 @@ function AccountDetailsTable({
             <SpacerRow />
             <MetricBand
               label="Gross Profit"
+              note="As a percentage of Net Product Sales"
               percent={totals.grossProfitPercent}
               value={totals.grossProfit}
             />
@@ -559,9 +534,17 @@ function AccountDetailsTable({
             />
 
             <SpacerRow />
+            <SectionHeader title="Other Income" />
+            {totals.otherIncomeRows.map((row) => (
+              <AccountRow key={row.slug ?? row.category} row={row} />
+            ))}
+            <TotalRow label="Total Other Income" value={totals.otherIncome} />
+
+            <SpacerRow />
             <MetricBand
               emphasis={totals.isProfit ? "profit" : "loss"}
               label={totals.isProfit ? "Net Profit" : "Net Loss"}
+              note="Net Profit Margin"
               percent={totals.netProfitPercent}
               value={totals.netProfit}
             />
@@ -623,11 +606,13 @@ function TotalRow({ label, value }: { label: string; value: number }) {
 function MetricBand({
   emphasis,
   label,
+  note,
   percent,
   value,
 }: {
   emphasis?: "loss" | "profit";
   label: string;
+  note: string;
   percent: number;
   value: number;
 }) {
@@ -637,9 +622,7 @@ function MetricBand({
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4">
           <div>
             <div className="font-bold text-slate-950">{label}</div>
-            <div className="mt-1 text-xs text-slate-600">
-              As a percentage of Total Income
-            </div>
+            <div className="mt-1 text-xs text-slate-600">{note}</div>
           </div>
           <div className="text-right">
             <div

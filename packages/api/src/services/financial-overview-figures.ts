@@ -24,8 +24,11 @@ export type FinancialOverviewInput = {
 export type FinancialEntry = {
   /** "YYYY-MM-DD" in Bangladesh. */
   day: string;
-  /** cash_short: Cash Over & Short, a minus when cash was over. */
-  kind: "income" | "purchase" | "other" | "cash_short";
+  /**
+   * goods: what the sold goods cost. cash_short: Cash Over & Short, a minus
+   * when cash was over.
+   */
+  kind: "income" | "goods" | "other" | "cash_short";
   /** Negative for a return. */
   amount: number;
   /** Counts as one invoice (income) or one bill (expense). */
@@ -153,14 +156,14 @@ function sums(entries: FinancialEntry[]) {
     );
   const cash = cashOverShort(total("cash_short"));
   const income = total("income") + cash.income;
-  const purchases = total("purchase");
+  const goods = total("goods");
   const other = total("other") + cash.expense;
   return {
     income: round(income),
-    purchases: round(purchases),
+    goods: round(goods),
     other: round(other),
-    expense: round(purchases + other),
-    profit: round(income - purchases - other),
+    expense: round(goods + other),
+    profit: round(income - goods - other),
   };
 }
 
@@ -181,7 +184,7 @@ export function financialOverviewFigures(
     income: { total: totals.income, invoices },
     expense: {
       total: totals.expense,
-      purchases: totals.purchases,
+      goods: totals.goods,
       other: totals.other,
       bills: documents.length - invoices,
     },

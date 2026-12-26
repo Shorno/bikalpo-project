@@ -218,8 +218,8 @@ export function FinancialOverview() {
                 <>
                   <Line label="Total bill" value={data.expense.bills} />
                   <Line
-                    label="Stock purchases"
-                    value={money(data.expense.purchases)}
+                    label="Cost of goods sold"
+                    value={money(data.expense.goods)}
                   />
                   <Line
                     label="Other expenses"

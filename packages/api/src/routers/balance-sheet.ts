@@ -22,8 +22,12 @@ import { z } from "zod";
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { mergeRowsByLabel } from "../services/finance-account-groups";
 import { moneyTotals } from "../services/finance-account-tree";
-import { stockPurchaseCost } from "../services/financial-overview";
 import { sellerInvoiceTotals } from "../services/order-sale-accounting";
+import {
+  costBetween,
+  inventoryAsset,
+  stockCosts,
+} from "../services/stock-cost";
 import { getRetailerPosJournalRevenue } from "../services/warehouse-pos-accounting";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -151,8 +155,8 @@ export const balanceSheetRouter = {
           and(
             eq(financeAccount.ownerId, ownerId),
             eq(financeAccount.ownerType, ownerType),
-            // Bought stock is a cost already (see stockPurchaseCost), and the
-            // client's Balance Sheet draws no stock.
+            // Holds the purchases only. The Inventory Asset is worked out
+            // below, less the cost of what was sold.
             ne(financeAccount.code, "1003-inventory"),
             inArray(financeAccount.balanceSheetLine, [
               "fixed_assets",
@@ -221,12 +225,14 @@ export const balanceSheetRouter = {
         (row) =>
           row.accountType === "asset" && row.balanceSheetLine === "inventory",
       );
-      const currentInventoryRows = mergeRowsByLabel(
-        inventoryRows.map((row) => ({
+      const stock = await stockCosts({ ownerId, ownerType });
+      const currentInventoryRows = mergeRowsByLabel([
+        { amount: inventoryAsset(stock, asOfEnd), label: "Inventory Asset" },
+        ...inventoryRows.map((row) => ({
           amount: toNumber(row.amount),
           label: row.label,
         })),
-      ).filter((row) => row.amount !== 0);
+      ]).filter((row) => row.amount !== 0);
       const inventory = currentInventoryRows.reduce(
         (sum, row) => sum + row.amount,
         0,
@@ -482,10 +488,8 @@ export const balanceSheetRouter = {
       receivable += manualAccountsReceivable;
       revenue += manualProductSales + centralProfitLoss.revenue;
       expenseTotal +=
-        (await stockPurchaseCost(
-          { ownerId, ownerType },
-          { from: startDateTime, to: asOfEnd },
-        )) + centralProfitLoss.expense;
+        costBetween(stock.costs, startDateTime, asOfEnd) +
+        centralProfitLoss.expense;
 
       const retainedEarnings = revenue - expenseTotal;
       const displayedCashBankRows = getCashAndBankRows(currentCashBankRows);

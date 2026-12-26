@@ -40,7 +40,7 @@ Rony's `Finance.pdf` (six pages, Bangla) against our finance, with real test dat
 
 ## Questions for Rony
 1. **When do goods bought become a cost?** His PDF does not say, and his CONSUMER document says both: on the day they are bought (purchase cases, Profit & Loss drawing) and on the day they are sold (sales step 15: sold 1,034, cost 700, profit 334). Doing both counts it twice. Today the Overview uses the day of buying and Profit & Loss has no cost at all, so W shows −৳15.35 crore on one page and +৳2.08 lakh on the other.
-   Suggested: the day of selling. Unsold stock stays Product Inventory, an asset on his own list. **Decided 25 December (Shorno): the day of buying, for now.**
+   Suggested: the day of selling. Unsold stock stays Product Inventory, an asset on his own list. **Decided 25 December (Shorno): the day of buying, for now. Changed 27 December to the day of selling, from Rony's Finincial impact.pdf.**
 2. **Accounts of ours that are not on his list** (Shop Rent, Fuel, Facebook Ads...): remove, or keep and add his? **Decided 24 December (Shorno): use his list, keep any account that already has entries.**
 3. **Transactions on a phone:** the column list has no Date, the note beside it says Date stays. Suggested: no Date column, the date under the name. **Built without the date 25 December, because our phone lists show one value per column; Rony can still choose.**
 
