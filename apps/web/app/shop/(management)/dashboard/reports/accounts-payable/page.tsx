@@ -1,5 +1,5 @@
-import { AccountsPayableReportPage } from "@/components/dashboard/reports/financial-report-pages";
+import { PayableReport } from "@/components/features/reports/payable-report";
 
-export default function AccountsPayableReportRoutePage() {
-  return <AccountsPayableReportPage />;
+export default function RetailerPayableReportPage() {
+  return <PayableReport portal="shop" />;
 }

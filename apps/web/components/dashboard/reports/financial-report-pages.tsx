@@ -39,7 +39,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useAccountsPayableReport } from "@/hooks/use-shop-owner-api";
 import { cn } from "@/lib/utils";
 
 const BDT = "\u09F3";
@@ -109,20 +108,6 @@ type ReportTableRow = {
   links?: Record<string, string>;
   status?: "Overdue" | "Paid" | "Partial" | "Unpaid";
   values: Record<string, string>;
-};
-
-type PayableRow = {
-  billNo: string;
-  date: string;
-  dateIso: string;
-  due: number;
-  dueDate: string;
-  id: string;
-  orderNo: string;
-  paymentMethod: EditableEntry["paymentMethod"];
-  status: "Overdue" | "Paid" | "Unpaid";
-  supplier: string;
-  totalBill: number;
 };
 
 type ReceivableRow = {
@@ -212,32 +197,6 @@ const receivableRows: ReceivableRow[] = [
   },
 ];
 
-const initialPayableEntry: EditableEntry = {
-  account: "bank",
-  accountLine: "Laber bill",
-  accountLineDescription: "Laber bill",
-  amount: 25000,
-  category: "Laber Bill",
-  date: "2026-04-27",
-  documentTitle: "BIKALPO Bill",
-  idNo: "BILL-100245",
-  issueDate: "15 Apr 2026 10:30 AM",
-  note: "",
-  partyName: "ABC Distributor",
-  paymentMethod: "bank",
-  primaryAction: "Payment",
-  productName: "Laber (Daylaber)",
-  recipientAddress: "Mirpur-10, Dhaka",
-  recipientName: "Rahim Store",
-  recipientPhone: "017XXXXXXXX",
-  referenceCode: "AK990065782132",
-  referenceNo: "REF-001",
-  secondaryCode: "ORD-20260415-1001",
-  senderName: "Noor Distribution Hub (SHP-100245)",
-  total: 25000,
-  totalPaid: 0,
-};
-
 const initialReceivableEntry: EditableEntry = {
   account: "bank",
   accountLine: "Sales collection",
@@ -263,26 +222,6 @@ const initialReceivableEntry: EditableEntry = {
   total: 25000,
   totalPaid: 10000,
 };
-
-function payableEntryFromRow(row: PayableRow): EditableEntry {
-  return {
-    ...initialPayableEntry,
-    accountLine: "Supplier Payable",
-    accountLineDescription: `Purchase order ${row.orderNo}`,
-    amount: row.due,
-    date: row.dateIso,
-    idNo: row.billNo,
-    partyName: row.supplier,
-    paymentMethod: row.paymentMethod,
-    productName: "Wholesale purchase",
-    referenceCode: row.billNo,
-    referenceNo: row.orderNo,
-    secondaryCode: row.orderNo,
-    senderName: row.supplier,
-    total: row.totalBill,
-    totalPaid: Math.max(0, row.totalBill - row.due),
-  };
-}
 
 function receivableEntryFromRow(row: ReceivableRow): EditableEntry {
   return {
@@ -312,16 +251,6 @@ function shortReportDate(dateIso: string) {
     timeZone: "UTC",
   }).format(date);
 }
-
-const payableColumns: ReportColumn[] = [
-  { key: "billNo", label: "Bill No." },
-  { key: "date", label: "Date" },
-  { key: "supplier", label: "Supplier" },
-  { key: "dueDate", label: "Due Date" },
-  { align: "right", key: "totalBill", label: "Total Bill" },
-  { align: "right", key: "due", label: "Due" },
-  { align: "center", key: "status", label: "Status" },
-];
 
 const receivableColumns: ReportColumn[] = [
   { key: "invoiceNo", label: "Invoice No." },
@@ -430,29 +359,6 @@ function exportMatrixCsv(filename: string, rows: PnlDisplayRow[]) {
   URL.revokeObjectURL(url);
 }
 
-function mapPayableRows(
-  rows: PayableRow[],
-  entries: Record<string, EditableEntry> = {},
-): ReportTableRow[] {
-  return rows.map((row) => {
-    const entry = entries[row.id];
-
-    return {
-      id: row.id,
-      status: row.status,
-      values: {
-        billNo: entry?.idNo ?? row.billNo,
-        date: entry ? shortReportDate(entry.date) : row.date,
-        due: money(entry?.amount ?? row.due),
-        dueDate: row.dueDate,
-        status: row.status,
-        supplier: entry?.partyName ?? row.supplier,
-        totalBill: money(entry?.total ?? row.totalBill),
-      },
-    };
-  });
-}
-
 function mapReceivableRows(
   rows: ReceivableRow[],
   entries: Record<string, EditableEntry> = {},
@@ -518,134 +424,6 @@ export function ReportsIndexPage() {
         ))}
       </section>
     </div>
-  );
-}
-
-export function AccountsPayableReportPage() {
-  const { filters, updateFilter } = useReportFilters();
-  const payableReport = useAccountsPayableReport({
-    dateFrom: filters.startDate,
-    dateTo: filters.endDate,
-    supplierKey: filters.party === "all" ? undefined : filters.party,
-  });
-  const rows: PayableRow[] = (payableReport.data?.rows ?? []).map((row) => {
-    const dateIso = new Date(row.date).toISOString().slice(0, 10);
-    const dueDateIso = row.dueDate
-      ? new Date(row.dueDate).toISOString().slice(0, 10)
-      : null;
-
-    return {
-      billNo: row.billNo,
-      date: shortReportDate(dateIso),
-      dateIso,
-      due: row.due,
-      dueDate: dueDateIso ? shortReportDate(dueDateIso) : "Due now",
-      id: String(row.id),
-      orderNo: row.orderNo,
-      paymentMethod:
-        row.paymentMethod === "bank_transfer"
-          ? "bank"
-          : row.paymentMethod === "bkash" || row.paymentMethod === "nagad"
-            ? "mobile-banking"
-            : "cash",
-      status: row.status,
-      supplier: row.supplier,
-      totalBill: row.totalBill,
-    };
-  });
-  const [entryOverrides, setEntryOverrides] = useState<
-    Record<string, EditableEntry>
-  >({});
-  const [editingRowId, setEditingRowId] = useState<string | null>(null);
-  const entries = useMemo(
-    () => ({
-      ...Object.fromEntries(
-        rows.map((row) => [row.id, payableEntryFromRow(row)]),
-      ),
-      ...entryOverrides,
-    }),
-    [entryOverrides, rows],
-  );
-  const tableRows = mapPayableRows(rows, entries);
-  const editingEntry = editingRowId ? entries[editingRowId] : undefined;
-  const summary = payableReport.data?.summary ?? {
-    outstanding: 0,
-    overdue: 0,
-    paid: 0,
-    totalBills: 0,
-  };
-  const partyOptions = [
-    { label: "All Suppliers", value: "all" },
-    ...(payableReport.data?.suppliers ?? []).map((supplier) => ({
-      label: supplier.name,
-      value: supplier.id,
-    })),
-  ];
-
-  return (
-    <ReportShell
-      exportLabel="accounts-payable-report.csv"
-      icon={ReceiptTextIcon}
-      onExport={() =>
-        downloadCsv("accounts-payable-report.csv", payableColumns, tableRows)
-      }
-      title="Accounts Payable Report"
-    >
-      <ReportFilters
-        filters={filters}
-        onChange={updateFilter}
-        onUpdate={() => payableReport.refetch()}
-        partyLabel="Supplier"
-        partyOptions={partyOptions}
-        updating={payableReport.isFetching}
-      />
-      <SummaryStrip
-        metrics={[
-          {
-            label: "Total Bills",
-            tone: "blue",
-            value: `${summary.totalBills} ${summary.totalBills === 1 ? "Bill" : "Bills"}`,
-          },
-          {
-            label: "Outstanding",
-            tone: "amber",
-            value: money(summary.outstanding),
-          },
-          { label: "Paid", tone: "emerald", value: money(summary.paid) },
-          { label: "Overdue", tone: "rose", value: money(summary.overdue) },
-        ]}
-      />
-      {payableReport.isLoading ? (
-        <ReportNotice>Loading supplier bills...</ReportNotice>
-      ) : payableReport.isError ? (
-        <ReportNotice tone="error">
-          Could not load accounts payable. Please update the report again.
-        </ReportNotice>
-      ) : (
-        <ReportTable
-          columns={payableColumns}
-          detailTriggerKey="billNo"
-          onEditRow={(row) => {
-            setEditingRowId(row.id);
-          }}
-          rows={tableRows}
-        />
-      )}
-      {editingEntry && editingRowId && (
-        <EntryEditScreen
-          entry={editingEntry}
-          kind="payable"
-          onClose={() => setEditingRowId(null)}
-          onSave={(nextEntry) => {
-            setEntryOverrides((current) => ({
-              ...current,
-              [editingRowId]: nextEntry,
-            }));
-          }}
-          title="Bill Details"
-        />
-      )}
-    </ReportShell>
   );
 }
 
@@ -1044,25 +822,6 @@ function SummaryStrip({ metrics }: { metrics: SummaryMetric[] }) {
           </div>
         </div>
       ))}
-    </section>
-  );
-}
-
-function ReportNotice({
-  children,
-  tone = "default",
-}: {
-  children: React.ReactNode;
-  tone?: "default" | "error";
-}) {
-  return (
-    <section
-      className={cn(
-        "rounded-lg border bg-white px-4 py-12 text-center text-sm text-slate-500 shadow-sm",
-        tone === "error" && "border-red-200 bg-red-50 text-red-700",
-      )}
-    >
-      {children}
     </section>
   );
 }

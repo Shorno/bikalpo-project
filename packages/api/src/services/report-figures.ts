@@ -34,6 +34,29 @@ export type PurchaseReportRow = ReportAmounts & {
   phone: string | null;
 };
 
+export type BillStatus = "paid" | "unpaid" | "overdue";
+
+export type PayableReportRow = {
+  /** A wholesaler's invoice, or the bill of a purchase entered by hand. */
+  kind: "invoice" | "manual";
+  id: number;
+  number: string;
+  /** The order the invoice belongs to: a wholesaler is paid by order. */
+  orderId: number | null;
+  orderNumber: string;
+  /** "YYYY-MM-DD" in Bangladesh, the day the goods arrived. */
+  day: string;
+  supplierKey: string;
+  supplier: string;
+  phone: string | null;
+  /** "YYYY-MM-DD"; none when the supplier gave no credit days. */
+  dueDay: string | null;
+  /** Less what was sent back. */
+  total: number;
+  due: number;
+  status: BillStatus;
+};
+
 const round = (value: number) => Math.round(value * 100) / 100;
 
 export function reportNet(row: Omit<ReportAmounts, "net">) {
@@ -123,4 +146,27 @@ export function purchaseOrderFigures(
     });
   }
   return [...orders.values()];
+}
+
+/** Overdue is a due left after its due date; without a date it never is. */
+export function billStatus(
+  bill: { due: number; dueDay: string | null },
+  today: string,
+): BillStatus {
+  if (bill.due <= 0) return "paid";
+  return bill.dueDay !== null && bill.dueDay < today ? "overdue" : "unpaid";
+}
+
+/** His line of totals: Total Bills, Outstanding, Paid and Overdue. */
+export function billTotals(
+  rows: Array<Pick<PayableReportRow, "total" | "due" | "status">>,
+) {
+  const sum = (value: (row: (typeof rows)[number]) => number) =>
+    round(rows.reduce((total, row) => total + value(row), 0));
+  return {
+    count: rows.length,
+    outstanding: sum((row) => row.due),
+    paid: sum((row) => row.total - row.due),
+    overdue: sum((row) => (row.status === "overdue" ? row.due : 0)),
+  };
 }

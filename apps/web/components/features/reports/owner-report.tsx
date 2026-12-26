@@ -1,13 +1,9 @@
 "use client";
 
 import { periodDates } from "@bikalpo-project/api/services/financial-overview-figures";
-import {
-  type ReportAmounts,
-  reportTotals,
-} from "@bikalpo-project/api/services/report-figures";
 import { format, parseISO } from "date-fns";
 import { Download, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   PERIODS,
   type Period,
@@ -38,14 +34,14 @@ import {
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { downloadCsv } from "@/lib/download-csv";
-import { shortNumber, wholeTaka } from "@/lib/phone-list";
+import { shortNumber } from "@/lib/phone-list";
 import { cn } from "@/lib/utils";
 
 const EVERYONE = "all";
 
 export type ReportDates = { startDate: string; endDate: string };
 
-export type ReportRow = ReportAmounts & {
+export type ReportRow = {
   key: string;
   number: string;
   /** "YYYY-MM-DD" */
@@ -65,7 +61,7 @@ type RowsQuery<Row> = {
   refetch: () => unknown;
 };
 
-type ReportLabels = {
+export type ReportLabels = {
   title: string;
   /** Customer or Supplier. */
   party: string;
@@ -73,14 +69,35 @@ type ReportLabels = {
   /** The number's column, and the shorter one on a phone. */
   number: string;
   shortNumber: string;
-  count: string;
-  amount: string;
-  net: string;
   /** One row, for the list's footer. */
   noun: string;
   empty: string;
   /** The start of the exported file's name. */
   file: string;
+};
+
+/** A column after the number and the customer or supplier. */
+export type ReportColumn<Row> = {
+  label: string;
+  className?: string;
+  /** His phone lists leave some columns out. */
+  desktopOnly?: boolean;
+  /** Before the customer or supplier, where his Date is. */
+  first?: boolean;
+  cell: (row: Row, isMobile: boolean) => ReactNode;
+};
+
+export type ReportTotal = {
+  label: string;
+  value: string;
+  className?: string;
+  /** The last one, standing out as the result. */
+  strong?: boolean;
+};
+
+export type ReportExport = {
+  header: string[];
+  lines: Array<Array<string | number>>;
 };
 
 type Filters = {
@@ -103,27 +120,33 @@ function datesOf(period: Period) {
   };
 }
 
-const money = (value: number) =>
+export const reportMoney = (value: number) =>
   `${value < 0 ? "-" : ""}৳ ${Math.abs(value).toLocaleString("en-IN", {
     maximumFractionDigits: 2,
   })}`;
 
-const showDay = (day: string, pattern = "d MMM yyyy") =>
+export const showDay = (day: string, pattern = "d MMM yyyy") =>
   format(parseISO(day), pattern);
 
 /**
- * Reports > Sales Report and Purchase Report for the retailer and the
- * wholesaler, as drawn in the client's CONSUMER document (user 2026-12-24):
- * the date range and customer or supplier, one line of totals, and the
- * invoices or orders. His lists have seven columns; Discount and Return are in
- * the totals and the export, by his rule of five columns a list.
+ * The reports of the retailer and the wholesaler, as drawn in the client's
+ * CONSUMER document (user 2026-12-24): the date range and customer or
+ * supplier, one line of totals, and the list. The list's columns are those of
+ * his report.pdf (2026-12-27), six on a computer and five on a phone; the
+ * export has all of the document's.
  */
 export function OwnerReport<Row extends ReportRow>({
   labels,
+  columns,
+  totalsOf,
+  exportOf,
   useRows,
   onOpen,
 }: {
   labels: ReportLabels;
+  columns: ReportColumn<Row>[];
+  totalsOf: (rows: Row[]) => ReportTotal[];
+  exportOf: (rows: Row[]) => ReportExport;
   useRows: (dates: ReportDates) => RowsQuery<Row>;
   onOpen: (row: Row) => void;
 }) {
@@ -154,7 +177,7 @@ export function OwnerReport<Row extends ReportRow>({
     applied.party === EVERYONE
       ? loaded
       : loaded.filter((row) => row.partyKey === applied.party);
-  const totals = report.data ? reportTotals(rows) : undefined;
+  const totals = report.data ? totalsOf(rows) : undefined;
 
   const change = (next: Partial<Filters>) =>
     setDraft((current) => ({ ...current, ...next }));
@@ -172,7 +195,13 @@ export function OwnerReport<Row extends ReportRow>({
         </div>
         <Button
           variant="outline"
-          onClick={() => exportReport(rows, applied, labels)}
+          onClick={() => {
+            const { header, lines } = exportOf(rows);
+            downloadCsv(
+              `${labels.file}-${applied.startDate}-to-${applied.endDate}.csv`,
+              [header, ...lines],
+            );
+          }}
           disabled={rows.length === 0}
         >
           <Download />
@@ -317,7 +346,7 @@ export function OwnerReport<Row extends ReportRow>({
             report.isPlaceholderData && "opacity-60",
           )}
         >
-          <Totals totals={totals} labels={labels} />
+          <Totals totals={totals} />
           <section
             aria-label={labels.title}
             className="overflow-hidden rounded-lg border bg-card"
@@ -339,6 +368,7 @@ export function OwnerReport<Row extends ReportRow>({
                   page * LIST_PAGE_SIZE,
                 )}
                 labels={labels}
+                columns={columns}
                 isMobile={isMobile}
                 onOpen={onOpen}
               />
@@ -397,41 +427,44 @@ function partyOptions(rows: ReportRow[]): PartyOption[] {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** His line of five totals, the net standing out as the result. */
-function Totals({
-  totals,
-  labels,
-}: {
-  totals: ReturnType<typeof reportTotals> | undefined;
-  labels: ReportLabels;
-}) {
+/** His line of totals; two in a row on a phone. */
+function Totals({ totals }: { totals: ReportTotal[] | undefined }) {
   if (!totals) return <Skeleton className="h-24 w-full sm:h-20" />;
-  const items = [
-    { label: labels.count, value: totals.count.toLocaleString("en-IN") },
-    { label: labels.amount, value: money(totals.amount) },
-    { label: "Discount", value: money(totals.discount) },
-    { label: "Return", value: money(totals.returned) },
-  ];
+  const strong = totals.find((item) => item.strong);
+  const plain = totals.filter((item) => item !== strong);
   return (
     <Card className="overflow-hidden py-0">
-      <dl className="grid grid-cols-2 sm:grid-cols-[repeat(4,1fr)_1.2fr]">
-        {items.map((item) => (
+      <dl
+        className={cn(
+          "grid grid-cols-2",
+          strong ? "sm:grid-cols-[repeat(4,1fr)_1.2fr]" : "sm:grid-cols-4",
+        )}
+      >
+        {plain.map((item) => (
           <div
             key={item.label}
-            className="border-b px-3 py-2.5 odd:border-r sm:border-r sm:border-b-0 sm:px-4 sm:py-3.5"
+            className={cn(
+              "border-b px-3 py-2.5 odd:border-r sm:border-r sm:border-b-0 sm:px-4 sm:py-3.5",
+              !strong && "nth-last-[-n+2]:border-b-0 sm:last:border-r-0",
+            )}
           >
             <dt className="text-xs text-muted-foreground">{item.label}</dt>
-            <dd className="font-semibold tabular-nums sm:text-lg">
+            <dd
+              className={cn(
+                "font-semibold tabular-nums sm:text-lg",
+                item.className,
+              )}
+            >
               {item.value}
             </dd>
           </div>
         ))}
-        <div className="col-span-2 flex items-center justify-between bg-primary px-3 py-2.5 text-primary-foreground sm:col-span-1 sm:block sm:px-4 sm:py-3.5">
-          <dt className="text-sm sm:text-xs">{labels.net}</dt>
-          <dd className="text-lg font-bold tabular-nums">
-            {money(totals.net)}
-          </dd>
-        </div>
+        {strong ? (
+          <div className="col-span-2 flex items-center justify-between bg-primary px-3 py-2.5 text-primary-foreground sm:col-span-1 sm:block sm:px-4 sm:py-3.5">
+            <dt className="text-sm sm:text-xs">{strong.label}</dt>
+            <dd className="text-lg font-bold tabular-nums">{strong.value}</dd>
+          </div>
+        ) : null}
       </dl>
     </Card>
   );
@@ -440,29 +473,43 @@ function Totals({
 function ReportTable<Row extends ReportRow>({
   rows,
   labels,
+  columns,
   isMobile,
   onOpen,
 }: {
   rows: Row[];
   labels: ReportLabels;
+  columns: ReportColumn<Row>[];
   isMobile: boolean;
   onOpen: (row: Row) => void;
 }) {
+  const shown = columns.filter((column) => !isMobile || !column.desktopOnly);
+  const before = shown.filter((column) => column.first);
+  const after = shown.filter((column) => !column.first);
+  const head = (column: ReportColumn<Row>) => (
+    <TableHead key={column.label} className={column.className}>
+      {column.label}
+    </TableHead>
+  );
+  const cell = (column: ReportColumn<Row>, row: Row) => (
+    <TableCell key={column.label} className={column.className}>
+      {column.cell(row, isMobile)}
+    </TableCell>
+  );
   return (
     <Table
       className={
         isMobile
-          ? "text-[11px] min-[380px]:text-xs [&_td]:px-1 [&_td:first-child]:pl-2 [&_td:last-child]:pr-2 [&_th]:px-1 [&_th:first-child]:pl-2 [&_th:last-child]:pr-2"
+          ? "text-[11px] min-[410px]:text-xs [&_td]:px-1 [&_td:first-child]:pl-2 [&_td:last-child]:pr-2 [&_th]:px-1 [&_th:first-child]:pl-2 [&_th:last-child]:pr-2"
           : undefined
       }
     >
       <TableHeader>
         <TableRow className="bg-muted/40 hover:bg-muted/40">
           <TableHead>{isMobile ? labels.shortNumber : labels.number}</TableHead>
-          <TableHead>Date</TableHead>
+          {before.map(head)}
           <TableHead>{labels.party}</TableHead>
-          <TableHead className="text-right">Amount</TableHead>
-          <TableHead className="text-right">Net</TableHead>
+          {after.map(head)}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -491,63 +538,14 @@ function ReportTable<Row extends ReportRow>({
                 {isMobile ? shortNumber(row.number) : row.number}
               </Button>
             </TableCell>
-            <TableCell className="whitespace-nowrap">
-              {showDay(row.day, isMobile ? "d MMM" : "d MMM yyyy")}
-            </TableCell>
+            {before.map((column) => cell(column, row))}
             <TableCell className={cn(isMobile && "whitespace-normal")}>
               {row.party}
             </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {isMobile ? wholeTaka(row.amount) : money(row.amount)}
-            </TableCell>
-            <TableCell className="text-right font-medium tabular-nums">
-              {isMobile ? wholeTaka(row.net) : money(row.net)}
-            </TableCell>
+            {after.map((column) => cell(column, row))}
           </TableRow>
         ))}
       </TableBody>
     </Table>
-  );
-}
-
-/** All seven of his columns, for Excel. */
-function exportReport(
-  rows: ReportRow[],
-  dates: ReportDates,
-  labels: ReportLabels,
-) {
-  const totals = reportTotals(rows);
-  const lines: Array<Array<string | number>> = [
-    [
-      labels.number,
-      "Date",
-      labels.party,
-      "Amount",
-      "Discount",
-      "Return",
-      "Net",
-    ],
-    ...rows.map((row) => [
-      row.number,
-      row.day,
-      row.party,
-      row.amount,
-      row.discount,
-      row.returned,
-      row.net,
-    ]),
-    [
-      "Total",
-      "",
-      "",
-      totals.amount,
-      totals.discount,
-      totals.returned,
-      totals.net,
-    ],
-  ];
-  downloadCsv(
-    `${labels.file}-${dates.startDate}-to-${dates.endDate}.csv`,
-    lines,
   );
 }

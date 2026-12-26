@@ -48,6 +48,7 @@ export function InvoicePreviewDialog({
   posSaleId = null,
   manualPurchaseId = null,
   switcher = null,
+  action = null,
   onClose,
 }: {
   invoiceId: number | null;
@@ -57,6 +58,8 @@ export function InvoicePreviewDialog({
   manualPurchaseId?: number | null;
   /** Shown under the title, e.g. to pick one of several invoices. */
   switcher?: ReactNode;
+  /** A button of the page's own, above the others on a phone. */
+  action?: ReactNode;
   onClose: () => void;
 }) {
   const open =
@@ -149,6 +152,9 @@ export function InvoicePreviewDialog({
         </div>
 
         <div className="grid grid-cols-3 gap-2 sm:flex sm:justify-end">
+          {action ? (
+            <div className="col-span-3 grid sm:mr-auto">{action}</div>
+          ) : null}
           <Button
             variant="outline"
             disabled={!data || busy !== null}

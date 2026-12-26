@@ -1,6 +1,8 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
+  billStatus,
+  billTotals,
   purchaseOrderFigures,
   reportNet,
   reportTotals,
@@ -88,5 +90,25 @@ test("an order that came in parts is one purchase", () => {
       },
       { orderId: 2, at: first, amount: 18_000, discount: 0, returned: 0 },
     ],
+  );
+});
+
+test("a bill is overdue only after its due date, and never without one", () => {
+  const today = "2026-12-27";
+  assert.equal(billStatus({ due: 0, dueDay: "2026-12-01" }, today), "paid");
+  assert.equal(billStatus({ due: 5, dueDay: "2026-12-26" }, today), "overdue");
+  assert.equal(billStatus({ due: 5, dueDay: "2026-12-27" }, today), "unpaid");
+  assert.equal(billStatus({ due: 5, dueDay: null }, today), "unpaid");
+});
+
+test("the bill totals add up like the client's example", () => {
+  assert.deepEqual(
+    billTotals([
+      { total: 25_000, due: 25_000, status: "unpaid" },
+      { total: 18_000, due: 0, status: "paid" },
+      { total: 32_000, due: 32_000, status: "unpaid" },
+      { total: 45_000, due: 25_000, status: "overdue" },
+    ]),
+    { count: 4, outstanding: 82_000, paid: 38_000, overdue: 25_000 },
   );
 });

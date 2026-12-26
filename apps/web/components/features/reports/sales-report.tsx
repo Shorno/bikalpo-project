@@ -7,7 +7,8 @@ import {
   type SaleRef,
 } from "@/components/features/sales/sales-page";
 import { orpc } from "@/utils/orpc";
-import { OwnerReport, type ReportDates } from "./owner-report";
+import { AmountReport } from "./amount-report";
+import type { ReportDates } from "./owner-report";
 
 const LABELS = {
   title: "Sales Report",
@@ -45,7 +46,7 @@ export function SalesReport({
   const [sale, setSale] = useState<SaleRef | null>(null);
   return (
     <>
-      <OwnerReport
+      <AmountReport
         labels={LABELS}
         useRows={useSales}
         onOpen={(row) => setSale({ kind: row.kind, id: row.id })}

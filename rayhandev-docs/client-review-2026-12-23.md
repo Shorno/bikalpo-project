@@ -42,7 +42,7 @@ Footers before the change (item 3):
 | 9 | Detail pages of the yellow-marked lists, W + R | Shorno checks each one: is any information missing or wrong? | Browser check, page by page. List below | M |
 | 10 | **Sales → Finance** | Orders and sales must reach Transactions by themselves. Today only manual entries do | See "What reaches finance today". Consumer orders, wholesaler orders, customer payments, due collection and sales returns write nothing. **Built 2026-12-24, both sides** ([before/after](changes-2026-12-24-item-10/README.md)) | L |
 | 11 | Receivable, W + R | On Rony's list | R lists **POS sales only**, so invoices from orders are missing. W has a link but no page (404) | M |
-| 12 | Reports, W + R | Rony did not know if they work | R Purchase and Payable read real data. **R Sales, Receivable and Profit & Loss show made-up rows** (Noor Store, Rahman Traders...). W has none of the five. **Sales Report built 2026-12-24 for both** (changes-2026-12-24-item-12-sales). **Purchase Report built 2026-12-25 for both** (changes-2026-12-25-item-12-purchase); next Payable, Receivable, Profit & Loss | L |
+| 12 | Reports, W + R | Rony did not know if they work | R Purchase and Payable read real data. **R Sales, Receivable and Profit & Loss show made-up rows** (Noor Store, Rahman Traders...). W has none of the five. **Sales Report built 2026-12-24 for both** (changes-2026-12-24-item-12-sales). **Purchase Report built 2026-12-25 for both** (changes-2026-12-25-item-12-purchase). **Payable Report built 2026-12-27 for both** (changes-2026-12-27-item-12-payable); next Receivable, Profit & Loss | L |
 
 ### What reaches finance today (item 10)
 
@@ -125,3 +125,20 @@ Do this **after item 10**. Before that, income would show only POS and manual en
 - Item 10, retailer: does Order Complete mean the cash was received? (Answered by Shorno 2026-12-24: no. It stays due until the shop records it with Pay on the customer's page. POS is always paid in full. Built.)
 - Item 11 (built, see changes-2026-12-24-item-11): how many days after delivery does a due count as Overdue? His dashboard design shows an Overdue amount without a rule.
 - Item 10: add older orders to finance, or start from the day it goes live? (New suggestion: add them once with `book-order-sales.ts`. Starting from that day would make Customer Receivable too low when an old due is paid.)
+
+## Two more files from Rony (2026-12-27)
+
+**report.pdf** (1 page): the columns of the reports.
+- Sales and Purchase: Invoice No, Date, Customer, Amount, Discount, Net on a computer. No Date on a phone.
+- Payable and Receivable: Bill No., Supplier, Due Date, Total Bill, Due, Status on a computer. No Total Bill on a phone. Example: INV-261221-2-00010, Algoverse, 13 Days, ৳1,500, ৳0, Paid.
+- Profit & Loss: Date Range box with refresh, Choose Year, Start Date, End Date; Export at the top.
+
+**Finincial impact.pdf** (8 pages): one worked example, from buying 4 LPG cylinders to selling them.
+- A purchase is not an expense. It is stock (Inventory Asset) at its landed cost: 8,260 - 826 discount + 371.70 tax + 80 delivery = 7,885.70. It becomes a cost (Cost of Goods Sold) only when it is sold.
+- Sale: 8,369.20 after discount - 7,885.70 cost = 483.50 gross profit; + 120 delivery income = 603.50 net profit.
+- **This is the opposite of what is live since 25 December** (step 4: bought stock is a cost on the day it arrives, no stock in the Balance Sheet). Profit & Loss, Balance Sheet and Financial Overview would all change. Decide before the Profit & Loss Report.
+
+Questions for Rony:
+- Due Date "13 Days": days left to pay, or days of credit given? And what makes a bill Overdue? Built as days left, Overdue once the date has passed.
+- Where does a seller set the credit days? No screen for it exists, so no bill has a due date yet.
+- Page 5 of the example takes the 120 delivery off as an expense (net profit 483.50); the last pages add it as income (603.50). 603.50 fits his 7.11%. Which is right?

@@ -79,6 +79,7 @@ export function SupplierPayDialog({
   supplierName,
   purchases,
   purchaseId,
+  invoiceId,
   onClose,
   onPaid,
 }: {
@@ -88,6 +89,8 @@ export function SupplierPayDialog({
   purchases: PayablePurchase[];
   /** The order to pay; null keeps the dialog closed. */
   purchaseId: number | null;
+  /** Only this invoice of the order is ticked to begin with. */
+  invoiceId?: number;
   onClose: () => void;
   onPaid: () => void;
 }) {
@@ -122,6 +125,7 @@ export function SupplierPayDialog({
             supplierKind={supplierKind}
             supplierName={supplierName}
             target={target}
+            invoiceId={invoiceId}
             onClose={onClose}
             onPaid={onPaid}
           />
@@ -135,12 +139,14 @@ function PayForm({
   supplierKind,
   supplierName,
   target,
+  invoiceId,
   onClose,
   onPaid,
 }: {
   supplierKind: "manual" | "connected";
   supplierName: string;
   target: PayablePurchase;
+  invoiceId?: number;
   onClose: () => void;
   onPaid: () => void;
 }) {
@@ -148,8 +154,8 @@ function PayForm({
   const [method, setMethod] = useState<Method>("cash");
   const [accountId, setAccountId] = useState("");
   const [paymentDate, setPaymentDate] = useState(today);
-  /** Invoices the buyer unticked; all are ticked to begin with. */
-  const [unticked, setUnticked] = useState<Set<number>>(() => new Set());
+  /** Invoices the buyer unticked; none until a tick is changed. */
+  const [changed, setChanged] = useState<Set<number> | null>(null);
   const [amount, setAmount] = useState("");
   // One key per opening, so a double click can't pay twice.
   const [idempotencyKey] = useState(
@@ -193,6 +199,14 @@ function PayForm({
           ],
     [isOrder, options.data, target],
   );
+  /** To begin with all are ticked, or only the one it was opened for. */
+  const unticked =
+    changed ??
+    new Set(
+      references.some((item) => item.id === invoiceId)
+        ? references.flatMap((item) => (item.id === invoiceId ? [] : [item.id]))
+        : [],
+    );
   const picked = references.filter((item) => !unticked.has(item.id));
   const single = picked.length === 1 ? picked[0] : null;
   const totalDue = round2(picked.reduce((sum, item) => sum + item.due, 0));
@@ -220,13 +234,12 @@ function PayForm({
   const valid =
     picked.length > 0 && value > 0 && !tooMuch && !badDate && !!accountId;
 
-  const toggle = (id: number) =>
-    setUnticked((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const toggle = (id: number) => {
+    const next = new Set(unticked);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setChanged(next);
+  };
 
   const pay = useMutation({
     mutationFn: () =>
@@ -308,7 +321,7 @@ function PayForm({
                 loading={loadingReferences}
                 onToggle={toggle}
                 onAll={(all) =>
-                  setUnticked(
+                  setChanged(
                     all ? new Set() : new Set(references.map((r) => r.id)),
                   )
                 }

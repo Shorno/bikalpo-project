@@ -421,20 +421,6 @@ export function usePurchaseOverview(period: "month" | "year") {
   );
 }
 
-/** Supplier invoices recognized after wholesale stock was received. */
-export function useAccountsPayableReport(params: {
-  dateFrom: string;
-  dateTo: string;
-  supplierKey?: string;
-}) {
-  return useQuery(
-    orpc.shopOwner.getAccountsPayableReport.queryOptions({
-      input: params,
-      staleTime: 1000 * 30,
-    }),
-  );
-}
-
 /** Full detail for a single purchase order */
 export function usePurchaseOrderDetail(orderId: number | null) {
   return useQuery(
@@ -481,7 +467,7 @@ export function useMarkPurchaseReceived() {
         queryKey: orpc.ownerReports.purchases.key(),
       });
       qc.invalidateQueries({
-        queryKey: orpc.shopOwner.getAccountsPayableReport.key(),
+        queryKey: orpc.ownerReports.payables.key(),
       });
       qc.invalidateQueries({
         queryKey: ["shopOwner", "getPurchaseOrderDetail"],
@@ -1260,7 +1246,7 @@ export function useConfirmManualPurchase() {
           [["shopOwner", "getMyInventory"]],
           [["shopOwner", "getShopProductsForStock"]],
           orpc.ownerReports.purchases.key(),
-          [["shopOwner", "getAccountsPayableReport"]],
+          orpc.ownerReports.payables.key(),
           orpc.finance.getPaymentAccounts.key(),
         ]) {
           queryClient.invalidateQueries({ queryKey });

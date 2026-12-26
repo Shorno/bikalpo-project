@@ -3,7 +3,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { orpc } from "@/utils/orpc";
-import { OwnerReport, type ReportDates } from "./owner-report";
+import { AmountReport } from "./amount-report";
+import type { ReportDates } from "./owner-report";
 
 const LABELS = {
   title: "Purchase Report",
@@ -43,7 +44,7 @@ export function PurchaseReport({
 }) {
   const router = useRouter();
   return (
-    <OwnerReport
+    <AmountReport
       labels={LABELS}
       useRows={usePurchases}
       onOpen={(row) =>
