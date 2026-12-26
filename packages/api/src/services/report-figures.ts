@@ -34,7 +34,7 @@ export type PurchaseReportRow = ReportAmounts & {
   phone: string | null;
 };
 
-export type BillStatus = "paid" | "unpaid" | "overdue";
+export type BillStatus = "paid" | "partial" | "unpaid" | "overdue";
 
 export type PayableReportRow = {
   /** A wholesaler's invoice, or the bill of a purchase entered by hand. */
@@ -50,6 +50,25 @@ export type PayableReportRow = {
   supplier: string;
   phone: string | null;
   /** "YYYY-MM-DD"; none when the supplier gave no credit days. */
+  dueDay: string | null;
+  /** Less what was sent back. */
+  total: number;
+  due: number;
+  status: BillStatus;
+};
+
+export type ReceivableReportRow = {
+  /** A delivered invoice, or a counter sale with a due left. */
+  kind: "invoice" | "pos";
+  id: number;
+  number: string;
+  /** "YYYY-MM-DD" in Bangladesh, the day the goods were handed over. */
+  day: string;
+  /** The customer page's key. */
+  customerKey: string;
+  customer: string;
+  phone: string | null;
+  /** "YYYY-MM-DD"; none when the customer was given no credit days. */
   dueDay: string | null;
   /** Less what was sent back. */
   total: number;
@@ -148,16 +167,21 @@ export function purchaseOrderFigures(
   return [...orders.values()];
 }
 
-/** Overdue is a due left after its due date; without a date it never is. */
+/**
+ * Overdue is a due left after its due date; without a date it never is. His
+ * Receivable list calls a part-paid invoice Partial, his Payable list does not.
+ */
 export function billStatus(
-  bill: { due: number; dueDay: string | null },
+  bill: { total: number; due: number; dueDay: string | null },
   today: string,
+  { partial = false } = {},
 ): BillStatus {
   if (bill.due <= 0) return "paid";
-  return bill.dueDay !== null && bill.dueDay < today ? "overdue" : "unpaid";
+  if (bill.dueDay !== null && bill.dueDay < today) return "overdue";
+  return partial && bill.due < bill.total ? "partial" : "unpaid";
 }
 
-/** His line of totals: Total Bills, Outstanding, Paid and Overdue. */
+/** How many bills, and their Outstanding, Paid and Overdue. */
 export function billTotals(
   rows: Array<Pick<PayableReportRow, "total" | "due" | "status">>,
 ) {

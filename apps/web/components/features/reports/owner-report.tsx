@@ -432,20 +432,33 @@ function Totals({ totals }: { totals: ReportTotal[] | undefined }) {
   if (!totals) return <Skeleton className="h-24 w-full sm:h-20" />;
   const strong = totals.find((item) => item.strong);
   const plain = totals.filter((item) => item !== strong);
+  /** Where the last row starts, two in a row on a phone. */
+  const lastRow = strong
+    ? plain.length
+    : plain.length - (plain.length % 2 || 2);
   return (
     <Card className="overflow-hidden py-0">
       <dl
         className={cn(
           "grid grid-cols-2",
-          strong ? "sm:grid-cols-[repeat(4,1fr)_1.2fr]" : "sm:grid-cols-4",
+          strong
+            ? "sm:grid-cols-[repeat(4,1fr)_1.2fr]"
+            : plain.length === 5
+              ? "sm:grid-cols-5"
+              : "sm:grid-cols-4",
         )}
       >
-        {plain.map((item) => (
+        {plain.map((item, index) => (
           <div
             key={item.label}
             className={cn(
-              "border-b px-3 py-2.5 odd:border-r sm:border-r sm:border-b-0 sm:px-4 sm:py-3.5",
-              !strong && "nth-last-[-n+2]:border-b-0 sm:last:border-r-0",
+              "px-3 py-2.5 sm:border-r sm:px-4 sm:py-3.5",
+              index < lastRow && "border-b sm:border-b-0",
+              index % 2 === 0 &&
+                (index === plain.length - 1
+                  ? "col-span-2 sm:col-span-1"
+                  : "border-r"),
+              !strong && "sm:last:border-r-0",
             )}
           >
             <dt className="text-xs text-muted-foreground">{item.label}</dt>

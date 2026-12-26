@@ -95,10 +95,10 @@ test("an order that came in parts is one purchase", () => {
 
 test("a bill is overdue only after its due date, and never without one", () => {
   const today = "2026-12-27";
-  assert.equal(billStatus({ due: 0, dueDay: "2026-12-01" }, today), "paid");
-  assert.equal(billStatus({ due: 5, dueDay: "2026-12-26" }, today), "overdue");
-  assert.equal(billStatus({ due: 5, dueDay: "2026-12-27" }, today), "unpaid");
-  assert.equal(billStatus({ due: 5, dueDay: null }, today), "unpaid");
+  assert.equal(billStatus({ total: 9, due: 0, dueDay: "2026-12-01" }, today), "paid");
+  assert.equal(billStatus({ total: 9, due: 5, dueDay: "2026-12-26" }, today), "overdue");
+  assert.equal(billStatus({ total: 9, due: 5, dueDay: "2026-12-27" }, today), "unpaid");
+  assert.equal(billStatus({ total: 9, due: 5, dueDay: null }, today), "unpaid");
 });
 
 test("the bill totals add up like the client's example", () => {
@@ -110,5 +110,20 @@ test("the bill totals add up like the client's example", () => {
       { total: 45_000, due: 25_000, status: "overdue" },
     ]),
     { count: 4, outstanding: 82_000, paid: 38_000, overdue: 25_000 },
+  );
+});
+
+test("a part-paid invoice is Partial on the Receivable Report only", () => {
+  const today = "2026-12-27";
+  const bill = { total: 25_000, due: 15_000, dueDay: "2026-12-30" };
+  assert.equal(billStatus(bill, today), "unpaid");
+  assert.equal(billStatus(bill, today, { partial: true }), "partial");
+  assert.equal(
+    billStatus({ ...bill, due: 25_000 }, today, { partial: true }),
+    "unpaid",
+  );
+  assert.equal(
+    billStatus({ ...bill, dueDay: "2026-12-20" }, today, { partial: true }),
+    "overdue",
   );
 });

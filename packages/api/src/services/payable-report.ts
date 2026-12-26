@@ -102,7 +102,7 @@ async function platformBills(
           dueDay,
           total,
           due,
-          status: billStatus({ due, dueDay }, today),
+          status: billStatus({ total, due, dueDay }, today),
         },
       },
     ];
@@ -141,6 +141,7 @@ async function manualBills(
     );
   return rows.flatMap((row) => {
     if (!row.receivedAt) return [];
+    const total = Number(row.total) || 0;
     const due = Math.max(0, Number(row.due) || 0);
     return [
       {
@@ -156,9 +157,9 @@ async function manualBills(
           supplier: row.supplier,
           phone: row.phone,
           dueDay: null,
-          total: Number(row.total) || 0,
+          total,
           due,
-          status: billStatus({ due, dueDay: null }, today),
+          status: billStatus({ total, due, dueDay: null }, today),
         },
       },
     ];

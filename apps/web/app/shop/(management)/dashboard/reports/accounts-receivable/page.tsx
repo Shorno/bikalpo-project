@@ -1,5 +1,5 @@
-import { AccountsReceivableReportPage } from "@/components/dashboard/reports/financial-report-pages";
+import { ReceivableReport } from "@/components/features/reports/receivable-report";
 
-export default function AccountsReceivableReportRoutePage() {
-  return <AccountsReceivableReportPage />;
+export default function RetailerReceivableReportPage() {
+  return <ReceivableReport portal="shop" />;
 }

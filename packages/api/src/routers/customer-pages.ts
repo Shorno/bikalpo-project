@@ -218,7 +218,7 @@ export async function sellerCodes(userIds: string[]) {
  * counts once an order is completed; `everyBuyer` takes the others as well,
  * for a due on a part of an order delivered before the rest.
  */
-async function loadCustomers(
+export async function loadCustomers(
   owner: Owner,
   { everyBuyer = false } = {},
 ): Promise<Customer[]> {

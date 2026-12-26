@@ -2,6 +2,7 @@ import { z } from "zod";
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { payableReport } from "../services/payable-report";
 import { purchaseReport } from "../services/purchase-report";
+import { receivableReport } from "../services/receivable-report";
 import { salesReport } from "../services/sales-report";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
 
@@ -74,6 +75,25 @@ export const ownerReportsRouter = {
     .handler(async ({ context, input }) => ({
       ...input,
       rows: await payableReport(
+        shopOrWarehouseOwnerScope(context.session.user, "finance"),
+        input,
+      ),
+    })),
+  receivables: shopOrWarehousePermissionProcedure(
+    "shop_accounts_receivable_report",
+    "view",
+    "finance",
+  )
+    .route({
+      method: "POST",
+      path: "/reports/receivables",
+      tags: ["Reports"],
+      summary: "Customer invoices with their due date, due and status",
+    })
+    .input(reportDates)
+    .handler(async ({ context, input }) => ({
+      ...input,
+      rows: await receivableReport(
         shopOrWarehouseOwnerScope(context.session.user, "finance"),
         input,
       ),
