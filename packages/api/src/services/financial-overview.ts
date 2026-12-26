@@ -29,13 +29,20 @@ import {
   financialOverviewFigures,
   financialOverviewRange,
 } from "./financial-overview-figures";
-import { SALES_DISCOUNT_CODE } from "./sale-income";
+import {
+  DELIVERY_INCOME_CODE,
+  invoiceSaleParts,
+  OTHER_INCOME_CODE,
+  posSaleParts,
+  SALES_DISCOUNT_CODE,
+  type SaleParts,
+} from "./sale-income";
 import { stockCosts } from "./stock-cost";
 import { RETAILER_POS_JOURNAL_PREFIX } from "./warehouse-pos-accounting";
 
 type Owner = { ownerId: string; ownerType: "shop" | "warehouse" };
 type Instants = { from: Date; to: Date };
-type Range = Instants & { startDate: string; endDate: string };
+export type EntryRange = Instants & { startDate: string; endDate: string };
 
 /**
  * Finance > Financial Overview (client's CONSUMER document, 2026-12-24).
@@ -60,7 +67,8 @@ export async function financialOverview(
   return financialOverviewFigures(entries, range);
 }
 
-async function financialEntries(owner: Owner, range: Range) {
+/** Everything earned and spent in the dates, also for the Profit & Loss Report. */
+export async function financialEntries(owner: Owner, range: EntryRange) {
   const sold =
     owner.ownerType === "shop"
       ? and(eq(order.shopId, owner.ownerId), eq(order.orderType, "b2c"))
@@ -94,6 +102,8 @@ async function costOfGoods(
     }));
 }
 
+const othersOf = (parts: SaleParts) => parts.delivery + parts.other;
+
 /** Delivered order invoices, less the returns settled in the same dates. */
 async function deliveredInvoices(
   orders: SQL | undefined,
@@ -103,7 +113,11 @@ async function deliveredInvoices(
   const [invoices, returns] = await Promise.all([
     db
       .select({
-        amount: invoice.grandTotal,
+        grandTotal: invoice.grandTotal,
+        discountAmount: invoice.discountAmount,
+        deliveryCharge: invoice.deliveryCharge,
+        shippingCharge: invoice.shippingCharge,
+        otherCharge: invoice.otherCharge,
         deliveredAt: invoice.deliveredAt,
         createdAt: invoice.createdAt,
       })
@@ -137,14 +151,16 @@ async function deliveredInvoices(
     ...invoices.map((row) => ({
       day: dhakaDateString(row.deliveredAt ?? row.createdAt),
       kind: "income" as const,
-      amount: Number(row.amount) || 0,
+      amount: Number(row.grandTotal) || 0,
       document: true,
+      others: othersOf(invoiceSaleParts(row)),
     })),
     ...returns.map((row) => ({
       day: dhakaDateString(row.collectedAt ?? undefined),
       kind: "income" as const,
       amount: -(Number(row.amount) || 0),
       document: false,
+      returned: true,
     })),
   ];
 }
@@ -152,12 +168,13 @@ async function deliveredInvoices(
 /** One journal per retailer POS sale, as Profit & Loss reads it. */
 async function retailerPosSales(
   owner: Owner,
-  range: Range,
+  range: EntryRange,
 ): Promise<FinancialEntry[]> {
   const rows = await db
     .select({
       day: journalEntry.transactionDate,
       amount: sql<string>`SUM(${journalLine.credit} - ${journalLine.debit})`,
+      others: sql<string>`COALESCE(SUM(${journalLine.credit} - ${journalLine.debit}) FILTER (WHERE ${inArray(journalLine.accountCode, [DELIVERY_INCOME_CODE, OTHER_INCOME_CODE])}), 0)`,
     })
     .from(journalLine)
     .innerJoin(journalEntry, eq(journalLine.journalEntryId, journalEntry.id))
@@ -178,16 +195,19 @@ async function retailerPosSales(
     kind: "income",
     amount: Number(row.amount) || 0,
     document: true,
+    others: Number(row.others) || 0,
   }));
 }
 
 async function wholesalerPosSales(
   owner: Owner,
-  range: Range,
+  range: EntryRange,
 ): Promise<FinancialEntry[]> {
   const rows = await db
     .select({
-      amount: warehousePosSale.total,
+      total: warehousePosSale.total,
+      discount: warehousePosSale.discount,
+      deliveryCharge: warehousePosSale.deliveryCharge,
       createdAt: warehousePosSale.createdAt,
     })
     .from(warehousePosSale)
@@ -202,15 +222,16 @@ async function wholesalerPosSales(
   return rows.map((row) => ({
     day: dhakaDateString(row.createdAt),
     kind: "income",
-    amount: Number(row.amount) || 0,
+    amount: Number(row.total) || 0,
     document: true,
+    others: othersOf(posSaleParts(row)),
   }));
 }
 
 /** Finance > Expenses. */
 async function recordedExpenses(
   owner: Owner,
-  range: Range,
+  range: EntryRange,
 ): Promise<FinancialEntry[]> {
   const rows = await db
     .select({ amount: expense.amount, day: expense.paymentDate })
@@ -238,7 +259,7 @@ async function recordedExpenses(
  */
 async function daybookSales(
   owner: Owner,
-  range: Range,
+  range: EntryRange,
 ): Promise<FinancialEntry[]> {
   const rows = await db
     .select({
@@ -270,7 +291,7 @@ async function daybookSales(
 /** Money In, Money Out and bills typed into the Daybook, by their account. */
 async function daybookAccounts(
   owner: Owner,
-  range: Range,
+  range: EntryRange,
 ): Promise<FinancialEntry[]> {
   const rows = await db
     .select({
@@ -335,6 +356,12 @@ async function daybookAccounts(
       // Sales Discount lowers income.
       amount: row.code === SALES_DISCOUNT_CODE ? -signed : signed,
       document,
+      others:
+        row.code === DELIVERY_INCOME_CODE ||
+        row.line === "service_income" ||
+        row.line === "other_income"
+          ? signed
+          : 0,
     };
   });
 }

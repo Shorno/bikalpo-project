@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { shopOrWarehousePermissionProcedure } from "../index";
 import { payableReport } from "../services/payable-report";
+import { profitLossReport } from "../services/profit-loss-report";
 import { purchaseReport } from "../services/purchase-report";
 import { receivableReport } from "../services/receivable-report";
 import { salesReport } from "../services/sales-report";
@@ -94,6 +95,25 @@ export const ownerReportsRouter = {
     .handler(async ({ context, input }) => ({
       ...input,
       rows: await receivableReport(
+        shopOrWarehouseOwnerScope(context.session.user, "finance"),
+        input,
+      ),
+    })),
+  profitLoss: shopOrWarehousePermissionProcedure(
+    "shop_profit_loss_report",
+    "view",
+    "finance",
+  )
+    .route({
+      method: "POST",
+      path: "/reports/profit-loss",
+      tags: ["Reports"],
+      summary: "Sales, cost, expenses and net profit, month by month",
+    })
+    .input(reportDates)
+    .handler(async ({ context, input }) => ({
+      ...input,
+      months: await profitLossReport(
         shopOrWarehouseOwnerScope(context.session.user, "finance"),
         input,
       ),

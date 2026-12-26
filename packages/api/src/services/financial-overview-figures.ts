@@ -33,6 +33,10 @@ export type FinancialEntry = {
   amount: number;
   /** Counts as one invoice (income) or one bill (expense). */
   document: boolean;
+  /** The part of an income that is not goods, such as the delivery charge. */
+  others?: number;
+  /** Income taken off because the goods came back. */
+  returned?: boolean;
 };
 
 const MONTHS = [

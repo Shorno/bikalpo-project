@@ -1,5 +1,5 @@
-import { ProfitLossMatrixReportPage } from "@/components/dashboard/reports/financial-report-pages";
+import { ProfitLossMonthsReport } from "@/components/features/reports/profit-loss-report";
 
-export default function ProfitLossReportRoutePage() {
-  return <ProfitLossMatrixReportPage />;
+export default function RetailerProfitLossReportPage() {
+  return <ProfitLossMonthsReport />;
 }

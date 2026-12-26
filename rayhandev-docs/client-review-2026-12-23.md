@@ -42,7 +42,7 @@ Footers before the change (item 3):
 | 9 | Detail pages of the yellow-marked lists, W + R | Shorno checks each one: is any information missing or wrong? | Browser check, page by page. List below | M |
 | 10 | **Sales → Finance** | Orders and sales must reach Transactions by themselves. Today only manual entries do | See "What reaches finance today". Consumer orders, wholesaler orders, customer payments, due collection and sales returns write nothing. **Built 2026-12-24, both sides** ([before/after](changes-2026-12-24-item-10/README.md)) | L |
 | 11 | Receivable, W + R | On Rony's list | R lists **POS sales only**, so invoices from orders are missing. W has a link but no page (404) | M |
-| 12 | Reports, W + R | Rony did not know if they work | R Purchase and Payable read real data. **R Sales, Receivable and Profit & Loss show made-up rows** (Noor Store, Rahman Traders...). W has none of the five. **Sales Report built 2026-12-24 for both** (changes-2026-12-24-item-12-sales). **Purchase Report built 2026-12-25 for both** (changes-2026-12-25-item-12-purchase). **Payable Report built 2026-12-27 for both** (changes-2026-12-27-item-12-payable). **Receivable Report built 2026-12-27 for both** (changes-2026-12-27-item-12-receivable); next Profit & Loss | L |
+| 12 | Reports, W + R | Rony did not know if they work | R Purchase and Payable read real data. **R Sales, Receivable and Profit & Loss show made-up rows** (Noor Store, Rahman Traders...). W has none of the five. **Sales Report built 2026-12-24 for both** (changes-2026-12-24-item-12-sales). **Purchase Report built 2026-12-25 for both** (changes-2026-12-25-item-12-purchase). **Payable Report built 2026-12-27 for both** (changes-2026-12-27-item-12-payable). **Receivable Report built 2026-12-27 for both** (changes-2026-12-27-item-12-receivable). **Profit & Loss Report built 2026-12-27 for both** (changes-2026-12-27-item-12-profit-loss). All five done | L |
 
 ### What reaches finance today (item 10)
 
@@ -125,6 +125,7 @@ Do this **after item 10**. Before that, income would show only POS and manual en
 - Item 10, retailer: does Order Complete mean the cash was received? (Answered by Shorno 2026-12-24: no. It stays due until the shop records it with Pay on the customer's page. POS is always paid in full. Built.)
 - Item 11 (built, see changes-2026-12-24-item-11): how many days after delivery does a due count as Overdue? His dashboard design shows an Overdue amount without a rule.
 - Item 10: add older orders to finance, or start from the day it goes live? (New suggestion: add them once with `book-order-sales.ts`. Starting from that day would make Customer Receivable too low when an old due is paid.)
+- Item 12, Profit & Loss: does Gross Profit count delivery and other income, and returns? His report drawing and `Finincial impact.pdf` differ, so the report and the Finance page show different Gross Profits (same Net Profit).
 
 ## Two more files from Rony (2026-12-27)
 
