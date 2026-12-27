@@ -71,3 +71,89 @@ test(
     assert.ok(compared > 0, "the database has a wholesaler order to compare");
   },
 );
+
+/** Reads the database it is pointed at and changes nothing. */
+test(
+  "the customer's and supplier's pages show the due of Receivable and Payable",
+  { skip: process.env.SUPPLIER_PAYABLES_DB_TEST !== "1", timeout: 60_000 },
+  async () => {
+    const [
+      { db },
+      { order, user },
+      orm,
+      { customerPagesRouter },
+      helper,
+      pages,
+    ] = await Promise.all([
+      import("@bikalpo-project/db"),
+      import("@bikalpo-project/db/schema"),
+      import("drizzle-orm"),
+      import("../customer-pages"),
+      import("./supplier-payables"),
+      import("./supplier-pages"),
+    ]);
+    const call = (
+      name: "detail" | "receivables",
+      owner: object,
+      input: object,
+    ) =>
+      (customerPagesRouter[name] as unknown as ProcedureLike)["~orpc"].handler({
+        context: { session: { user: owner } },
+        input,
+      });
+
+    let customers = 0;
+    const owners = await db
+      .select({ id: user.id, role: user.role })
+      .from(user)
+      .where(orm.inArray(user.role, ["shop_owner", "warehouse"]));
+    for (const owner of owners) {
+      const receivable = (await call("receivables", owner, {})) as {
+        customers: Array<{ key: string; due: number }>;
+      };
+      for (const { key, due } of receivable.customers) {
+        const page = (await call("detail", owner, { key })) as {
+          customer: { balance: number };
+          summary: { due: number };
+        };
+        assert.equal(page.summary.due.toFixed(2), due.toFixed(2));
+        assert.equal(page.customer.balance.toFixed(2), (-due).toFixed(2));
+        customers += 1;
+      }
+    }
+
+    let suppliers = 0;
+    const roleOf = new Map(owners.map((row) => [row.id, row.role]));
+    const pairs = await db
+      .selectDistinct({ buyerId: order.userId, sellerId: order.warehouseId })
+      .from(order)
+      .where(
+        orm.and(
+          orm.eq(order.orderType, "b2b"),
+          orm.inArray(order.status, [
+            "invoiced",
+            "partially_invoiced",
+            "delivered",
+          ]),
+        ),
+      );
+    for (const { buyerId, sellerId } of pairs) {
+      const role = roleOf.get(buyerId);
+      if (!sellerId || !role) continue;
+      const page = await pages.supplierPageDetail(
+        buyerId,
+        { kind: "connected", id: sellerId },
+        role === "warehouse" ? "warehouse" : "shop",
+      );
+      const payable = (await helper.platformPayables(buyerId)).find(
+        (row) => row.id === sellerId,
+      );
+      assert.equal(
+        page.supplier.payable.toFixed(2),
+        (payable?.due ?? 0).toFixed(2),
+      );
+      suppliers += 1;
+    }
+    assert.ok(customers > 0 && suppliers > 0, "nothing to compare");
+  },
+);

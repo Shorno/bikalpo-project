@@ -40,7 +40,7 @@ import {
   payCustomerOrder,
   payCustomerSale,
 } from "../services/customer-pay";
-import { invoiceBalances } from "../services/invoice-balance";
+import { deliveredDue, invoiceBalances } from "../services/invoice-balance";
 import { normalizePosPhone } from "../services/owner-pos";
 import { orderInvoiceDues } from "../services/supplier-order-pay";
 import { shopOrWarehouseOwnerScope } from "../shop-portal-scope";
@@ -966,8 +966,10 @@ export const customerPagesRouter = {
           })),
       ].sort((a, b) => b.date.getTime() - a.date.getTime());
 
+      // Balance and Due are what is owed now, as on Receivable. The rows
+      // above also show what is due on goods still on their way.
       const due =
-        live.reduce((sum, row) => sum + (orderDue(row) ?? 0), 0) +
+        (await deliveredDue(orderIds)) +
         sales.reduce((sum, sale) => sum + toNumber(sale.due), 0);
       const roundedDue = Math.round(due * 100) / 100;
 

@@ -26,6 +26,7 @@ import {
   type SplitInvoice,
   splitPaymentsByInvoice,
 } from "./payment-invoice-split";
+import { deliveredDue } from "../../services/invoice-balance";
 import { orderInvoiceDues } from "../../services/supplier-order-pay";
 import {
   type PurchaseOrderStage,
@@ -927,7 +928,8 @@ async function connectedDetail(
       contactPerson: row.name,
       joinedAt: row.connectedAt,
       creditLimit: null as number | null,
-      payable: purchaseRows.reduce((sum, item) => sum + item.due, 0),
+      // What is owed now, as on Payable; the rows also count goods on their way.
+      payable: await deliveredDue(orderIds),
       tradeLicenseNumber: application?.tradeLicenseNumber ?? null,
       yearsInBusiness: application?.yearsInBusiness ?? null,
       storeSlug: row.warehouseSlug,

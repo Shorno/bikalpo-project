@@ -1,9 +1,10 @@
 import { db } from "@bikalpo-project/db";
 import {
   deliveryGroupInvoice,
+  invoice,
   warehouseDueCollection,
 } from "@bikalpo-project/db/schema";
-import { inArray, sum } from "drizzle-orm";
+import { and, eq, inArray, sum } from "drizzle-orm";
 import {
   type SplitInvoice,
   splitPaymentsByInvoice,
@@ -150,4 +151,28 @@ export async function invoiceBalances(orderIds: number[]) {
     });
   }
   return balances;
+}
+
+/**
+ * What is owed on these orders now: their delivered invoices, by the rule of
+ * Finance > Receivable and Payable. Goods still on their way are not owed
+ * (user 2026-12-27, after Step 08 of the client's CONSUMER document).
+ */
+export async function deliveredDue(orderIds: number[]) {
+  if (orderIds.length === 0) return 0;
+  const [delivered, balances] = await Promise.all([
+    db
+      .select({ id: invoice.id })
+      .from(invoice)
+      .where(
+        and(
+          inArray(invoice.orderId, orderIds),
+          eq(invoice.deliveryStatus, "delivered"),
+        ),
+      ),
+    invoiceBalances(orderIds),
+  ]);
+  return round(
+    delivered.reduce((sum, row) => sum + (balances.get(row.id)?.due ?? 0), 0),
+  );
 }
