@@ -352,6 +352,7 @@ export async function sellerInvoiceTotals(
 					eq(journalEntry.status, "posted"),
 					eq(journalLine.accountCode, RECEIVABLE),
 					like(journalEntry.journalNumber, "WPOS-%"),
+					lte(journalEntry.transactionDate, localDateString(input.to)),
 				),
 			),
 	]);

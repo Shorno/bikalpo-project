@@ -19,7 +19,7 @@ Rony asked for fewer columns and simpler filters. All eight finance pages were c
 On a computer the pages look the same, with one calendar icon instead of two. In Transactions a long number now takes two lines instead of being cut.
 
 ## Found, not changed
-- **Balance Sheet of an older date**: cash, bank and the other accounts always show today's balance, whatever date is chosen (`packages/api/src/routers/balance-sheet.ts` reads `currentBalance`). Today's Balance Sheet is not affected.
+- **Balance Sheet of an older date** (fixed the same day, see changes-2026-12-27-balance-sheet-older-dates): cash, bank and the other accounts always show today's balance, whatever date is chosen (`packages/api/src/routers/balance-sheet.ts` reads `currentBalance`). Today's Balance Sheet is not affected.
 - **Report Type** on the Balance Sheet is not in Rony's drawing. It works, so it stays unless he wants it gone.
 
 ## Pictures (real data, small phone)

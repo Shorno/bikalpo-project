@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
+import { movedSince } from "../services/account-entries";
 import { mergeRowsByLabel } from "../services/finance-account-groups";
 import { moneyTotals } from "../services/finance-account-tree";
 import { sellerInvoiceTotals } from "../services/order-sale-accounting";
@@ -118,8 +119,12 @@ export const balanceSheetRouter = {
       const startDateTime = new Date(`${startDate}T00:00:00.000+06:00`);
       const asOfEnd = new Date(`${endDate}T23:59:59.999+06:00`);
       const isCashBasis = input.reportType === "cash";
-      const cashBankRows = await db
+      // The accounts hold today's balances. What was booked after the chosen
+      // day comes off, so an older date shows what was there that day.
+      const later = await movedSince({ ownerId, ownerType }, endDate);
+      const paymentRows = await db
         .select({
+          id: financePaymentAccount.id,
           code: financePaymentAccount.code,
           currentBalance: financePaymentAccount.currentBalance,
           isDefault: financePaymentAccount.isDefault,
@@ -138,12 +143,19 @@ export const balanceSheetRouter = {
           asc(financePaymentAccount.type),
           asc(financePaymentAccount.name),
         );
+      const cashBankRows = paymentRows.map((row) => ({
+        ...row,
+        currentBalance: toMoney(
+          toNumber(row.currentBalance) - (later.byPayment.get(row.id) ?? 0),
+        ),
+      }));
       // Cash, then one total for the banks and one for mobile banking (client's
       // Finance.pdf part 6). Each bank's own balance is on the Accounts page.
       const currentCashBankRows = mergeRowsByLabel(moneyTotals(cashBankRows));
 
-      const balanceSheetAccountRows = await db
+      const accountRows = await db
         .select({
+          id: financeAccount.id,
           amount: financeAccount.currentBalance,
           accountType: financeAccount.accountType,
           balanceSheetLine: financeAccount.balanceSheetLine,
@@ -173,6 +185,12 @@ export const balanceSheetRouter = {
           ),
         )
         .orderBy(asc(financeAccount.sortOrder), asc(financeAccount.name));
+      const balanceSheetAccountRows = accountRows.map((row) => ({
+        ...row,
+        amount: toMoney(
+          toNumber(row.amount) - (later.byAccount.get(row.id) ?? 0),
+        ),
+      }));
       const fixedAssetRows = balanceSheetAccountRows.filter(
         (row) =>
           row.accountType === "asset" &&

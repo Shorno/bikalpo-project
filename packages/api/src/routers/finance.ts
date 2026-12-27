@@ -20,25 +20,18 @@ import {
   financeCategory,
   financePaymentAccount,
   financialLedger,
-  journalEntry,
-  journalLine,
   supplier,
 } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
-import {
-  and,
-  asc,
-  eq,
-  gte,
-  ilike,
-  inArray,
-  isNull,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { shopOrWarehousePermissionProcedure } from "../index";
+import {
+  accountEntries,
+  paymentIdByNameLookup,
+  signedLedgerAmount,
+} from "../services/account-entries";
 import {
   buildExpenseNumber,
   nextExpenseSequence,
@@ -52,7 +45,6 @@ import {
 } from "../services/finance-account-edit";
 import {
   groupFinanceAccounts,
-  isPosLedgerMirror,
   normalizeAccountName,
   pickPrimaryPayment,
   resolveLedgerRowTargets,
@@ -60,8 +52,6 @@ import {
 } from "../services/finance-account-groups";
 import {
   accountTree,
-  formerNameCode,
-  heldPayments,
   isMoneyParent,
   isSetUpPaymentAccount,
   listedAccounts,
@@ -433,31 +423,6 @@ async function resolveOwnerAccount(
   };
 }
 
-/** Payment accounts by name; the main one when several share a name. */
-function paymentIdByNameLookup<
-  T extends {
-    code: string;
-    currentBalance: string;
-    financeAccountId: number;
-    id: number;
-    isDefault: boolean;
-    name: string;
-  },
->(paymentAccounts: T[]) {
-  const byName = (name: string) =>
-    pickPrimaryPayment(
-      paymentAccounts.filter(
-        (account) =>
-          normalizeAccountName(account.name) === normalizeAccountName(name),
-      ),
-    )?.id;
-  // An older entry can name the account as it was called then.
-  return (name: string) =>
-    byName(name) ??
-    paymentAccounts.find((account) => account.code === formerNameCode(name))
-      ?.id;
-}
-
 async function resolveLedgerBalanceTargets(input: {
   description?: string | null;
   ownerId: string;
@@ -594,28 +559,6 @@ async function moveLedgerRowBalances(
   }
 }
 
-function signedLedgerAmount(input: {
-  accountType?: AccountingAccountType;
-  amount: number;
-  direction: "credit" | "debit";
-  isPaymentAccount?: boolean;
-  normalBalance?: "credit" | "debit";
-}) {
-  if (input.isPaymentAccount) {
-    return input.direction === "credit" ? input.amount : -input.amount;
-  }
-
-  const normalBalance =
-    input.normalBalance ??
-    (input.accountType === "liability" ||
-    input.accountType === "equity" ||
-    input.accountType === "income"
-      ? "credit"
-      : "debit");
-
-  return input.direction === normalBalance ? input.amount : -input.amount;
-}
-
 function extractLedgerDescriptionValue(
   description: string | null | undefined,
   label: string,
@@ -747,7 +690,9 @@ function typeNormalBalance(accountType: string) {
  */
 function journalMoneyAccounts(
   rows: Array<{ accountId: number; entryId: number }>,
-  accountOf: (id: number) =>
+  accountOf: (
+    id: number,
+  ) =>
     | { name: string; primary: { code: string; isPaymentAccount: boolean } }
     | undefined,
 ) {
@@ -2584,95 +2529,13 @@ export const financeRouter = {
           ? Number(input.accountId)
           : null;
 
-      const [
-        accountRows,
-        paymentRows,
-        ledgerRows,
-        journalRows,
-        expenseNumberRows,
-      ] = await Promise.all([
-        db
-          .select({
-            accountType: financeAccount.accountType,
-            categoryName: financeCategory.name,
-            code: financeAccount.code,
-            currentBalance: financeAccount.currentBalance,
-            id: financeAccount.id,
-            isPaymentAccount: financeAccount.isPaymentAccount,
-            name: financeAccount.name,
-            normalBalance: financeAccount.normalBalance,
-            ownerId: financeAccount.ownerId,
-            parentAccountId: financeAccount.parentAccountId,
-            sortOrder: financeAccount.sortOrder,
-          })
-          .from(financeAccount)
-          .innerJoin(
-            financeCategory,
-            eq(financeAccount.categoryId, financeCategory.id),
-          )
-          .where(
-            and(
-              // Shared accounts too: cash and bank entries are posted there.
-              // Entries themselves are always read by this owner only.
-              scopeWhere(financeAccount, ownerId, ownerType),
-              or(
-                eq(financeAccount.isActive, true),
-                eq(financeAccount.ownerId, ownerId),
-              ),
-            ),
-          ),
-        db.query.financePaymentAccount.findMany({
-          where: (table, { and: andFn, eq: eqFn }) =>
-            andFn(
-              eqFn(table.ownerId, ownerId),
-              eqFn(table.ownerType, ownerType),
-            ),
-        }),
+      const [books, expenseNumberRows] = await Promise.all([
         // Entries after the period too: they are taken off today's balance to
         // get the balance on the period's last day.
-        db.query.financialLedger.findMany({
-          where: (table, { and: andFn, eq: eqFn, gte: gteFn }) =>
-            andFn(
-              eqFn(table.ownerId, ownerId),
-              eqFn(table.ownerType, ownerType),
-              gteFn(table.createdAt, startDateTime),
-            ),
-          orderBy: (table, { asc: ascFn }) => [
-            ascFn(table.createdAt),
-            ascFn(table.id),
-          ],
-        }),
-        db
-          .select({
-            accountId: journalLine.financeAccountId,
-            credit: journalLine.credit,
-            debit: journalLine.debit,
-            entryId: journalEntry.id,
-            lineId: journalLine.id,
-            memo: journalLine.memo,
-            sourceId: journalEntry.sourceId,
-            sourceType: journalEntry.sourceType,
-            transactionDate: journalEntry.transactionDate,
-            transactionType: journalEntry.transactionType,
-          })
-          .from(journalLine)
-          .innerJoin(
-            journalEntry,
-            eq(journalLine.journalEntryId, journalEntry.id),
-          )
-          .where(
-            and(
-              eq(journalEntry.ownerId, ownerId),
-              eq(journalEntry.ownerType, ownerType),
-              eq(journalEntry.status, "posted"),
-              gte(journalEntry.transactionDate, input.startDate),
-            ),
-          )
-          .orderBy(
-            asc(journalEntry.transactionDate),
-            asc(journalEntry.id),
-            asc(journalLine.lineOrder),
-          ),
+        accountEntries(
+          { ownerId, ownerType },
+          { at: startDateTime, date: input.startDate },
+        ),
         db
           .select({
             expenseNumber: expense.expenseNumber,
@@ -2684,27 +2547,15 @@ export const financeRouter = {
           ),
       ]);
 
-      const paymentById = new Map(paymentRows.map((row) => [row.id, row]));
-      const paymentIdByName = paymentIdByNameLookup(paymentRows);
+      const {
+        groupByAccountId,
+        groups: accountGroups,
+        journalMoves,
+        journalRows,
+        ledgerMoves,
+      } = books;
       const expenseNumberById = new Map(
         expenseNumberRows.map((row) => [row.id, row.expenseNumber]),
-      );
-      const namedAccountById = new Map(
-        accountRows.map((account) => [
-          account.id,
-          withOtherNames(account, paymentRows),
-        ]),
-      );
-      // One entry per account name; entries on the shared account and on an
-      // old copy of it land in the same history (item 21).
-      const accountGroups = groupFinanceAccounts(
-        accountRows,
-        heldPayments(paymentRows, accountRows),
-      );
-      const groupByAccountId = new Map(
-        accountGroups.flatMap((group) =>
-          group.memberIds.map((id) => [id, group] as const),
-        ),
       );
       const ledgerByAccount = new Map<
         number,
@@ -2728,97 +2579,47 @@ export const financeRouter = {
         }>
       >();
 
-      for (const row of ledgerRows) {
-        // The same POS sale is in the journal rows below.
-        if (isPosLedgerMirror(row)) {
-          continue;
-        }
+      for (const { amount, group, row, signedAmount } of ledgerMoves) {
+        const accountId = group.primary.id;
+        const currentRows = ledgerByAccount.get(accountId) ?? [];
 
-        const targets = resolveLedgerRowTargets(row, {
-          accountById: (id) => namedAccountById.get(id),
-          paymentById: (id) => paymentById.get(id),
-          paymentIdByName,
-        });
-        const rowGroups = new Set(
-          [
-            ...targets.financeAccountIds,
-            ...targets.paymentAccountIds.map(
-              (id) => paymentById.get(id)?.financeAccountId,
-            ),
-          ].map((id) =>
-            id === undefined ? undefined : groupByAccountId.get(id),
-          ),
-        );
-
-        for (const group of rowGroups) {
-          if (!group) {
-            continue;
-          }
-
-          const account = group.primary;
-          const accountId = account.id;
-          const amount = parseMoney(row.amount);
-          const signedAmount = signedLedgerAmount({
-            accountType: account.accountType,
-            amount,
-            direction: row.direction,
-            isPaymentAccount: account.isPaymentAccount,
-            normalBalance: account.normalBalance,
-          });
-          const currentRows = ledgerByAccount.get(accountId) ?? [];
-
-          currentRows.push({
-            amount: toMoney(amount),
-            balance: "0.00",
-            createdAt: row.createdAt,
-            date: ledgerDateValue(row.createdAt),
-            description: formatLedgerDescription({
-              description: row.description,
-              documentId:
-                row.referenceType === "expense"
-                  ? expenseNumberById.get(row.referenceId)
-                  : null,
-              referenceId: row.referenceId,
-              referenceType: row.referenceType,
-            }),
-            direction: row.direction,
-            editable: isEditableLedgerRow(row.description),
-            entryId: null,
-            id: row.id,
-            moneyAccount: null,
+        currentRows.push({
+          amount: toMoney(amount),
+          balance: "0.00",
+          createdAt: row.createdAt,
+          date: ledgerDateValue(row.createdAt),
+          description: formatLedgerDescription({
+            description: row.description,
+            documentId:
+              row.referenceType === "expense"
+                ? expenseNumberById.get(row.referenceId)
+                : null,
             referenceId: row.referenceId,
             referenceType: row.referenceType,
-            signedAmount: toMoney(signedAmount),
-            transactionType: inferLedgerTransactionType({
-              description: row.description,
-              entryType: row.entryType,
-            }),
-          });
-          ledgerByAccount.set(accountId, currentRows);
-        }
+          }),
+          direction: row.direction,
+          editable: isEditableLedgerRow(row.description),
+          entryId: null,
+          id: row.id,
+          moneyAccount: null,
+          referenceId: row.referenceId,
+          referenceType: row.referenceType,
+          signedAmount: toMoney(signedAmount),
+          transactionType: inferLedgerTransactionType({
+            description: row.description,
+            entryType: row.entryType,
+          }),
+        });
+        ledgerByAccount.set(accountId, currentRows);
       }
 
       const moneyAccountByEntry = journalMoneyAccounts(journalRows, (id) =>
         groupByAccountId.get(id),
       );
 
-      for (const row of journalRows) {
-        const account = groupByAccountId.get(row.accountId)?.primary;
-        if (!account) continue;
-
-        const debit = parseMoney(row.debit);
-        const credit = parseMoney(row.credit);
-        const direction = debit > 0 ? "debit" : "credit";
-        const amount = debit > 0 ? debit : credit;
-        if (amount <= 0) continue;
-
-        const signedAmount = signedLedgerAmount({
-          accountType: account.accountType,
-          amount,
-          direction,
-          // Journals are double entry: a debit adds to cash and bank.
-          normalBalance: account.normalBalance,
-        });
+      for (const move of journalMoves) {
+        const { amount, direction, row, signedAmount } = move;
+        const account = move.group.primary;
         const currentRows = ledgerByAccount.get(account.id) ?? [];
         const referenceId = Number(row.sourceId);
 
