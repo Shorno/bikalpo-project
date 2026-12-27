@@ -130,10 +130,7 @@ export default async function AdminReturnDetailPage({
                 return.
               </p>
             </div>
-            <ProcessReturnDialog
-              returnRequest={returnData}
-              trigger={<Button>Approve / Decline</Button>}
-            />
+            <ProcessReturnDialog returnRequest={returnData} />
           </CardContent>
         </Card>
       )}

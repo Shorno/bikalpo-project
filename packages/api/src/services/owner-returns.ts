@@ -92,8 +92,12 @@ function displayStatus(row: {
   if (row.status === "rejected" && row.adminNotes === BUYER_CANCELLED_NOTE) {
     return "cancelled";
   }
-  // Settled after Collect: the return is done, as Refunded or Adjusted.
-  if (row.status === "collected" && row.settlement) {
+  // Settled: the return is done, as Refunded or Adjusted. A consumer's is
+  // settled when it is approved; a cancelled invoice has no settlement.
+  if (
+    (row.status === "collected" || row.status === "processed") &&
+    row.settlement
+  ) {
     return row.settlement === "adjust" ? "adjusted" : "refunded";
   }
   return row.status;

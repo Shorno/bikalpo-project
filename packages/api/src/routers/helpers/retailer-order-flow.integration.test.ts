@@ -23,7 +23,7 @@ async function invokeProcedure<Result>(
 
 test(
     "batches two retailer invoices through the shared owner-scoped delivery flow",
-  { skip: !runDatabaseIntegration, timeout: 30_000 },
+  { skip: !runDatabaseIntegration, timeout: 60_000 },
   async () => {
         const [
             { db },
@@ -954,6 +954,183 @@ test(
         );
       // The second customer brought no empty, so there is still only one.
       assert.equal(emptyStockAfterZeroReturn?.availableQty, 1);
+
+      // Consumer returns after the delivery (client CONSUMER doc, Step 19):
+      // the stock, the sale, its cost and the due all go back.
+      const { returnsRouter } = await import("../returns");
+      const { getOwnerReturnDetail } = await import(
+        "../../services/owner-returns"
+      );
+      const adminContext = { session: { user: { id: shopId, role: "admin" } } };
+      const figures = async () => {
+        const range = { startDate: `${year}-01-01`, endDate: `${year}-12-31` };
+        const [pnl, bs, sales, waiting, top] = await Promise.all([
+          invokeProcedure<{ revenue: string; cogs: string; netProfit: string }>(
+            profitLossRouter.getMonthlyPnL,
+            shopContext,
+            { year, ...range, reportType: "accrual" },
+          ),
+          invokeProcedure<{ summary: Record<string, string> }>(
+            balanceSheetRouter.getBalanceSheet,
+            shopContext,
+            { year, reportType: "accrual" },
+          ),
+          invokeProcedure<{ rows: Array<{ net: number }> }>(
+            ownerReportsRouter.sales,
+            shopContext,
+            range,
+          ),
+          invokeProcedure<Receivables>(
+            customerPagesRouter.receivables,
+            shopContext,
+            {},
+          ),
+          invokeProcedure<{ income: { total: number } }>(
+            financialOverviewRouter.get,
+            shopContext,
+            { period: "this_year" },
+          ),
+        ]);
+        // Every page tells the same story, before and after a return.
+        const net = sales.rows.reduce((sum, row) => sum + row.net, 0);
+        assert.equal(net.toFixed(2), pnl.revenue);
+        assert.equal(top.income.total.toFixed(2), pnl.revenue);
+        assert.equal(bs.summary.retainedEarnings, pnl.netProfit);
+        assert.equal(
+          bs.summary.totalAssets,
+          (
+            Number(bs.summary.totalLiabilities) + Number(bs.summary.totalEquity)
+          ).toFixed(2),
+        );
+        assert.equal(
+          (
+            waiting.summary.due +
+            waiting.summary.daybook -
+            waiting.summary.credit
+          ).toFixed(2),
+          bs.summary.receivable,
+        );
+        return {
+          cost: Number(pnl.cogs),
+          owed: Number(bs.summary.receivable),
+          sales: Number(pnl.revenue),
+        };
+      };
+      const change = (
+        from: Awaited<ReturnType<typeof figures>>,
+        to: Awaited<ReturnType<typeof figures>>,
+      ) => [
+        Math.round((to.sales - from.sales) * 100) / 100,
+        Math.round((to.cost - from.cost) * 100) / 100,
+        Math.round((to.owed - from.owed) * 100) / 100,
+      ];
+      const sendBack = async (
+        found: {
+          id: number;
+          items: Array<{
+            id: number;
+            productId: number;
+            productName: string;
+            unitPrice: string;
+          }>;
+        },
+        quantity: number,
+      ) => {
+        const line = found.items[0]!;
+        const { return: created } = await invokeProcedure<{
+          return: { id: number };
+        }>(returnsRouter.submit, adminContext, {
+          orderId: found.id,
+          refundType: "cash",
+          additionalCharge: "0",
+          returnedItems: [
+            {
+              orderItemId: line.id,
+              productId: line.productId,
+              productName: line.productName,
+              reason: "damaged",
+              returnQty: quantity,
+              unitPrice: line.unitPrice,
+            },
+          ],
+        });
+        return created.id;
+      };
+      const approve = (returnId: number, restockItems: boolean) =>
+        invokeProcedure(returnsRouter.processReturn, adminContext, {
+          action: "approve",
+          refundType: "cash",
+          restockItems,
+          returnId,
+        });
+
+      const before = await figures();
+      // Not paid yet, and the empty the customer gave is handed back.
+      const unpaidReturn = await sendBack(exchangeOrder!, 1);
+      await approve(unpaidReturn, true);
+      const afterUnpaid = await figures();
+      assert.deepEqual(change(before, afterUnpaid), [-80, -52, -80]);
+      await assert.rejects(approve(unpaidReturn, true));
+      assert.deepEqual(await figures(), afterUnpaid);
+      const returnedOrder = await db.query.order.findFirst({
+        where: eq(order.id, exchangeOrder!.id),
+      });
+      assert.equal(returnedOrder?.dueAmount, "0.00");
+      assert.equal(returnedOrder?.returnAmount, "80.00");
+      assert.equal(
+        (
+          await db.query.inventory.findFirst({
+            where: eq(inventory.id, testInventoryId),
+          })
+        )?.availableQty,
+        "1.00",
+      );
+      const shown = await getOwnerReturnDetail({
+        owner: { kind: "shop", id: shopId },
+        returnId: unpaidReturn,
+      });
+      assert.equal(shown.status, "refunded");
+
+      // More than was delivered: nothing changes.
+      const tooMany = await sendBack(exchangeOrder!, 1);
+      await assert.rejects(approve(tooMany, true), /more returned than/);
+      assert.deepEqual(await figures(), afterUnpaid);
+
+      // Paid for, and the goods are not put back: the cost stays, and the
+      // money is owed back to the customer.
+      const { payCustomerOrder } = await import("../../services/customer-pay");
+      const { ensurePosPaymentAccount } = await import(
+        "../../services/owner-finance-accounts"
+      );
+      const paidOrder = await db.query.order.findFirst({
+        where: eq(order.id, pickupPlacement.order.id),
+        with: { items: true },
+      });
+      const paidBill = await db.query.invoice.findFirst({
+        where: eq(invoice.orderId, pickupPlacement.order.id),
+      });
+      assert.ok(paidBill && Number(paidBill.dueAmount) > 0);
+      assert.ok(paidOrder);
+      const price = Number(paidOrder.items[0]!.unitPrice);
+      await db.transaction(async (tx) => {
+        const shop = { ownerId: shopId, ownerType: "shop" as const };
+        const account = await ensurePosPaymentAccount(tx, {
+          ...shop,
+          method: "cash",
+        });
+        await payCustomerOrder(tx, { ...shop, actorId: shopId }, {
+          amount: Number(paidOrder.dueAmount),
+          idempotencyKey: `return-${suffix}`,
+          invoiceIds: [paidBill.id],
+          orderId: paidOrder.id,
+          paymentAccountId: account.id,
+          paymentMethod: "cash",
+        });
+      });
+      const afterPay = await figures();
+      await approve(await sendBack(paidOrder, 1), false);
+      const afterPaid = await figures();
+      assert.deepEqual(change(afterPay, afterPaid), [-price, 0, -price]);
 
     } finally {
       if (inventoryId) {

@@ -5,6 +5,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { protectedProcedure } from "../index";
+import { settleConsumerReturn } from "../services/return-settlement";
 import { returnExchangeEmpties } from "./helpers/empty-pack-stock";
 
 function deliverymanOrderScope(context: { session: { user: unknown } }) {
@@ -438,6 +439,38 @@ export const returnsRouter = {
                 }
                 updateData.refundType = refundType;
 
+                // A consumer's return also comes off the retailer's sale and
+                // off what the consumer owes.
+                const isConsumerReturn =
+                    returnData.order.orderType === "b2c" && !!returnData.order.shopId;
+                const settle = (tx: unknown) =>
+                    settleConsumerReturn(tx, {
+                        returnId,
+                        settlement: refundType === "adjustment" ? "adjust" : "refund",
+                        note: adminNotes,
+                    });
+
+                // Only one approval goes through, however often it is pressed.
+                const claim = async (
+                    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+                ) => {
+                    const claimed = await tx
+                        .update(orderReturn)
+                        .set(updateData)
+                        .where(
+                            and(
+                                eq(orderReturn.id, returnId),
+                                eq(orderReturn.status, "pending"),
+                            ),
+                        )
+                        .returning({ id: orderReturn.id });
+                    if (claimed.length === 0) {
+                        throw new ORPCError("BAD_REQUEST", {
+                            message: "Return has already been processed",
+                        });
+                    }
+                };
+
                 if (restockItems) {
                     const inventoryOwner = returnData.order.shopId
                         ? { ownerType: "shop" as const, ownerId: returnData.order.shopId }
@@ -509,26 +542,25 @@ export const returnsRouter = {
                         }
 
                         updateData.restocked = restockedLines;
-                        const updatedReturn = await tx
-                            .update(orderReturn)
-                            .set(updateData)
-                            .where(
-                                and(
-                                    eq(orderReturn.id, returnId),
-                                    eq(orderReturn.status, "pending"),
-                                ),
-                            )
-                            .returning({ id: orderReturn.id });
-                        if (updatedReturn.length === 0) {
-                            throw new ORPCError("BAD_REQUEST", {
-                                message: "Return has already been processed",
-                            });
-                        }
+                        await claim(tx);
 
+                        if (isConsumerReturn) {
+                            await settle(tx);
+                            return;
+                        }
                         await tx
                             .update(order)
                             .set({ paymentStatus: "refunded" })
                             .where(eq(order.id, returnData.orderId));
+                    });
+
+                    return { success: true };
+                }
+
+                if (isConsumerReturn) {
+                    await db.transaction(async (tx) => {
+                        await claim(tx);
+                        await settle(tx);
                     });
 
                     return { success: true };

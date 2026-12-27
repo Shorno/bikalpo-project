@@ -21,14 +21,13 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { returnExchangeEmpties } from "../routers/helpers/empty-pack-stock";
 import {
   orderLineProductCode,
   orderLineSize,
 } from "../routers/helpers/product-codes";
-import { returnExchangeEmpties } from "../routers/helpers/empty-pack-stock";
 import { dhakaDateString } from "../utils/date";
 import {
-  allocateReturnSettlement,
   computeInvoiceLineLeft,
   invoiceIdsLeftToReturn,
 } from "./buyer-return-qty";
@@ -36,6 +35,7 @@ import { bookPurchaseReturn } from "./order-purchase-accounting";
 import { bookSaleReturn } from "./order-sale-accounting";
 import { BUYER_CANCELLED_NOTE, returnNumber } from "./owner-returns";
 import { appendPurchaseInventoryMovement } from "./purchase-history";
+import { returnSettlementNote, takeReturnOffDues } from "./return-settlement";
 
 /**
  * Retailer → wholesaler return requests (client 2026-12-20, rules case 5).
@@ -700,7 +700,10 @@ export async function listBuyerReturnSources(buyerId: string) {
         createdAt: row.createdAt,
       })),
     suppliers: supplierIds
-      .map((id) => ({ supplierId: id, name: supplierName.get(id) ?? "Supplier" }))
+      .map((id) => ({
+        supplierId: id,
+        name: supplierName.get(id) ?? "Supplier",
+      }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
@@ -827,14 +830,13 @@ export async function submitBuyerReturn(input: SaveBuyerReturnDraftInput) {
     .update(orderReturn)
     .set({ status: "pending" })
     .where(
-      and(
-        eq(orderReturn.id, saved.returnId),
-        eq(orderReturn.status, "draft"),
-      ),
+      and(eq(orderReturn.id, saved.returnId), eq(orderReturn.status, "draft")),
     )
     .returning();
   if (!updated) {
-    throw new ORPCError("BAD_REQUEST", { message: "Return is no longer a draft" });
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Return is no longer a draft",
+    });
   }
   return { returnId: updated.id, status: updated.status };
 }
@@ -966,11 +968,16 @@ export async function acceptBuyerReturnRequest(input: {
       processedAt: new Date(),
     })
     .where(
-      and(eq(orderReturn.id, input.returnId), eq(orderReturn.status, "pending")),
+      and(
+        eq(orderReturn.id, input.returnId),
+        eq(orderReturn.status, "pending"),
+      ),
     )
     .returning();
   if (!updated) {
-    throw new ORPCError("BAD_REQUEST", { message: "Return was already updated" });
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Return was already updated",
+    });
   }
   return { success: true, returnId: updated.id };
 }
@@ -1147,7 +1154,10 @@ export async function collectBuyerReturnRequest(input: {
         restocked,
       })
       .where(
-        and(eq(orderReturn.id, input.returnId), eq(orderReturn.status, "approved")),
+        and(
+          eq(orderReturn.id, input.returnId),
+          eq(orderReturn.status, "approved"),
+        ),
       );
   });
 
@@ -1214,87 +1224,15 @@ export async function settleBuyerReturnRequest(input: {
       });
     }
 
-    const invoices = where
-      ? await tx.query.invoice.findMany({
-          where,
-          orderBy: [asc(invoice.createdAt), asc(invoice.id)],
-          columns: {
-            id: true,
-            orderId: true,
-            invoiceNumber: true,
-            dueAmount: true,
-            paidAmount: true,
-            returnAmount: true,
-          },
-        })
-      : [];
-    // Refund or Adjust, the return first comes off what is still due
-    // (oldest invoice first): money never paid can't be refunded.
-    const plan = allocateReturnSettlement({
-      invoices: invoices.map((inv) => ({
-        id: inv.id,
-        due: Number(inv.dueAmount) || 0,
-        paid: Number(inv.paidAmount) || 0,
-      })),
+    const plan = await takeReturnOffDues(tx, {
+      where,
       amount,
       capRefundAtPaid: kind !== "none",
     });
-    const byId = new Map(invoices.map((inv) => [inv.id, inv]));
-    const takenPerOrder = new Map<number, number>();
-    for (const { id, take } of plan.takes) {
-      const inv = byId.get(id)!;
-      await tx
-        .update(invoice)
-        .set({
-          dueAmount: Math.max(
-            0,
-            roundMoney(Number(inv.dueAmount) - take),
-          ).toFixed(2),
-          returnAmount: roundMoney(Number(inv.returnAmount) + take).toFixed(2),
-        })
-        .where(eq(invoice.id, id));
-      takenPerOrder.set(
-        inv.orderId,
-        roundMoney((takenPerOrder.get(inv.orderId) ?? 0) + take),
-      );
-    }
-    for (const [orderId, take] of takenPerOrder) {
-      const parent = await tx.query.order.findFirst({
-        where: eq(order.id, orderId),
-        columns: { dueAmount: true, returnAmount: true },
-      });
-      if (!parent) continue;
-      await tx
-        .update(order)
-        .set({
-          dueAmount: Math.max(
-            0,
-            roundMoney(Number(parent.dueAmount) - take),
-          ).toFixed(2),
-          returnAmount: roundMoney(Number(parent.returnAmount) + take).toFixed(
-            2,
-          ),
-        })
-        .where(eq(order.id, orderId));
-    }
-
-    const taka = (value: number) => `৳${value.toLocaleString("en-IN")}`;
-    const taken =
-      plan.takes.length === 0
-        ? null
-        : kind === "invoice"
-          ? `${taka(plan.reversal)} taken off the invoice due.`
-          : `${taka(plan.reversal)} taken off the due of ${plan.takes
-              .map(({ id, take }) => `${byId.get(id)!.invoiceNumber} (${taka(take)})`)
-              .join(", ")}.`;
-    const refundNote = [
-      taken,
-      plan.refund > 0
-        ? `${taka(plan.refund)} to give back to the buyer; pay from Finance.`
-        : null,
-    ]
-      .filter(Boolean)
-      .join(" ");
+    const refundNote = returnSettlementNote(plan, {
+      oneInvoice: kind === "invoice",
+      customer: "buyer",
+    });
 
     await tx
       .update(orderReturn)
@@ -1387,14 +1325,14 @@ export async function listPendingBuyerReturnRequests(warehouseId: string) {
 
   const names = await db.query.user.findMany({
     where: (table, { inArray: within }) =>
-      within(table.id, rows.map((row) => row.buyerId)),
+      within(
+        table.id,
+        rows.map((row) => row.buyerId),
+      ),
     columns: { id: true, name: true, shopName: true, warehouseName: true },
   });
   const buyerNames = new Map(
-    names.map((row) => [
-      row.id,
-      row.warehouseName || row.shopName || row.name,
-    ]),
+    names.map((row) => [row.id, row.warehouseName || row.shopName || row.name]),
   );
 
   return rows.map((row) => ({

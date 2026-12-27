@@ -19,7 +19,7 @@ import {
   warehousePosSale,
   warehousePosSaleItem,
 } from "@bikalpo-project/db/schema";
-import { and, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, type SQL } from "drizzle-orm";
 import {
   landedCosts,
   type StockMove,
@@ -241,6 +241,8 @@ async function returnMoves(
         ordersOf(owner, side),
         isNotNull(orderReturn.settlement),
         isNotNull(orderReturn.collectedAt),
+        // Approved without putting the goods back: they stay a cost.
+        side === "sold" ? gt(orderReturn.restocked, 0) : undefined,
       ),
     );
   const itemIds = [

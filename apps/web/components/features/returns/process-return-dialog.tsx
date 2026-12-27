@@ -36,12 +36,10 @@ import { client } from "@/utils/orpc";
 
 interface ProcessReturnDialogProps {
   returnRequest: { id: number };
-  trigger?: React.ReactNode;
 }
 
 export function ProcessReturnDialog({
   returnRequest,
-  trigger,
 }: ProcessReturnDialogProps) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -83,7 +81,8 @@ export function ProcessReturnDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {trigger || <Button size="sm">Process</Button>}
+        {/* Made here: a button passed in by a server page is never shown. */}
+        <Button>Approve / Decline</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>

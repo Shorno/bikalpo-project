@@ -55,7 +55,7 @@ Footers before the change (item 3):
 | Retailer sells to a consumer (invoice) | Yes, since 2026-12-24, when delivered |
 | Customer pays the seller (Pay on the customer page) | Yes, since 2026-12-24 (in the Ledger). **Still missing:** the buying retailer's own books when the wholesaler records it |
 | Wholesaler due collection | Yes, since 2026-12-24 |
-| Sales return, refund or adjustment | W: yes, since 2026-12-24. R: cancelled invoices need nothing; a consumer return after delivery is done by the admin with no amount, so **no** |
+| Sales return, refund or adjustment | W: yes, since 2026-12-24. R: cancelled invoices need nothing; a consumer return after delivery: yes, since 2026-12-27, when the admin approves it (changes-2026-12-27-consumer-returns) |
 
 Build it in this order, each step tested with a real order before the next:
 1. Wholesaler invoice delivered: sale and customer due.
