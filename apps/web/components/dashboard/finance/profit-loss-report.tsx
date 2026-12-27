@@ -1,14 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  CalendarIcon,
-  ChevronDownIcon,
-  DownloadIcon,
-  ExternalLinkIcon,
-  Loader2,
-  RefreshCcwIcon,
-} from "lucide-react";
+import { ExternalLinkIcon, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   getDaybookExpensesInRange,
@@ -23,15 +16,11 @@ import {
   useDaybookExpenses,
 } from "@/components/dashboard/daybook/use-daybook-expenses";
 import { useDaybookProductSales } from "@/components/dashboard/daybook/use-daybook-product-sales";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  StatementDates,
+  StatementHeader,
+} from "@/components/dashboard/finance/statement-top";
+import { downloadCsv } from "@/lib/download-csv";
 import { orpc } from "@/utils/orpc";
 
 type BreakdownRow = {
@@ -345,34 +334,26 @@ export function ProfitLossReport() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-950">
-            Profit & Loss Statement
-          </h1>
-        </div>
-        <Button
-          className="h-10 w-fit rounded-full border-blue-600 px-5 font-semibold text-blue-700 hover:bg-blue-50 hover:text-blue-800"
-          type="button"
-          variant="outline"
-        >
-          <DownloadIcon />
-          Export
-          <ChevronDownIcon />
-        </Button>
-      </div>
-
-      <ReportFilters
-        endDate={endDate}
-        isFetching={isFetching}
-        onEndDateChange={handleEndDateChange}
-        onRefresh={() => void refetch()}
-        onStartDateChange={handleStartDateChange}
-        onYearChange={handleYearChange}
-        startDate={startDate}
-        year={year}
-        yearOptions={yearOptions}
+      <StatementHeader
+        onExport={
+          pnl ? () => exportReport(totals, startDate, endDate) : undefined
+        }
+        title="Profit & Loss Statement"
       />
+
+      <div className="rounded-lg bg-slate-100 p-3 sm:p-5">
+        <StatementDates
+          endDate={endDate}
+          isFetching={isFetching}
+          onEndDateChange={handleEndDateChange}
+          onRefresh={() => void refetch()}
+          onStartDateChange={handleStartDateChange}
+          onYearChange={handleYearChange}
+          startDate={startDate}
+          year={year}
+          yearOptions={yearOptions}
+        />
+      </div>
 
       {isLoading ? (
         <div className="flex min-h-80 items-center justify-center">
@@ -389,95 +370,32 @@ export function ProfitLossReport() {
   );
 }
 
-function ReportFilters({
-  endDate,
-  isFetching,
-  onEndDateChange,
-  onRefresh,
-  onStartDateChange,
-  onYearChange,
-  startDate,
-  year,
-  yearOptions,
-}: {
-  endDate: string;
-  isFetching: boolean;
-  onEndDateChange: (value: string) => void;
-  onRefresh: () => void;
-  onStartDateChange: (value: string) => void;
-  onYearChange: (value: string) => void;
-  startDate: string;
-  year: number;
-  yearOptions: number[];
-}) {
-  return (
-    <div className="rounded-lg bg-slate-100 p-4 sm:p-5">
-      <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center">
-        <label className="text-sm font-medium text-slate-900">Date Range</label>
-        <div className="grid gap-3 sm:grid-cols-[minmax(150px,215px)_minmax(140px,1fr)_minmax(140px,1fr)]">
-          <Select onValueChange={onYearChange} value={String(year)}>
-            <SelectTrigger className="h-9 w-full border-blue-200 bg-white">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {yearOptions.map((option) => (
-                <SelectItem key={option} value={String(option)}>
-                  {option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <DateInput
-            ariaLabel="Profit and loss start date"
-            onChange={onStartDateChange}
-            value={startDate}
-          />
-          <DateInput
-            ariaLabel="Profit and loss end date"
-            onChange={onEndDateChange}
-            value={endDate}
-          />
-        </div>
-        <Button
-          className="h-9 rounded-full bg-blue-600 px-5 hover:bg-blue-700"
-          disabled={isFetching}
-          onClick={onRefresh}
-          type="button"
-        >
-          {isFetching ? (
-            <Loader2 className="animate-spin" />
-          ) : (
-            <RefreshCcwIcon />
-          )}
-          Update Report
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function DateInput({
-  ariaLabel,
-  onChange,
-  value,
-}: {
-  ariaLabel: string;
-  onChange: (value: string) => void;
-  value: string;
-}) {
-  return (
-    <div className="relative">
-      <Input
-        aria-label={ariaLabel}
-        className="h-9 border-blue-200 bg-white pr-9"
-        onChange={(event) => onChange(event.target.value)}
-        type="date"
-        value={value}
-      />
-      <CalendarIcon className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
-    </div>
-  );
+/** The same rows as on the page, for Excel. */
+function exportReport(
+  totals: ReportTotals,
+  startDate: string,
+  endDate: string,
+) {
+  const taka = (value: number) => Math.round(value * 100) / 100;
+  const rows = (items: BreakdownRow[]) =>
+    items.map((row) => [row.category, taka(toNumber(row.amount))]);
+  downloadCsv(`profit-loss-${startDate}-to-${endDate}.csv`, [
+    ["Accounts", `${startDate} to ${endDate}`],
+    ["Income"],
+    ...rows(totals.incomeRows),
+    ["Net Product Sales", taka(totals.netSales)],
+    ["Cost of Goods Sold"],
+    ...rows(totals.cogsRows),
+    ["Total Cost of Goods Sold", taka(totals.cogs)],
+    ["Gross Profit", taka(totals.grossProfit)],
+    ["Operating Expenses"],
+    ...rows(totals.operatingExpenseRows),
+    ["Total Operating Expenses", taka(totals.operatingExpenses)],
+    ["Other Income"],
+    ...rows(totals.otherIncomeRows),
+    ["Total Other Income", taka(totals.otherIncome)],
+    [totals.isProfit ? "Net Profit" : "Net Loss", taka(totals.netProfit)],
+  ]);
 }
 
 function AccountDetailsTable({
@@ -490,7 +408,7 @@ function AccountDetailsTable({
   totals: ReportTotals;
 }) {
   return (
-    <div className="mx-auto max-w-4xl pt-6">
+    <div className="mx-auto max-w-4xl sm:pt-6">
       <div className="flex items-end justify-between gap-4">
         <h2 className="text-base font-bold text-slate-950">ACCOUNTS</h2>
         <div className="text-right text-sm font-bold text-slate-950">
@@ -649,7 +567,7 @@ function MetricBand({
 function SpacerRow() {
   return (
     <tr>
-      <td className="py-5" colSpan={2} />
+      <td className="py-2 sm:py-5" colSpan={2} />
     </tr>
   );
 }

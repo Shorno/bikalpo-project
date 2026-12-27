@@ -1,13 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  CalendarIcon,
-  ChevronDownIcon,
-  DownloadIcon,
-  Loader2,
-  RefreshCcwIcon,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import {
   useDaybookExpenseScope,
@@ -18,8 +12,10 @@ import {
   applyDaybookExpensesToBalanceSheet,
   applyUnsyncedDaybookProductSalesToBalanceSheet,
 } from "@/components/dashboard/finance/balance-sheet-daybook-adjustments";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  StatementDates,
+  StatementHeader,
+} from "@/components/dashboard/finance/statement-top";
 import {
   Select,
   SelectContent,
@@ -27,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { downloadCsv } from "@/lib/download-csv";
 import { orpc } from "@/utils/orpc";
 
 type ReportType = "accrual" | "cash";
@@ -226,23 +223,11 @@ export function BalanceSheetReport() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-950">Balance Sheet</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            As of {adjustedReport?.period.asOfLabel ?? endDate}
-          </p>
-        </div>
-        <Button
-          className="h-10 w-fit rounded-full border-blue-600 px-5 font-semibold text-blue-700 hover:bg-blue-50 hover:text-blue-800"
-          type="button"
-          variant="outline"
-        >
-          <DownloadIcon />
-          Export
-          <ChevronDownIcon />
-        </Button>
-      </div>
+      <StatementHeader
+        note={`As of ${adjustedReport?.period.asOfLabel ?? endDate}`}
+        onExport={visibleReport ? () => exportReport(visibleReport) : undefined}
+        title="Balance Sheet"
+      />
 
       <ReportFilters
         endDate={endDate}
@@ -295,65 +280,26 @@ function ReportFilters({
   yearOptions: number[];
 }) {
   return (
-    <div className="rounded-lg bg-slate-100 p-4 sm:p-5">
-      <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center">
-        <label className="text-sm font-medium text-slate-900">Date Range</label>
-        <div className="grid gap-3 sm:grid-cols-[minmax(150px,215px)_minmax(140px,1fr)_minmax(140px,1fr)]">
-          <Select onValueChange={onYearChange} value={String(year)}>
-            <SelectTrigger className="h-9 w-full border-blue-200 bg-white">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {yearOptions.map((option) => (
-                <SelectItem key={option} value={String(option)}>
-                  {option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+    <div className="rounded-lg bg-slate-100 p-3 sm:p-5">
+      <StatementDates
+        endDate={endDate}
+        isFetching={isFetching}
+        onEndDateChange={onEndDateChange}
+        onRefresh={onRefresh}
+        onStartDateChange={onStartDateChange}
+        onYearChange={onYearChange}
+        startDate={startDate}
+        year={year}
+        yearOptions={yearOptions}
+      />
 
-          <DateInput
-            ariaLabel="Balance sheet start date"
-            onChange={onStartDateChange}
-            value={startDate}
-          />
-          <DateInput
-            ariaLabel="Balance sheet end date"
-            onChange={onEndDateChange}
-            value={endDate}
-          />
-        </div>
-        <Button
-          className="h-9 rounded-full bg-blue-600 px-5 hover:bg-blue-700"
-          disabled={isFetching}
-          onClick={onRefresh}
-          type="button"
-        >
-          {isFetching ? (
-            <Loader2 className="animate-spin" />
-          ) : (
-            <RefreshCcwIcon />
-          )}
-          Update Report
-        </Button>
-      </div>
-
-      <div className="mt-3 grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center">
-        <div />
-        <button
-          className="w-fit text-sm font-semibold text-blue-600 hover:text-blue-700"
-          type="button"
-        >
-          Compare to a prior period
-        </button>
-      </div>
-
-      <div className="mt-5 grid gap-3 sm:grid-cols-[auto_minmax(180px,235px)] sm:items-center">
-        <label className="text-sm font-medium text-slate-900">
-          Report Type
-        </label>
+      <div className="mt-3 flex items-center justify-between gap-3 sm:mt-5 sm:justify-start">
+        <span className="text-sm font-medium text-slate-900">Report Type</span>
         <Select onValueChange={onReportTypeChange} value={reportType}>
-          <SelectTrigger className="h-9 w-full border-blue-200 bg-white">
+          <SelectTrigger
+            aria-label="Report Type"
+            className="w-fit border-blue-200 bg-white px-2 text-xs data-[size=default]:h-9 sm:w-56 sm:px-3 sm:text-sm"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -366,32 +312,25 @@ function ReportFilters({
   );
 }
 
-function DateInput({
-  ariaLabel,
-  onChange,
-  value,
-}: {
-  ariaLabel: string;
-  onChange: (value: string) => void;
-  value: string;
-}) {
-  return (
-    <div className="relative">
-      <Input
-        aria-label={ariaLabel}
-        className="h-9 border-blue-200 bg-white pr-9"
-        onChange={(event) => onChange(event.target.value)}
-        type="date"
-        value={value}
-      />
-      <CalendarIcon className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
-    </div>
-  );
+/** The same rows as on the page, for Excel. */
+function exportReport(report: BalanceSheetData) {
+  downloadCsv(`balance-sheet-${report.period.endDate}.csv`, [
+    ["Accounts", report.period.asOfLabel],
+    ...report.sections.flatMap((section) => [
+      [section.title],
+      ...section.groups.flatMap((group) => [
+        [group.title],
+        ...group.rows.map((row) => [row.label, toNumber(row.amount)]),
+        [group.totalLabel, toNumber(group.total)],
+      ]),
+      [section.totalLabel, toNumber(section.total)],
+    ]),
+  ]);
 }
 
 function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
   return (
-    <div className="pt-6">
+    <div className="sm:pt-6">
       <div className="flex items-end justify-between gap-4">
         <h2 className="text-base font-bold text-slate-950">ACCOUNTS</h2>
         <div className="text-right text-sm font-bold text-slate-950">
@@ -406,7 +345,7 @@ function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
               <Fragment key={section.title}>
                 <tr>
                   <td
-                    className="bg-slate-300 px-4 py-3 font-bold text-slate-950"
+                    className="bg-slate-300 px-3 py-3 sm:px-4 font-bold text-slate-950"
                     colSpan={2}
                   >
                     {section.title}
@@ -416,7 +355,7 @@ function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
                   <Fragment key={group.title}>
                     <tr>
                       <td
-                        className="bg-slate-100 px-8 py-2.5 font-bold text-slate-950"
+                        className="bg-slate-100 px-3 py-2.5 sm:px-8 font-bold text-slate-950"
                         colSpan={2}
                       >
                         {group.title}
@@ -428,7 +367,7 @@ function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
                         key={`${group.title}-${row.label}`}
                       >
                         <td
-                          className={`px-10 py-3 font-semibold ${
+                          className={`py-3 pr-2 pl-5 sm:px-10 font-semibold ${
                             row.muted
                               ? "text-slate-400"
                               : "text-blue-700 hover:text-blue-800"
@@ -436,31 +375,31 @@ function AccountDetailsTable({ report }: { report: BalanceSheetData }) {
                         >
                           {row.label}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-right font-medium tabular-nums text-slate-950">
+                        <td className="px-3 py-3 whitespace-nowrap sm:px-4 text-right font-medium tabular-nums text-slate-950">
                           {money(row.amount)}
                         </td>
                       </tr>
                     ))}
                     <tr className="border-b border-slate-300">
-                      <td className="px-8 py-3 font-bold text-slate-950">
+                      <td className="py-3 pr-2 pl-3 font-bold sm:px-8 text-slate-950">
                         {group.totalLabel}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-right font-bold tabular-nums text-slate-950">
+                      <td className="px-3 py-3 whitespace-nowrap sm:px-4 text-right font-bold tabular-nums text-slate-950">
                         {money(group.total)}
                       </td>
                     </tr>
                   </Fragment>
                 ))}
                 <tr className="border-b border-slate-300">
-                  <td className="px-4 py-3 font-bold text-slate-950">
+                  <td className="py-3 pr-2 pl-3 font-bold sm:px-4 text-slate-950">
                     {section.totalLabel}
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right font-bold tabular-nums text-slate-950">
+                  <td className="px-3 py-3 whitespace-nowrap sm:px-4 text-right font-bold tabular-nums text-slate-950">
                     {money(section.total)}
                   </td>
                 </tr>
                 <tr>
-                  <td className="py-5" colSpan={2} />
+                  <td className="py-2 sm:py-5" colSpan={2} />
                 </tr>
               </Fragment>
             ))}

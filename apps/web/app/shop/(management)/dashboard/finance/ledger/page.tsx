@@ -459,7 +459,7 @@ export default function LedgerPage() {
               </div>
             </div>
           ) : null}
-          <DialogFooter className="border-slate-200 border-t bg-white px-5 py-4 sm:justify-between">
+          <DialogFooter className="mx-0 mb-0 border-slate-200 border-t bg-white px-5 py-4 sm:justify-between">
             {selectedTransaction?.editable === false ? (
               <Button
                 className="ml-auto"
@@ -539,6 +539,18 @@ function DateInput({
   );
 }
 
+/**
+ * A phone shows the document's number, as in the client's drawing, or what
+ * the entry is about when it has none. Opening the row shows all of it.
+ */
+function shortDescription(description: string) {
+  return (
+    description.match(/\b[A-Z]+-\d+(?:-[A-Z\d]+)*\b/)?.[0] ??
+    description.match(/\bName: ([^|]+)/)?.[1]?.trim() ??
+    description.split(" | ")[0]
+  );
+}
+
 const LEDGER_HEADS = [
   "Date",
   "Transaction Type",
@@ -560,7 +572,7 @@ function LedgerTable({
     <table className="w-full table-fixed border-collapse text-[11px] sm:text-sm">
       <colgroup>
         <col className="w-[18%] sm:w-[16%]" />
-        <col className="w-[23%] sm:w-[18%]" />
+        <col className="w-[26%] sm:w-[18%]" />
         <col />
         <col className="w-[27%] sm:w-[18%]" />
       </colgroup>
@@ -615,8 +627,9 @@ function BandRow({
 function BalanceRow({ amount, label }: { amount: string; label: string }) {
   return (
     <tr className="border-b border-slate-200">
-      <td className={`${firstCellClass} text-slate-500`}>{label}</td>
-      <td colSpan={2} />
+      <td className={`${firstCellClass} text-slate-500`} colSpan={3}>
+        {label}
+      </td>
       <td
         className={`${cellClass} whitespace-nowrap text-right font-semibold tabular-nums`}
       >
@@ -640,7 +653,7 @@ function LedgerAccountRows({
         className="bg-slate-100 py-2.5 pl-2 sm:pl-8"
         name={account.name}
       />
-      <tr className="border-b border-slate-200 text-[9px] text-slate-500 uppercase sm:text-xs">
+      <tr className="border-b border-slate-200 text-[10px] text-slate-500 uppercase sm:text-xs">
         {LEDGER_HEADS.map((head, index) => (
           <th
             className={`${index === 0 ? firstCellClass : cellClass} py-2 ${
@@ -666,7 +679,12 @@ function LedgerAccountRows({
             {transaction.transactionType}
           </td>
           <td className={`${cellClass} text-slate-600`}>
-            <span className="wrap-anywhere line-clamp-3 sm:line-clamp-2">
+            <span className="wrap-anywhere sm:hidden">
+              {shortDescription(
+                transaction.description || transaction.referenceType,
+              )}
+            </span>
+            <span className="wrap-anywhere hidden sm:line-clamp-2">
               {transaction.description || transaction.referenceType}
             </span>
           </td>

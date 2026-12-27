@@ -167,10 +167,10 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
         >
           {isMobile ? (
             <colgroup>
-              <col className="w-[28%]" />
-              <col className="w-[21%]" />
-              <col className="w-[21%]" />
-              <col className="w-[19%]" />
+              <col className="w-[20%]" />
+              <col className="w-[24%]" />
+              <col className="w-[20%]" />
+              <col className="w-[25%]" />
               <col className="w-[11%]" />
             </colgroup>
           ) : null}
@@ -236,7 +236,7 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
                       <TableCell
                         className={cn(
                           "text-muted-foreground tabular-nums",
-                          isMobile && "truncate",
+                          isMobile && "wrap-break-word whitespace-normal",
                         )}
                         title={row.code ?? undefined}
                       >
@@ -261,9 +261,7 @@ export function ReceivableView({ portal }: { portal: CustomerPortal }) {
                             isMobile && "whitespace-normal text-left text-xs",
                           )}
                         >
-                          <span
-                            className={isMobile ? "line-clamp-2" : "truncate"}
-                          >
+                          <span className={isMobile ? undefined : "truncate"}>
                             {row.name}
                           </span>
                           <ChevronDown

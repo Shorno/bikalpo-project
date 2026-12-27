@@ -178,7 +178,7 @@ export function PayableView({ portal }: { portal: SupplierPortal }) {
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     <Link
-                      className="line-clamp-2 font-medium hover:underline"
+                      className="font-medium hover:underline"
                       href={`${SUPPLIERS_HREF[portal]}/${encodeURIComponent(row.id)}`}
                     >
                       {row.name}

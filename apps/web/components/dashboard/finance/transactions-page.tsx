@@ -583,7 +583,7 @@ export function TransactionsPage({
                 setSearch(event.target.value);
                 setPage(1);
               }}
-              placeholder="Search transaction"
+              placeholder="Search"
               ref={searchInputRef}
               value={search}
             />
@@ -782,10 +782,10 @@ function TransactionList({
     >
       <Table className="table-fixed text-xs sm:text-sm">
         <colgroup>
-          <col className="w-[30%] sm:w-[19%]" />
-          <col className="w-[19%] sm:w-[22%]" />
+          <col className="w-[25%] sm:w-[19%]" />
+          <col className="w-[21%] sm:w-[22%]" />
           <col className="hidden sm:table-column sm:w-[13%]" />
-          <col className="w-[21%] sm:w-[19%]" />
+          <col className="w-[24%] sm:w-[19%]" />
           <col className="w-[19%] sm:w-[17%]" />
           <col className="w-[11%] sm:w-[10%]" />
         </colgroup>
@@ -817,7 +817,7 @@ function TransactionList({
                 <TableCell
                   className={cn(
                     cell,
-                    "truncate text-muted-foreground tabular-nums",
+                    "wrap-break-word text-muted-foreground tabular-nums",
                   )}
                   title={transaction.movementNo}
                 >
@@ -826,9 +826,7 @@ function TransactionList({
                     : transaction.movementNo}
                 </TableCell>
                 <TableCell className={cn(cell, "wrap-break-word")}>
-                  <span className="line-clamp-2 font-medium sm:line-clamp-none">
-                    {transaction.title}
-                  </span>
+                  <span className="font-medium">{transaction.title}</span>
                   <span className="hidden text-muted-foreground text-xs sm:block">
                     {transaction.displayType}
                   </span>
@@ -839,9 +837,7 @@ function TransactionList({
                   {formatDate(transaction.date)}
                 </TableCell>
                 <TableCell className={cn(cell, "wrap-break-word")}>
-                  <span className="line-clamp-2 sm:line-clamp-none">
-                    {transaction.shownAccount}
-                  </span>
+                  {transaction.shownAccount}
                 </TableCell>
                 <TableCell
                   className={cn(

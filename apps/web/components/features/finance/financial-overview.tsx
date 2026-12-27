@@ -115,7 +115,7 @@ export function FinancialOverview() {
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start justify-between gap-3 sm:block">
           <div className="min-w-0">
-            <h1 className="whitespace-nowrap text-xl font-bold tracking-tight">
+            <h1 className="whitespace-nowrap text-lg font-bold min-[390px]:text-xl tracking-tight">
               Financial Overview
             </h1>
             {data ? (

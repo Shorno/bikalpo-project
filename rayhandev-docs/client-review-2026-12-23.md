@@ -37,7 +37,7 @@ Footers before the change (item 3):
 
 | # | Page | What the client asked | What the code does now | Size |
 |---|------|------------------------|------------------------|------|
-| 7 | Finance pages, phone | Fewer columns and simpler filters | Transactions already uses cards on a phone. Ledger (900px wide), Receivable (820px), Profit & Loss and Balance Sheet (680px) scroll sideways. Payable squeezes 4 columns. Max 5 columns, as on every list | M |
+| 7 | Finance pages, phone | Fewer columns and simpler filters | Transactions already uses cards on a phone. Ledger (900px wide), Receivable (820px), Profit & Loss and Balance Sheet (680px) scroll sideways. Payable squeezes 4 columns. Max 5 columns, as on every list. **Done 2026-12-27** (changes-2026-12-27-item-7-finance-phone) | M |
 | 8 | Consumer → My Orders and order detail | Bring in line with the new order pages, but simpler and nicer than the business screens. Order information and items; no payment details block | Old design: 5 icon-only tabs on a phone, cards with small product boxes, and a detail page with a Payment box (`order-tabs.tsx`, `order-card.tsx`, `order-detail-client.tsx:538`) | M |
 | 9 | Detail pages of the yellow-marked lists, W + R | Shorno checks each one: is any information missing or wrong? | Browser check, page by page. List below | M |
 | 10 | **Sales → Finance** | Orders and sales must reach Transactions by themselves. Today only manual entries do | See "What reaches finance today". Consumer orders, wholesaler orders, customer payments, due collection and sales returns write nothing. **Built 2026-12-24, both sides** ([before/after](changes-2026-12-24-item-10/README.md)) | L |
