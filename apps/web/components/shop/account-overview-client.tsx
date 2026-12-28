@@ -378,7 +378,7 @@ function RecentOrderRow({
   return (
     <Link
       href={`/account/orders/${order.orderNumber}`}
-      className="group grid gap-3 px-5 py-4 outline-none transition-colors hover:bg-zinc-50 focus-visible:bg-blue-50 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"
+      className="group grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-5 py-4 outline-none transition-colors hover:bg-zinc-50 focus-visible:bg-blue-50 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
@@ -397,7 +397,7 @@ function RecentOrderRow({
           {formatDistanceToNow(new Date(order.createdAt), { addSuffix: true })}
         </p>
       </div>
-      <p className="font-mono text-sm font-semibold tabular-nums text-zinc-950 sm:text-right">
+      <p className="text-right font-mono text-sm font-semibold tabular-nums text-zinc-950">
         {formatPrice(Number(order.total))}
       </p>
       <ArrowRight

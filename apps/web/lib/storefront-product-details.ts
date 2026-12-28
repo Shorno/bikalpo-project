@@ -14,10 +14,6 @@ interface StorefrontDetailVariant {
   } | null;
 }
 
-export function formatProductCode(productId: number) {
-  return `PRD-${String(productId).padStart(6, "0")}`;
-}
-
 export function supportsEmptyPackReturn(
   variants: readonly StorefrontDetailVariant[],
 ) {

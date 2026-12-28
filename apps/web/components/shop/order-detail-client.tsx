@@ -242,7 +242,17 @@ export function OrderDetailClient({
             ))}
           </ul>
           <dl className="space-y-2 border-t bg-muted/40 p-4 text-sm">
+            {/* Every row always shows, in the client's order (2026-12-27). */}
             <PriceRow label="Subtotal" value={formatPrice(order.subtotal)} />
+            <PriceRow
+              label="Discount"
+              value={
+                Number(order.discount) > 0
+                  ? `−${formatPrice(order.discount)}`
+                  : formatPrice(0)
+              }
+            />
+            <PriceRow label="VAT" value={formatPrice(order.taxAmount)} />
             <PriceRow
               label={isPickup ? "Pickup charge" : "Delivery"}
               value={
@@ -251,21 +261,10 @@ export function OrderDetailClient({
                   : formatPrice(order.shippingCost)
               }
             />
-            {Number(order.discount) > 0 ? (
-              <PriceRow
-                label="Discount"
-                value={`−${formatPrice(order.discount)}`}
-              />
-            ) : null}
-            {Number(order.taxAmount) > 0 ? (
-              <PriceRow label="VAT" value={formatPrice(order.taxAmount)} />
-            ) : null}
-            {Number(order.otherCharge) > 0 ? (
-              <PriceRow
-                label="Other charge"
-                value={formatPrice(order.otherCharge)}
-              />
-            ) : null}
+            <PriceRow
+              label="Other charge"
+              value={formatPrice(order.otherCharge)}
+            />
             <div className="flex justify-between border-t pt-2 text-base font-semibold">
               <dt>Total</dt>
               <dd className="tabular-nums">{formatPrice(order.total)}</dd>

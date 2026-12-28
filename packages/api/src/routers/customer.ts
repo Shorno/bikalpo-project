@@ -594,6 +594,7 @@ async function loadCustomerCart(userId: string) {
               size: true,
               price: true,
               inStock: true,
+              catalogCode: true,
             },
             with: {
               category: { columns: { slug: true } },
@@ -747,7 +748,10 @@ async function loadCustomerCart(userId: string) {
       // The client's cart line (Check out.pdf 2026-12-21): the product
       // name alone, its ID, and its size as a dropdown.
       productName: item.product.name,
-      productCode: item.product.coreProduct?.catalogCode ?? null,
+      productCode:
+        item.product.catalogCode ??
+        item.product.coreProduct?.catalogCode ??
+        null,
       sizeLabel: variant
         ? (orderLineSize({ variant }) ?? variant.unitLabel)
         : item.product.size,

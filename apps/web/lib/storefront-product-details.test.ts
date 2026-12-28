@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  formatProductCode,
   resolveProductActionsPurchase,
   resolveStorefrontProductSelection,
   supportsEmptyPackReturn,
@@ -40,11 +39,6 @@ const variants = [
     cylinderSale: null,
   },
 ];
-
-test("storefront details use one stable PRD code format", () => {
-  assert.equal(formatProductCode(405218), "PRD-405218");
-  assert.equal(formatProductCode(27), "PRD-000027");
-});
 
 test("storefront details resolve the exact active variant and exchange price", () => {
   const selection = resolveStorefrontProductSelection({

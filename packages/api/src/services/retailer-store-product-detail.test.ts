@@ -18,6 +18,7 @@ test("store details preserve a retailer-only product without an admin identity",
     product: {
       id: 99,
       coreProductId: null,
+      catalogCode: null,
       name: "Retailer-only product",
       slug: "retailer-only-product",
       description: "<p>Retailer-owned description</p>",
@@ -131,6 +132,7 @@ test("store details expose per-variant cylinder sale choices", () => {
     product: {
       id: 12,
       coreProductId: 4,
+      catalogCode: "0201010101",
       name: "Omera LPG",
       slug: "omera-lpg",
       description: null,
@@ -233,6 +235,7 @@ test("store details hide Exchange when this variant is not enabled", () => {
     product: {
       id: 12,
       coreProductId: 4,
+      catalogCode: "0201010101",
       name: "Omera LPG",
       slug: "omera-lpg",
       description: null,

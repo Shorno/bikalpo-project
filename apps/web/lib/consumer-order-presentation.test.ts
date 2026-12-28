@@ -5,6 +5,7 @@ import {
   getConsumerOrderPresentation,
   getConsumerTrackingSteps,
   mainOrderLine,
+  orderProductCount,
 } from "./consumer-order-presentation";
 
 const placed = new Date("2026-12-24T04:00:00Z");
@@ -97,4 +98,17 @@ test("the product with the largest amount names the order", () => {
   };
   assert.equal(mainOrderLine([clamp, line])?.productName, "Omera LPG Cylinder");
   assert.equal(mainOrderLine([]), null);
+});
+
+test("the count on the picture is products, not quantities or sizes", () => {
+  const omera = { productId: 16, productName: "Omera LPG Cylinder" };
+  const clamp = { productId: 37, productName: "RFL Hose Clamp" };
+  assert.equal(orderProductCount([omera, clamp]), 2);
+  // New and Exchange, or two sizes, of one product.
+  assert.equal(orderProductCount([omera, omera]), 1);
+  // A product deleted later still counts by its name.
+  assert.equal(
+    orderProductCount([omera, { productId: null, productName: "Old Stove" }]),
+    2,
+  );
 });

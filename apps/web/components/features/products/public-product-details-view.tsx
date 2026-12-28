@@ -27,7 +27,8 @@ import type { DetailVariant } from "./trade-product-detail-client";
 type StorefrontProductDetailsViewProps = {
   product: {
     id: number;
-    code: string;
+    /** The 10-digit Product ID; null when the product has none yet. */
+    code: string | null;
     name: string;
     image: string;
     size: string;
@@ -296,9 +297,11 @@ export function StorefrontProductDetailsView({
           </BackLink>
           <h1 className="min-w-0 truncate text-lg font-bold text-zinc-950 sm:text-xl">
             {product.name}{" "}
-            <span className="font-mono text-sm font-semibold text-zinc-500 sm:text-base">
-              {product.code}
-            </span>
+            {product.code ? (
+              <span className="font-mono text-sm font-semibold text-zinc-500 sm:text-base">
+                {product.code}
+              </span>
+            ) : null}
           </h1>
         </header>
 
@@ -336,7 +339,7 @@ export function StorefrontProductDetailsView({
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
                 <dt className="text-zinc-500">Product ID</dt>
                 <dd className="font-mono font-semibold text-zinc-950">
-                  : {product.code}
+                  : {product.code ?? "—"}
                 </dd>
                 <dt className="text-zinc-500">Product Name</dt>
                 <dd className="font-semibold text-zinc-950">

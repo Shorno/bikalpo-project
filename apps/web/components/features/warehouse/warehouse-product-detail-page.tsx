@@ -6,7 +6,6 @@ import {
   withCustomerStorefrontPreview,
 } from "@/lib/customer-storefront-preview";
 import { getWarehouseProductDetail } from "@/lib/public-data";
-import { formatProductCode } from "@/lib/storefront-product-details";
 import type { WarehouseStorefrontProductDetail } from "@/types/warehouse-storefront";
 
 interface WarehouseProductDetailPageProps {
@@ -39,7 +38,6 @@ export async function WarehouseProductDetailPage({
     `${storefrontPath}?category=${encodeURIComponent(product.category.slug)}`,
     previewMode,
   );
-  const productCode = formatProductCode(product.id);
   const variants: DetailVariant[] = product.variants.map((variant) => ({
     id: variant.id,
     sku: variant.sku,
@@ -77,7 +75,7 @@ export async function WarehouseProductDetailPage({
     <StorefrontProductDetailsView
       product={{
         id: product.id,
-        code: productCode,
+        code: product.catalogCode,
         name: product.name,
         image: product.image,
         size: product.size || variants[0]?.unitLabel || "Unit",
@@ -94,7 +92,7 @@ export async function WarehouseProductDetailPage({
         { label: "Home", href: "/" },
         { label: warehouseName, href: storeHref },
         { label: product.category.name, href: categoryHref },
-        { label: productCode },
+        { label: product.catalogCode ?? product.name },
       ]}
       categoryHref={categoryHref}
       previewMode={previewMode}

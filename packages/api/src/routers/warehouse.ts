@@ -463,7 +463,10 @@ const storefrontQueries = {
           const { variant } = row;
           const found = products.get(variant.productId) ?? {
             productId: variant.productId,
-            productCode: variant.product.coreProduct?.catalogCode ?? null,
+            productCode:
+              variant.product.catalogCode ??
+              variant.product.coreProduct?.catalogCode ??
+              null,
             sizes: [],
           };
           const type = variant.product.category?.type;
@@ -1059,6 +1062,7 @@ const storefrontQueries = {
         soldOrderCount: Number(soldRows[0]?.soldOrderCount) || 0,
         product: {
           id: foundProduct.id,
+          catalogCode: foundProduct.catalogCode,
           name: foundProduct.name,
           slug: foundProduct.slug,
           description: foundProduct.description,

@@ -20,6 +20,7 @@ interface StoreIdentity {
 interface StoreProduct {
   id: number;
   coreProductId: number | null;
+  catalogCode: string | null;
   name: string;
   slug: string;
   description: string | null;

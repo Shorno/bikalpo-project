@@ -7,7 +7,6 @@ import {
   withCustomerStorefrontPreview,
 } from "@/lib/customer-storefront-preview";
 import { getProductBySlug } from "@/lib/public-data";
-import { formatProductCode } from "@/lib/storefront-product-details";
 
 export const revalidate = 30;
 
@@ -40,13 +39,12 @@ export default async function ProductPage({
     `/products/${product.category.slug}`,
     previewMode,
   );
-  const productCode = formatProductCode(product.id);
 
   return (
     <StorefrontProductDetailsView
       product={{
         id: product.id,
-        code: productCode,
+        code: product.catalogCode,
         name: product.name,
         image: product.image,
         size: product.size,
@@ -74,7 +72,7 @@ export default async function ProductPage({
               },
             ]
           : []),
-        { label: productCode },
+        { label: product.catalogCode ?? product.name },
       ]}
       categoryHref={categoryHref}
       previewMode={previewMode}

@@ -47,6 +47,7 @@ export interface WarehouseStorefrontDetailVariant {
 
 export interface WarehouseStorefrontProductDetail {
   id: number;
+  catalogCode: string | null;
   name: string;
   slug: string;
   description: string | null;

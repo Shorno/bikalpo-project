@@ -25,7 +25,8 @@ const TABS = [
     phases: ["confirmed", "preparing", "out_for_delivery", "delivery_issue"],
   },
   { key: "delivered", label: "Delivered", phases: ["delivered"] },
-  { key: "closed", label: "Closed", phases: ["cancelled", "returned"] },
+  { key: "cancelled", label: "Cancelled", phases: ["cancelled"] },
+  { key: "returned", label: "Returned", phases: ["returned"] },
 ] as const;
 
 type Tab = (typeof TABS)[number];
@@ -53,12 +54,21 @@ export function OrderTabs({ orders }: { orders: ConsumerOrder[] }) {
       }}
       className="gap-3"
     >
-      <TabsList className="h-10 w-full sm:w-fit">
+      {/* Six tabs are wider than a phone, so there they slide sideways. */}
+      <TabsList className="h-10 w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-fit [&::-webkit-scrollbar]:hidden">
         {TABS.map((item) => (
           <TabsTrigger
             key={item.key}
             value={item.key}
-            className="gap-1 px-1.5 text-xs sm:px-3 sm:text-sm"
+            // Brings a half-hidden tab, and the one after it, into view.
+            onClick={(event) =>
+              event.currentTarget.scrollIntoView({
+                behavior: "smooth",
+                block: "nearest",
+                inline: "center",
+              })
+            }
+            className="flex-none gap-1 px-2.5 text-xs sm:px-3 sm:text-sm"
           >
             {item.label}
             <span className="text-muted-foreground tabular-nums">

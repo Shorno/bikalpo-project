@@ -234,6 +234,13 @@ export function mainOrderLine<T extends OrderLine>(lines: readonly T[]) {
   );
 }
 
+/** How many different products an order has, whatever their quantities. */
+export function orderProductCount(
+  lines: readonly { productId: number | null; productName: string }[],
+) {
+  return new Set(lines.map((line) => line.productId ?? line.productName)).size;
+}
+
 export function isTerminalConsumerPhase(phase: string) {
   return ["delivered", "cancelled", "returned"].includes(phase);
 }

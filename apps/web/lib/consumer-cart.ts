@@ -35,7 +35,7 @@ export interface CartItem {
   size: string;
   /** The name without its size, for the cart's Product column. */
   productName: string;
-  /** The 8-digit product ID. */
+  /** The 10-digit Product ID, the one on the product page. */
   productCode: string | null;
   sizeLabel: string;
   sizeOptions: CartSizeOption[];

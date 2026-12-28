@@ -5,9 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import {
-  consumerLineDetails,
   getConsumerOrderPresentation,
   mainOrderLine,
+  orderProductCount,
 } from "@/lib/consumer-order-presentation";
 import { cn } from "@/lib/utils";
 import { formatPrice } from "@/utils/currency";
@@ -18,18 +18,24 @@ import { ReorderButton } from "./reorder-button";
 export function OrderCard({ order }: { order: ConsumerOrder }) {
   const presentation = getConsumerOrderPresentation(order, order.journey);
   const main = mainOrderLine(order.items);
-  const others = order.items.length - 1;
+  const productCount = orderProductCount(order.items);
 
   return (
     <li className="relative flex gap-3 p-4 transition-colors hover:bg-muted/40 sm:gap-4">
-      <div className="relative size-14 shrink-0 overflow-hidden rounded-md border bg-muted sm:size-16">
+      <div className="relative size-14 shrink-0 sm:size-16">
         <Image
           src={main?.productImage || "/placeholder-image.svg"}
           alt=""
           fill
           sizes="64px"
-          className="object-cover"
+          className="rounded-md border bg-muted object-cover"
         />
+        {productCount > 1 ? (
+          <Badge className="absolute -top-1.5 -right-1.5 h-5 min-w-5 px-1 tabular-nums">
+            {productCount}
+            <span className="sr-only"> products</span>
+          </Badge>
+        ) : null}
       </div>
 
       <div className="min-w-0 flex-1">
@@ -46,13 +52,6 @@ export function OrderCard({ order }: { order: ConsumerOrder }) {
             {formatPrice(order.total)}
           </p>
         </div>
-
-        {main ? (
-          <p className="mt-0.5 truncate text-xs text-muted-foreground sm:text-sm">
-            {consumerLineDetails(main)} × {main.modifiedQty ?? main.quantity}
-            {others > 0 ? `, +${others} more` : null}
-          </p>
-        ) : null}
 
         <div className="mt-2 flex items-end justify-between gap-3">
           <p className="min-w-0 text-xs text-muted-foreground tabular-nums">

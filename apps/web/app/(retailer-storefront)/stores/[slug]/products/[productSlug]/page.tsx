@@ -7,7 +7,6 @@ import {
   withCustomerStorefrontPreview,
 } from "@/lib/customer-storefront-preview";
 import { getStoreProductDetail } from "@/lib/public-data";
-import { formatProductCode } from "@/lib/storefront-product-details";
 
 interface StoreProductDetailsPageProps {
   params: Promise<{ slug: string; productSlug: string }>;
@@ -64,13 +63,12 @@ export default async function StoreProductDetailsPage({
     previewMode,
   );
   const storeName = shop.shopName || shop.name;
-  const productCode = formatProductCode(product.id);
 
   return (
     <StorefrontProductDetailsView
       product={{
         id: product.id,
-        code: productCode,
+        code: product.catalogCode,
         name: product.name,
         image: product.image || "",
         size: product.size || variants[0]?.unitLabel || "Retail unit",
@@ -90,7 +88,7 @@ export default async function StoreProductDetailsPage({
           href: withCustomerStorefrontPreview("/stores", previewMode),
         },
         { label: storeName, href: storeHref },
-        { label: productCode },
+        { label: product.catalogCode ?? product.name },
       ]}
       categoryHref={categoryHref}
       previewMode={previewMode}
