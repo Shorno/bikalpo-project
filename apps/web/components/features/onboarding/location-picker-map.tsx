@@ -153,7 +153,7 @@ export function LocationPickerMap({
   }, [latitude, longitude]);
 
   return (
-    <div className="relative">
+    <div className="relative isolate">
       <div
         ref={mapHostRef}
         className="w-full h-[300px]"

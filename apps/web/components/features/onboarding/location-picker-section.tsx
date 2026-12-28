@@ -35,6 +35,9 @@ const LocationPickerMap = dynamic(
   },
 );
 
+const ADDRESS_NOT_FOUND =
+  "The pin is set, but we could not find its address. Check that the address is right.";
+
 interface LocationPickerSectionProps {
   label: string;
 
@@ -119,6 +122,7 @@ export function LocationPickerSection({
     const address = resolved?.address || place.address;
 
     setSearchQuery(address);
+    if (!resolved) setLocationError(ADDRESS_NOT_FOUND);
 
     onUpdate({
       ...data,
@@ -179,9 +183,8 @@ export function LocationPickerSection({
 
       const resolved = await reverseGeocode(latitude, longitude);
       if (!resolved) {
-        setLocationError(
-          "We found your coordinates but could not resolve the address. Try again or adjust the pin.",
-        );
+        setLocationError(ADDRESS_NOT_FOUND);
+        onUpdate({ ...data, latitude, longitude });
         return;
       }
 
@@ -235,21 +238,8 @@ export function LocationPickerSection({
         postCode: addressInfo.postCode,
       });
     } else {
-      setLocationError(
-        "The pin moved, but Barikoi could not resolve the address. Try again before saving.",
-      );
-      onUpdate({
-        ...data,
-        address: "",
-        addressBn: "",
-        area: "",
-        thana: "",
-        district: "",
-        division: "",
-        postCode: "",
-        latitude: lat,
-        longitude: lng,
-      });
+      setLocationError(ADDRESS_NOT_FOUND);
+      onUpdate({ ...data, latitude: lat, longitude: lng });
     }
   };
 

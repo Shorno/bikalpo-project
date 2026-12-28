@@ -50,6 +50,7 @@ import {
 } from "@/constants/seller-registration";
 import { useUpdateRegistrationProfile } from "@/hooks/use-shop-owner-api";
 import { authClient } from "@/lib/auth-client";
+import { applyMapLocation } from "@/lib/business-map-location";
 import { fileToDataUrl } from "@/lib/cloudinary";
 import {
   abandonProfileDocumentSession,
@@ -1054,8 +1055,6 @@ function BusinessInformationFormSection({
                     ...current,
                     [formField]: value,
                     postCode: "",
-                    latitude: 0,
-                    longitude: 0,
                   },
             );
           }}
@@ -1064,14 +1063,7 @@ function BusinessInformationFormSection({
           <Textarea
             id="business-address"
             value={form.shopAddress}
-            onChange={(event) => {
-              const shopAddress = event.target.value;
-              setForm((current) =>
-                current.shopAddress === shopAddress
-                  ? current
-                  : { ...current, shopAddress, latitude: 0, longitude: 0 },
-              );
-            }}
+            onChange={(event) => update("shopAddress", event.target.value)}
             placeholder="Enter full business address"
             minLength={5}
             maxLength={500}
@@ -1101,8 +1093,8 @@ function BusinessInformationFormSection({
           </CollapsibleTrigger>
           <p className="text-sm text-muted-foreground">
             {form.latitude && form.longitude
-              ? "A map pin is saved for this address."
-              : "You can save without a map pin. Add one for directions."}
+              ? "Map pin set. If your shop has moved, move the pin too."
+              : "No map pin yet. Open orders reach only shops with a map pin."}
           </p>
           <CollapsibleContent className="pt-4">
             <LocationPickerSection
@@ -1122,23 +1114,12 @@ function BusinessInformationFormSection({
                 latitude: form.latitude,
                 longitude: form.longitude,
               }}
-              onUpdate={(location) => {
-                const division = normalizeBangladeshDivision(location.division);
+              onUpdate={(location) =>
                 setForm((current) => ({
                   ...current,
-                  shopAddress: location.address,
-                  area: location.area,
-                  thana: location.thana || "",
-                  district: normalizeBangladeshDistrict(
-                    location.district,
-                    division,
-                  ),
-                  division,
-                  postCode: location.postCode,
-                  latitude: location.latitude,
-                  longitude: location.longitude,
-                }));
-              }}
+                  ...applyMapLocation(current, location),
+                }))
+              }
             />
           </CollapsibleContent>
         </Collapsible>
