@@ -258,11 +258,6 @@ function getAdminNavGroups(pendingApplications = 0): NavGroup[] {
       label: "To-Let",
       items: [
         {
-          title: "Banner & Title",
-          url: `${ADMIN_BASE}/to-let`,
-          icon: ImageIcon,
-        },
-        {
           title: "Units",
           url: `${ADMIN_BASE}/to-let/units`,
           icon: Building2Icon,
@@ -272,6 +267,11 @@ function getAdminNavGroups(pendingApplications = 0): NavGroup[] {
     {
       label: "Marketing",
       items: [
+        {
+          title: "Page Banners",
+          url: `${ADMIN_BASE}/banners`,
+          icon: ImageIcon,
+        },
         {
           title: "Marketing",
           url: `${ADMIN_BASE}/marketing`,

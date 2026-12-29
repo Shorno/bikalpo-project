@@ -1,6 +1,6 @@
 # To-Let banner administration
 
-- Admin route: `/dashboard/admin/to-let` (existing `requireAdmin` layout and `adminProcedure` API guards).
+- Admin route: `/dashboard/admin/banners` (tabs To-Let and Sellers since 2026-12-30; `/dashboard/admin/to-let` redirects there; existing `requireAdmin` layout and `adminProcedure` API guards).
 - Admin can upload images through the existing Cloudinary uploader, edit titles and optional links, reorder/remove slides, and publish 1–10 slides atomically.
 - Public route: `GET /rpc/toLetBanner/getPublic`; the landing page caches the response for 60 seconds.
 - Multiple slides advance every 6 seconds. Hover, focus and the Pause control suspend rotation. Reduced-motion users get manual controls without autoplay.

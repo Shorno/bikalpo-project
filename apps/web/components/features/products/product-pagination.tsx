@@ -15,9 +15,14 @@ import type { ProductPaginationData } from "@/lib/public-data";
 
 interface ProductPaginationProps {
   pagination: ProductPaginationData;
+  /** What the list holds, for "of 24 products". */
+  itemName?: string;
 }
 
-export function ProductPagination({ pagination }: ProductPaginationProps) {
+export function ProductPagination({
+  pagination,
+  itemName = "products",
+}: ProductPaginationProps) {
   const { page, totalPages, totalCount } = pagination;
   const searchParams = useSearchParams();
   const [, setPage] = useQueryState(
@@ -82,7 +87,8 @@ export function ProductPagination({ pagination }: ProductPaginationProps) {
     <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t">
       <p className="text-sm text-muted-foreground">
         Showing {(page - 1) * pagination.limit + 1} -{" "}
-        {Math.min(page * pagination.limit, totalCount)} of {totalCount} products
+        {Math.min(page * pagination.limit, totalCount)} of {totalCount}{" "}
+        {itemName}
       </p>
 
       <Pagination>

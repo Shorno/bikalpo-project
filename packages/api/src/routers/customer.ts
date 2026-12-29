@@ -50,7 +50,6 @@ import {
   productVariantPrice,
   retailerOfferApplication,
   sellerApplication,
-  sellerAreaMapping,
   shopFollower,
   subCategory,
   supportTicket,
@@ -195,6 +194,11 @@ import {
   type ShopCardProfile,
   shopCardProfilesQuery,
 } from "./helpers/shop-card-profile";
+import {
+  shopDistanceKm,
+  shopSellsCategory,
+  shopTextMatches,
+} from "./helpers/shop-search";
 
 // ────────────────────────────────────────────────────────────────
 // Shared Zod Schemas
@@ -4249,9 +4253,11 @@ const queries = {
     })
     .input(
       z.object({
-        search: z.string().optional(),
+        /** A place or a shop's name. */
         location: z.string().trim().max(100).optional(),
-        areaId: z.number().optional(),
+        /** Category slug: only shops that sell something in it. */
+        category: z.string().trim().max(150).optional(),
+        /** The buyer's place: nearest shops first, none left out. */
         lat: z.string().optional(),
         lng: z.string().optional(),
         page: z.number().default(1),
@@ -4269,57 +4275,18 @@ const queries = {
         sql`${user.shopSlug} IS NOT NULL`,
       ];
 
-      if (input.search) {
-        conditions.push(
-          or(
-            ilike(user.shopName, `%${input.search}%`),
-            ilike(user.name, `%${input.search}%`),
-          )!,
-        );
-      }
-
-      // City links match the retailer's public address.
       if (input.location) {
-        conditions.push(ilike(user.shopAddress, `%${input.location}%`));
+        const matches = shopTextMatches(input.location);
+        if (matches) conditions.push(matches);
       }
+      if (input.category) conditions.push(shopSellsCategory(input.category));
 
-      // Location-based filter: find sellers near the consumer's location
-      let nearbySellerIds: string[] | null = null;
-      if (input.lat && input.lng) {
-        const lat = parseFloat(input.lat);
-        const lng = parseFloat(input.lng);
-        if (!isNaN(lat) && !isNaN(lng)) {
-          const nearbySellers = await findSellersNearPoint(lat, lng);
-          nearbySellerIds = nearbySellers.map((s) => s.sellerId);
-          if (nearbySellerIds.length > 0) {
-            conditions.push(inArray(user.id, nearbySellerIds));
-          } else {
-            return {
-              shops: [],
-              pagination: { page, limit, totalCount: 0, totalPages: 0 },
-            };
-          }
-        }
-      }
-
-      // Area filter: find seller IDs in the selected area
-      if (input.areaId && !nearbySellerIds) {
-        const areaSellers = await db
-          .select({ sellerId: sellerAreaMapping.sellerId })
-          .from(sellerAreaMapping)
-          .where(eq(sellerAreaMapping.areaId, input.areaId));
-
-        const sellerIds = areaSellers.map((s) => s.sellerId);
-        if (sellerIds.length > 0) {
-          conditions.push(inArray(user.id, sellerIds));
-        } else {
-          // No sellers in this area — return empty
-          return {
-            shops: [],
-            pagination: { page, limit, totalCount: 0, totalPages: 0 },
-          };
-        }
-      }
+      const latitude = Number.parseFloat(input.lat ?? "");
+      const longitude = Number.parseFloat(input.lng ?? "");
+      const nearestFirst =
+        Number.isFinite(latitude) && Number.isFinite(longitude)
+          ? [sql`${shopDistanceKm(latitude, longitude)} asc nulls last`]
+          : [];
 
       const where = and(...conditions);
 
@@ -4337,7 +4304,7 @@ const queries = {
           })
           .from(user)
           .where(where)
-          .orderBy(asc(user.shopName))
+          .orderBy(...nearestFirst, asc(user.shopName), asc(user.id))
           .limit(limit)
           .offset(offset),
         db.select({ count: count() }).from(user).where(where),
