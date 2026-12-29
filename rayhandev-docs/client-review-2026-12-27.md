@@ -6,7 +6,7 @@ The transcript has no date. 27 December, late evening, is taken from `landing pa
 
 Sizes: XS, S, M, L. One item at a time, top to bottom.
 
-**Built 2026-12-29:** items 4, 7, 8, 9 and 11, with before/after pictures in [changes-2026-12-29](changes-2026-12-29/README.md). Item 2 in [changes-2026-12-29-map-pin](changes-2026-12-29-map-pin/README.md): the dropdown emptied the saved address on opening, which also deleted the pin. Item 3 in [changes-2026-12-29-buyer-gps](changes-2026-12-29-buyer-gps/README.md): second GPS try, address search, clear messages. Item 1 in [changes-2026-12-29-open-orders](changes-2026-12-29-open-orders/README.md): shops are found by distance (10 km), no delivery areas needed.
+**Built 2026-12-29:** items 4, 7, 8, 9 and 11, with before/after pictures in [changes-2026-12-29](changes-2026-12-29/README.md). Item 2 in [changes-2026-12-29-map-pin](changes-2026-12-29-map-pin/README.md): the dropdown emptied the saved address on opening, which also deleted the pin. Item 3 in [changes-2026-12-29-buyer-gps](changes-2026-12-29-buyer-gps/README.md): second GPS try, address search, clear messages. Item 1 in [changes-2026-12-29-open-orders](changes-2026-12-29-open-orders/README.md): shops are found by distance (10 km), no delivery areas needed. Items 10 and 12 in [changes-2026-12-29-order-steps-map](changes-2026-12-29-order-steps-map/README.md): "Out for delivery" only with a delivery man, small map on the order page.
 
 Client documents used:
 - `landing page.pdf` (Downloads, 27 December): home page, header, footer, phone bottom bar.

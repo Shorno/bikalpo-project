@@ -1,7 +1,8 @@
 "use client";
 
 import { format } from "date-fns";
-import { AlertTriangle, ArrowLeft, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Loader2, MapPin } from "lucide-react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -42,6 +43,11 @@ import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
 import { formatPrice } from "@/utils/currency";
 import { client } from "@/utils/orpc";
+
+const StaticMap = dynamic(() => import("@/components/shared/static-map"), {
+  ssr: false,
+  loading: () => <Skeleton className="h-40 w-full rounded-lg" />,
+});
 
 interface OrderDetailClientProps {
   orderNumber: string;
@@ -288,12 +294,18 @@ export function OrderDetailClient({
                   {journey.pickupLocation.address}
                 </InfoRow>
               ) : (
-                <InfoRow label="Deliver to" phone={order.shippingPhone}>
-                  {order.shippingName}
-                  <span className="block font-normal text-muted-foreground">
-                    {deliveryAddress(order)}
-                  </span>
-                </InfoRow>
+                <>
+                  <InfoRow label="Deliver to" phone={order.shippingPhone}>
+                    {order.shippingName}
+                    <span className="block font-normal text-muted-foreground">
+                      {deliveryAddress(order)}
+                    </span>
+                  </InfoRow>
+                  <DeliveryMap
+                    lat={order.locationLat}
+                    lng={order.locationLng}
+                  />
+                </>
               )}
               {journey.delivery.riderName ? (
                 <InfoRow label="Rider" phone={journey.delivery.riderPhone}>
@@ -439,6 +451,34 @@ function InfoRow({
             {phone}
           </a>
         ) : null}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * The place pinned at checkout; the whole map opens Google Maps (client
+ * 2026-12-27). An order without a pin shows only its address.
+ */
+function DeliveryMap({ lat, lng }: { lat: string | null; lng: string | null }) {
+  if (!lat || !lng) return null;
+  return (
+    <div>
+      <dt className="sr-only">Delivery location</dt>
+      {/* isolate: the map's own layers stay below the page header. */}
+      <dd className="relative isolate">
+        <StaticMap lat={lat} lng={lng} zoom={15} height="10rem" />
+        <a
+          href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute inset-0 z-[1000] flex items-end rounded-lg p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium">
+            <MapPin className="size-3.5" aria-hidden="true" />
+            Open in Google Maps
+          </span>
+        </a>
       </dd>
     </div>
   );

@@ -32,14 +32,9 @@ export function getConsumerJourneySteps(
   mode: ConsumerFulfillmentMode | null | undefined,
 ) {
   if (mode !== "self_pickup") return consumerJourneySteps;
+  // A pickup has no step between Preparing and Picked up (client's drawing);
+  // the order's status says "Ready for pickup" meanwhile.
   return consumerJourneySteps.map((step) => {
-    if (step.key === "out_for_delivery") {
-      return {
-        ...step,
-        label: "Ready for pickup",
-        description: "Your order is ready at the retailer's shop.",
-      };
-    }
     if (step.key === "delivered") {
       return {
         ...step,

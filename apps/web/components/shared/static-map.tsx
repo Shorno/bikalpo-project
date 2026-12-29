@@ -72,9 +72,9 @@ export default function StaticMap({
                 dragging={false}
                 zoomControl={false}
                 doubleClickZoom={false}
-                attributionControl={false}
             >
                 <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
 

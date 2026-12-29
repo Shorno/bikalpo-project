@@ -26,6 +26,8 @@ type JourneyOrder = {
   cancelledAt?: Date | null;
   riderName?: string | null;
   riderPhone?: string | null;
+  /** What the buyer chose at checkout, until an invoice says otherwise. */
+  deliveryMode?: string | null;
 };
 
 type JourneyInvoice = {
@@ -54,6 +56,8 @@ type JourneyDeliveryLink = {
   deliveredAt?: Date | null;
   deliveryOtp?: string | null;
 };
+
+type JourneyStep = ConsumerOrderJourney["steps"][number];
 
 export type ConsumerOrderJourney = {
   phase: ConsumerJourneyPhase;
@@ -113,7 +117,9 @@ export function buildConsumerOrderJourney(input: {
       ? "self_pickup"
       : invoices.length > 0
         ? "internal_delivery"
-        : null;
+        : input.order.deliveryMode === "self_pickup"
+          ? "self_pickup"
+          : null;
   const pickupInvoice = invoices.find(
     (invoice) => invoice.fulfillmentMode === "self_pickup",
   );
@@ -169,9 +175,22 @@ export function buildConsumerOrderJourney(input: {
           : stepPhase;
   const currentIndex = consumerJourneyStepKeys.indexOf(stepPhase);
 
+  // "Out for delivery" is only for an order a delivery man brings (client
+  // 2026-12-27): the trip started, or one is assigned and has yet to leave.
+  // A delivered order's shippedAt says nothing here: a shop that hands the
+  // order over itself fills it too.
+  const wentOut =
+    deliveryLinks.some((link) => !!link.startedAt) ||
+    currentLink?.groupStatus === "out_for_delivery" ||
+    (input.order.status === "processing" && !!input.order.shippedAt);
+  const isAssigned =
+    stepPhase !== "delivered" && activeLink?.groupStatus === "assigned";
+  const hasDeliveryStep =
+    fulfillmentMode !== "self_pickup" && (wentOut || isAssigned);
+
   return {
     phase,
-    steps: consumerJourneyStepKeys.map((key, index) => ({
+    steps: consumerJourneyStepKeys.map((key, index): JourneyStep => ({
       key,
       state:
         phase === "cancelled"
@@ -202,7 +221,7 @@ export function buildConsumerOrderJourney(input: {
                     input.order.deliveredAt ??
                     null)
                   : null,
-    })),
+    })).filter((step) => step.key !== "out_for_delivery" || hasDeliveryStep),
     invoice: primaryInvoice
       ? {
           id: primaryInvoice.id,
