@@ -1,7 +1,7 @@
 "use client";
 
 import type { OrderWithItems } from "@bikalpo-project/db/schema";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   LIST_PAGE_SIZE,
   ListFooter,
@@ -16,33 +16,63 @@ export type ConsumerOrder = OrderWithItems & {
   };
 };
 
-const TABS = [
-  { key: "all", label: "All", phases: null },
-  { key: "pending", label: "Pending", phases: ["placed"] },
+const inPhases =
+  (...phases: string[]) =>
+  (order: ConsumerOrder) =>
+    phases.includes(order.journey.phase);
+
+const TABS: OrderTab<ConsumerOrder>[] = [
+  { key: "all", label: "All" },
+  { key: "pending", label: "Pending", has: inPhases("placed") },
   {
     key: "active",
     label: "Active",
-    phases: ["confirmed", "preparing", "out_for_delivery", "delivery_issue"],
+    has: inPhases(
+      "confirmed",
+      "preparing",
+      "out_for_delivery",
+      "delivery_issue",
+    ),
   },
-  { key: "delivered", label: "Delivered", phases: ["delivered"] },
-  { key: "cancelled", label: "Cancelled", phases: ["cancelled"] },
-  { key: "returned", label: "Returned", phases: ["returned"] },
-] as const;
-
-type Tab = (typeof TABS)[number];
-
-const ordersIn = (orders: ConsumerOrder[], { phases }: Tab) =>
-  phases
-    ? orders.filter((order) =>
-        (phases as readonly string[]).includes(order.journey.phase),
-      )
-    : orders;
+  { key: "delivered", label: "Delivered", has: inPhases("delivered") },
+  { key: "cancelled", label: "Cancelled", has: inPhases("cancelled") },
+  { key: "returned", label: "Returned", has: inPhases("returned") },
+];
 
 /** My Orders: one list, newest first, with a tab for each group of stages. */
 export function OrderTabs({ orders }: { orders: ConsumerOrder[] }) {
-  const [active, setActive] = useState<string>("all");
+  return (
+    <OrderListTabs
+      orders={orders}
+      tabs={TABS}
+      renderOrder={(order) => <OrderCard key={order.id} order={order} />}
+    />
+  );
+}
+
+export type OrderTab<T> = {
+  key: string;
+  label: string;
+  /** Which orders the tab holds; left out for all of them. */
+  has?: (order: T) => boolean;
+};
+
+const ordersIn = <T,>(orders: T[], { has }: OrderTab<T>) =>
+  has ? orders.filter(has) : orders;
+
+/** The tabs and list of a buyer's orders, normal or open. */
+export function OrderListTabs<T>({
+  orders,
+  tabs,
+  renderOrder,
+}: {
+  orders: T[];
+  tabs: OrderTab<T>[];
+  renderOrder: (order: T) => ReactNode;
+}) {
+  const [active, setActive] = useState("all");
   const [page, setPage] = useState(1);
-  const tab = TABS.find((item) => item.key === active) ?? TABS[0];
+  const tab = tabs.find((item) => item.key === active) ?? tabs[0];
   const shown = ordersIn(orders, tab);
 
   return (
@@ -54,9 +84,9 @@ export function OrderTabs({ orders }: { orders: ConsumerOrder[] }) {
       }}
       className="gap-3"
     >
-      {/* Six tabs are wider than a phone, so there they slide sideways. */}
+      {/* The tabs are wider than a phone, so there they slide sideways. */}
       <TabsList className="h-10 w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-fit [&::-webkit-scrollbar]:hidden">
-        {TABS.map((item) => (
+        {tabs.map((item) => (
           <TabsTrigger
             key={item.key}
             value={item.key}
@@ -92,9 +122,7 @@ export function OrderTabs({ orders }: { orders: ConsumerOrder[] }) {
           <ul className="divide-y">
             {shown
               .slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE)
-              .map((order) => (
-                <OrderCard key={order.id} order={order} />
-              ))}
+              .map(renderOrder)}
           </ul>
         )}
         <ListFooter

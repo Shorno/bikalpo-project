@@ -210,7 +210,12 @@ type OrderLine = {
 };
 
 /** "12 KG cylinder · Exchange": New is said only where Exchange was offered. */
-export function consumerLineDetails(line: OrderLine) {
+export function consumerLineDetails(
+  line: Pick<
+    OrderLine,
+    "productSize" | "cylinderSaleMode" | "exchangeCreditAmount"
+  >,
+) {
   const saleType =
     line.cylinderSaleMode === "exchange"
       ? "Exchange"

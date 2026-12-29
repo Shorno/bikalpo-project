@@ -157,7 +157,7 @@ export default function CustomerCheckoutPage() {
         if (result.order?.id) {
           toast.success("Finding the best shops for you!");
           cart.emptyAfterOrder();
-          router.push(`/open-orders/${result.order.id}`);
+          router.push(`/account/open-orders/${result.order.id}`);
         }
         return;
       }

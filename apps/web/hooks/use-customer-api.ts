@@ -608,7 +608,15 @@ export function usePlaceOpenOrder() {
 /** Consumer's Open Order requests, kept separate from direct orders. */
 export function useOpenOrderHistory() {
   return useQuery(
-    orpc.customer.getOpenOrderHistory.queryOptions({ refetchInterval: 5000 }),
+    orpc.customer.getOpenOrderHistory.queryOptions({
+      // Only a request that still waits for offers or a choice changes by itself.
+      refetchInterval: (query) =>
+        query.state.data?.history.some((entry) =>
+          ["collecting_offers", "selecting_offer"].includes(entry.requestStage),
+        )
+          ? 5000
+          : false,
+    }),
   );
 }
 

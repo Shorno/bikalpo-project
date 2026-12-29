@@ -7423,6 +7423,17 @@ const openOrderEndpoints = {
       );
 
       const now = new Date();
+      // An accepted request is an ordinary order from then on.
+      const journeyByOrder = new Map(
+        await Promise.all(
+          requests
+            .filter((request) => request.shopId)
+            .map(
+              async (request) =>
+                [request.id, await loadConsumerOrderJourney(request)] as const,
+            ),
+        ),
+      );
       return {
         history: requests.map((request) => {
           let requestStage:
@@ -7476,6 +7487,9 @@ const openOrderEndpoints = {
               request.selectionExpiresAt?.toISOString() ?? null,
             createdAt: request.createdAt.toISOString(),
             updatedAt: request.updatedAt.toISOString(),
+            cancelledAt: request.cancelledAt?.toISOString() ?? null,
+            cancelKind: request.cancelKind,
+            journey: journeyByOrder.get(request.id) ?? null,
             items: request.items.map((item) => ({
               id: item.id,
               // An accepted offer moved the line to the retailer's own size,
@@ -7487,6 +7501,7 @@ const openOrderEndpoints = {
               productSize: item.productSize,
               quantity: item.quantity,
               unitPrice: item.unitPrice,
+              totalPrice: item.totalPrice,
               newUnitPrice: item.newUnitPrice,
               exchangeCreditAmount: item.exchangeCreditAmount,
               cylinderSaleMode: item.cylinderSaleMode,
@@ -7637,13 +7652,16 @@ const openOrderEndpoints = {
           now,
         });
       }
-      const journey = isAccepted
+      // Null until the buyer accepts a shop's offer.
+      const journey = request.shopId
         ? await loadConsumerOrderJourney(request)
         : null;
 
       return {
         orderId: request.id,
         orderNumber: request.orderNumber,
+        /** The same data the normal order page shows. */
+        order: request,
         stage,
         offerDeadline: request.broadcastExpiresAt?.toISOString() ?? null,
         selectionDeadline: request.selectionExpiresAt?.toISOString() ?? null,

@@ -9,14 +9,46 @@ import {
   mainOrderLine,
   orderProductCount,
 } from "@/lib/consumer-order-presentation";
+import type { PastOrderItem } from "@/lib/consumer-cart";
 import { cn } from "@/lib/utils";
 import { formatPrice } from "@/utils/currency";
 import type { ConsumerOrder } from "./order-tabs";
 import { ReorderButton } from "./reorder-button";
 
-/** One order in My Orders. The whole row opens the order. */
+/** One order in My Orders. */
 export function OrderCard({ order }: { order: ConsumerOrder }) {
-  const presentation = getConsumerOrderPresentation(order, order.journey);
+  return (
+    <OrderRow
+      order={order}
+      href={`/account/orders/${order.orderNumber}`}
+      total={formatPrice(order.total)}
+      status={getConsumerOrderPresentation(order, order.journey)}
+      canReorder={order.journey.phase === "delivered"}
+    />
+  );
+}
+
+type RowItem = PastOrderItem & Parameters<typeof mainOrderLine>[0][number];
+
+/** A buyer's order in a list, normal or open. The whole row opens it. */
+export function OrderRow({
+  order,
+  href,
+  total,
+  status,
+  canReorder,
+}: {
+  order: {
+    orderNumber: string;
+    createdAt: Date | string;
+    shopId: string | null;
+    items: (RowItem & { productImage: string | null })[];
+  };
+  href: string;
+  total: string;
+  status: { label: string; badgeClassName: string };
+  canReorder: boolean;
+}) {
   const main = mainOrderLine(order.items);
   const productCount = orderProductCount(order.items);
 
@@ -42,14 +74,14 @@ export function OrderCard({ order }: { order: ConsumerOrder }) {
         <div className="flex items-start justify-between gap-3">
           <h2 className="min-w-0 truncate text-sm font-medium sm:text-base">
             <Link
-              href={`/account/orders/${order.orderNumber}`}
+              href={href}
               className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
             >
               {main?.productName ?? order.orderNumber}
             </Link>
           </h2>
           <p className="shrink-0 text-sm font-semibold tabular-nums sm:text-base">
-            {formatPrice(order.total)}
+            {total}
           </p>
         </div>
 
@@ -66,7 +98,7 @@ export function OrderCard({ order }: { order: ConsumerOrder }) {
             </span>
           </p>
           <div className="flex shrink-0 items-center gap-2">
-            {order.journey.phase === "delivered" ? (
+            {canReorder ? (
               <ReorderButton
                 shopId={order.shopId}
                 items={order.items}
@@ -75,9 +107,9 @@ export function OrderCard({ order }: { order: ConsumerOrder }) {
             ) : null}
             <Badge
               variant="outline"
-              className={cn("rounded-md", presentation.badgeClassName)}
+              className={cn("rounded-md", status.badgeClassName)}
             >
-              {presentation.label}
+              {status.label}
             </Badge>
           </div>
         </div>
