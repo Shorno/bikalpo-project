@@ -11,6 +11,7 @@ import {
   changePasswordSchema,
   getPasswordChangeErrorMessage,
 } from "@/lib/password-security";
+import { cn } from "@/lib/utils";
 
 const INITIAL_VALUES: ChangePasswordValues = {
   confirmPassword: "",
@@ -21,7 +22,13 @@ const INITIAL_VALUES: ChangePasswordValues = {
 type PasswordFieldName = keyof ChangePasswordValues;
 type PasswordFieldErrors = Partial<Record<PasswordFieldName, string>>;
 
-export function ChangePasswordForm() {
+export function ChangePasswordForm({
+  onChanged,
+  submitClassName = "bg-emerald-600 hover:bg-emerald-700",
+}: {
+  onChanged?: () => void;
+  submitClassName?: string;
+}) {
   const [values, setValues] = useState(INITIAL_VALUES);
   const [visibleFields, setVisibleFields] = useState<
     Partial<Record<PasswordFieldName, boolean>>
@@ -86,6 +93,7 @@ export function ChangePasswordForm() {
         text: "Your password has been changed successfully.",
       });
       toast.success("Password changed successfully");
+      onChanged?.();
     } catch {
       const message =
         "Password could not be changed. Check your connection and retry.";
@@ -151,7 +159,7 @@ export function ChangePasswordForm() {
       <div className="flex justify-end border-t pt-5">
         <Button
           type="submit"
-          className="w-full bg-emerald-600 hover:bg-emerald-700 sm:w-auto"
+          className={cn("w-full sm:w-auto", submitClassName)}
           disabled={isSubmitting}
         >
           {isSubmitting && (

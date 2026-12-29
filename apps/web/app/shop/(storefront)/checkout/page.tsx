@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  type CheckoutFormValue,
   checkoutPayment,
   checkoutProblem,
   STORE_PICKUP_ADDRESS,
@@ -20,10 +21,31 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   useCheckoutQuote,
+  useMyAddresses,
   usePlaceOpenOrder,
   usePlaceOrder,
+  useProfile,
 } from "@/hooks/use-customer-api";
 import { authClient } from "@/lib/auth-client";
+import { fullAddressText } from "@/lib/profile-address";
+
+type SavedAddress = NonNullable<
+  ReturnType<typeof useMyAddresses>["data"]
+>["addresses"][number];
+
+/** What a saved address fills in; an empty place clears the last one. */
+function addressFields(saved: SavedAddress): Partial<CheckoutFormValue> {
+  return {
+    name: saved.recipientName,
+    phone: saved.phone,
+    address: fullAddressText(saved),
+    city: saved.city,
+    area: saved.area ?? "",
+    postalCode: saved.postalCode ?? "",
+    lat: saved.lat ?? "",
+    lng: saved.lng ?? "",
+  };
+}
 
 /**
  * The consumer's checkout, laid out as the client's Check out.pdf
@@ -32,7 +54,7 @@ import { authClient } from "@/lib/auth-client";
  */
 export default function CustomerCheckoutPage() {
   const router = useRouter();
-  const { data: session } = authClient.useSession();
+  const { data: session, isPending: sessionPending } = authClient.useSession();
   const { cart, lines, actions } = useConsumerSale();
   const isOpenOrder = cart.mode === "open_order";
   const placeOrder = usePlaceOrder();
@@ -46,14 +68,31 @@ export default function CustomerCheckoutPage() {
   const account = session?.user as
     | { name?: string | null; email?: string | null; phoneNumber?: string }
     | undefined;
+  const profileQuery = useProfile(Boolean(account));
+  const addressesQuery = useMyAddresses(Boolean(account));
+  const profile = profileQuery.data?.profile;
+  const addresses = addressesQuery.data?.addresses ?? [];
+  // The default comes first; without one, the newest.
+  const firstAddress = addresses[0];
+  const accountLoaded =
+    !profileQuery.isPending && !addressesQuery.isPending && Boolean(account);
   const prefill = useMemo(
     () =>
-      account
-        ? { name: account.name ?? "", phone: account.phoneNumber ?? "" }
+      accountLoaded
+        ? {
+            name: profile?.ownerName ?? account?.name ?? "",
+            phone: profile?.phoneNumber ?? account?.phoneNumber ?? "",
+            ...(firstAddress ? addressFields(firstAddress) : {}),
+          }
         : null,
-    [account],
+    [accountLoaded, account, profile, firstAddress],
   );
-  const { form, update } = useCheckoutFormValue(prefill);
+  const { form, update, filled } = useCheckoutFormValue(prefill);
+  const [pickedAddressId, setPickedAddressId] = useState<string | null>(null);
+  // The address the form was filled from, even if the default changes later.
+  const filledFromId = useRef<string | null>(null);
+  if (!filled && firstAddress) filledFromId.current = String(firstAddress.id);
+  const selectedAddressId = pickedAddressId ?? filledFromId.current;
   const payment = checkoutPayment(form);
   // Quote and order must price the same area.
   const area = (isOpenOrder || delivery) && form.area ? form.area : undefined;
@@ -163,7 +202,8 @@ export default function CustomerCheckoutPage() {
     }
   };
 
-  if (!cart.isHydrated) {
+  // The map starts from the saved address, so that has to be there first.
+  if (!cart.isHydrated || sessionPending || (account && !filled)) {
     return (
       <div className="flex min-h-[65vh] items-center justify-center text-sm text-muted-foreground">
         <Loader2 className="mr-2 size-5 animate-spin" aria-hidden="true" />
@@ -218,6 +258,19 @@ export default function CustomerCheckoutPage() {
               canSwitch: !modes || (modes.selfPickup && modes.courier),
             }
       }
+      savedAddresses={{
+        options: addresses.map((saved) => ({
+          id: String(saved.id),
+          label: `${saved.label}: ${fullAddressText(saved)}`,
+        })),
+        selectedId: selectedAddressId,
+        onSelect: (id) => {
+          const saved = addresses.find((row) => String(row.id) === id);
+          if (!saved) return;
+          setPickedAddressId(id);
+          update(addressFields(saved));
+        },
+      }}
       promotion={
         isOpenOrder
           ? undefined

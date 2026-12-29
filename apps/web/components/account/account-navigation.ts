@@ -119,6 +119,21 @@ export function getAccountNavigation(
   }));
 
   if (audience === "consumer") {
+    // The profile page also holds the addresses and the password
+    // (client 2026-12-27).
+    const accountSection = sections.find((section) => section.id === "account");
+    if (accountSection) {
+      accountSection.items = accountSection.items
+        .filter(
+          (item) =>
+            item.href !== "/account/addresses" &&
+            item.href !== "/account/security",
+        )
+        .map((item) =>
+          item.href === "/account/profile" ? { ...item, quick: true } : item,
+        );
+    }
+
     const activityIndex = sections.findIndex(
       (section) => section.id === "activity",
     );

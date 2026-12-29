@@ -41,8 +41,10 @@ type ResetErrors = Partial<Record<ResetField, string>>;
 
 export function PasswordResetOtpDialog({
   phoneNumber,
+  onChanged,
 }: {
   phoneNumber?: string | null;
+  onChanged?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState(INITIAL_VALUES);
@@ -141,6 +143,7 @@ export function PasswordResetOtpDialog({
       setValues(INITIAL_VALUES);
       setIsComplete(true);
       toast.success("Password created successfully");
+      onChanged?.();
     } catch {
       setMessage(
         "The password could not be reset. Check your connection and retry.",

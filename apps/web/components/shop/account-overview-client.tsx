@@ -67,6 +67,8 @@ export function AccountOverviewClient({
   const addresses = addressesData?.addresses ?? [];
   const defaultAddress =
     addresses.find((address) => address.isDefault) ?? addresses[0];
+  const isConsumer = audience === "consumer";
+  const addressesHref = isConsumer ? "/account/profile" : "/account/addresses";
   const userName =
     profile?.ownerName || profile?.name || profile?.businessName || "User";
   const recentOrders = orders.slice(0, 4);
@@ -177,7 +179,7 @@ export function AccountOverviewClient({
                   id="address-book-heading"
                   className="font-semibold text-zinc-950"
                 >
-                  Address Book
+                  {isConsumer ? "My Addresses" : "Address Book"}
                 </h2>
                 <p className="mt-0.5 text-xs text-zinc-500">
                   {addresses.length} saved{" "}
@@ -186,7 +188,7 @@ export function AccountOverviewClient({
               </div>
             </div>
             <Link
-              href="/account/addresses"
+              href={addressesHref}
               className="inline-flex min-h-11 items-center px-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               {defaultAddress ? "Manage" : "Add"}
@@ -234,7 +236,7 @@ export function AccountOverviewClient({
                 Add the address you use most so checkout takes less time.
               </p>
               <Link
-                href="/account/addresses"
+                href={addressesHref}
                 className="mt-3 inline-flex min-h-11 w-fit items-center gap-2 text-sm font-medium text-primary hover:underline"
               >
                 Add your first address

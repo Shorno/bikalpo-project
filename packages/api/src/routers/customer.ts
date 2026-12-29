@@ -8,10 +8,14 @@
  * - Location-based filtering where applicable
  */
 
-import { isPhoneAuthEmail } from "@bikalpo-project/auth/phone-identity";
+import {
+  isPhoneAuthEmail,
+  normalizeBangladeshPhoneNumber,
+} from "@bikalpo-project/auth/phone-identity";
 import { db } from "@bikalpo-project/db";
 import { isWarehouseCylinderExchangeAvailable } from "@bikalpo-project/db/fulfillment";
 import {
+  account,
   address,
   announcement,
   area,
@@ -125,6 +129,10 @@ import {
 } from "../services/checkout-payment";
 import { assertCheckoutPaymentSelectionAllowed } from "../services/checkout-domain";
 import { getProductDeliveryCost } from "../services/product-delivery-cost";
+import {
+  PROFILE_ADDRESS_LABELS,
+  pickProfileAddresses,
+} from "../services/profile-addresses";
 import { resolveRetailerCylinderSale } from "../services/retailer-cylinder-sale";
 import {
   evaluateRetailerOffer,
@@ -983,6 +991,39 @@ const profileFormSchema = z.object({
   address: z.string().optional().nullable(),
   facebook: z.string().url().optional().nullable().or(z.literal("")),
   whatsapp: z.string().optional().nullable(),
+});
+
+const optionalText = (max: number) => z.string().trim().max(max).optional();
+
+/** One tab of the consumer's profile page. */
+const profileAddressSchema = z.object({
+  slot: z.enum(["home", "delivery"]),
+  division: optionalText(100),
+  district: optionalText(100),
+  upazila: optionalText(150),
+  area: optionalText(150),
+  address: z.string().trim().min(5, "Enter the full address").max(500),
+  postalCode: optionalText(20),
+  lat: optionalText(30),
+  lng: optionalText(30),
+  isDefault: z.boolean(),
+});
+
+const myProfileSchema = z.object({
+  ownerName: z.string().trim().min(1, "Enter your full name").max(100),
+  phoneNumber: z
+    .string()
+    .trim()
+    .refine(
+      (value) => normalizeBangladeshPhoneNumber(value) != null,
+      "Enter a valid phone number",
+    ),
+  whatsapp: z
+    .string()
+    .trim()
+    .regex(/^\+?[\d\s()-]{10,20}$/, "Enter a valid WhatsApp number"),
+  /** Only the tabs that were changed. */
+  addresses: z.array(profileAddressSchema).max(2),
 });
 
 // ────────────────────────────────────────────────────────────────
@@ -3321,6 +3362,15 @@ const queries = {
         .where(eq(userProfile.userId, userId))
         .limit(1);
 
+      // This row only changes when the password does.
+      const passwordAccount = await db.query.account.findFirst({
+        where: and(
+          eq(account.userId, userId),
+          eq(account.providerId, "credential"),
+        ),
+        columns: { password: true, updatedAt: true },
+      });
+
       return {
         profile: {
           id: userData.id,
@@ -3333,6 +3383,9 @@ const queries = {
           address: profileData?.address || null,
           facebook: profileData?.facebook || null,
           whatsapp: profileData?.whatsapp || userData.phoneNumber || null,
+          passwordChangedAt: passwordAccount?.password
+            ? passwordAccount.updatedAt
+            : null,
         },
       };
     }),
@@ -3353,7 +3406,19 @@ const queries = {
         where: eq(address.userId, userId),
         orderBy: [desc(address.isDefault), desc(address.createdAt)],
       });
-      return { addresses };
+      const tabs = pickProfileAddresses(addresses);
+      return {
+        addresses: addresses.map((row) => ({
+          ...row,
+          /** The profile page's tab that holds it. */
+          slot:
+            row === tabs.home
+              ? ("home" as const)
+              : row === tabs.delivery
+                ? ("delivery" as const)
+                : null,
+        })),
+      };
     }),
 
   // ── Announcements ────────────────────────────────────────────
@@ -6627,6 +6692,11 @@ const mutations = {
           .where(eq(address.userId, userId));
       }
 
+      // This form has no division, district or upazila, so the saved ones no
+      // longer fit an address that moved.
+      const moved =
+        data.city !== existing.city || (data.area || null) !== existing.area;
+
       const [updated] = await db
         .update(address)
         .set({
@@ -6635,6 +6705,7 @@ const mutations = {
           phone: data.phone,
           address: data.address,
           city: data.city,
+          ...(moved ? { division: null, district: null, upazila: null } : {}),
           area: data.area || null,
           postalCode: data.postalCode || null,
           lat: data.lat || null,
@@ -6760,6 +6831,110 @@ const mutations = {
           whatsapp: input.whatsapp || null,
         });
       }
+
+      return { success: true };
+    }),
+
+  /** Save the consumer's one-page profile: details and addresses together */
+  saveMyProfile: protectedProcedure
+    .route({
+      method: "POST",
+      path: "/customer/profile/save",
+      tags: ["Customer"],
+      summary: "Save customer details and addresses",
+    })
+    .input(myProfileSchema)
+    .handler(async ({ context, input }) => {
+      const userId = context.session.user.id;
+
+      await db.transaction(async (tx) => {
+        // Two saves at once would each add an address to the same empty tab.
+        const [person] = await tx
+          .select({ name: user.name, phoneNumber: user.phoneNumber })
+          .from(user)
+          .where(eq(user.id, userId))
+          .for("update");
+        const saved = await tx.query.userProfile.findFirst({
+          where: eq(userProfile.userId, userId),
+        });
+        const contact = {
+          recipientName: input.ownerName,
+          phone: input.phoneNumber,
+        };
+
+        const details = {
+          ownerName: input.ownerName,
+          phoneNumber: input.phoneNumber,
+          whatsapp: input.whatsapp,
+        };
+        await tx
+          .insert(userProfile)
+          .values({ userId, ...details })
+          .onConflictDoUpdate({ target: userProfile.userId, set: details });
+
+        // Addresses saved for the person follow their new name and phone; one
+        // saved for somebody else keeps its own.
+        const oldName = saved?.ownerName || person?.name;
+        const oldPhone = saved?.phoneNumber || person?.phoneNumber;
+        if (oldName && oldPhone) {
+          await tx
+            .update(address)
+            .set(contact)
+            .where(
+              and(
+                eq(address.userId, userId),
+                eq(address.recipientName, oldName),
+                eq(address.phone, oldPhone),
+              ),
+            );
+        }
+
+        const rows = await tx.query.address.findMany({
+          where: eq(address.userId, userId),
+        });
+        const tabs = pickProfileAddresses(rows);
+        let hasDefault = rows.some((row) => row.isDefault);
+
+        for (const { slot, isDefault, ...data } of input.addresses) {
+          const existing = tabs[slot];
+          const city = data.district || existing?.city;
+          if (!city) {
+            throw new ORPCError("BAD_REQUEST", {
+              message: "Choose the district of the address",
+            });
+          }
+          const makeDefault = isDefault || !hasDefault;
+          if (makeDefault) {
+            await tx
+              .update(address)
+              .set({ isDefault: false })
+              .where(eq(address.userId, userId));
+            hasDefault = true;
+          }
+          const values = {
+            ...contact,
+            label: PROFILE_ADDRESS_LABELS[slot],
+            address: data.address,
+            city,
+            division: data.division || null,
+            district: data.district || null,
+            upazila: data.upazila || null,
+            area: data.area || null,
+            postalCode: data.postalCode || null,
+            lat: data.lat || null,
+            lng: data.lng || null,
+            ...(makeDefault ? { isDefault: true } : {}),
+          };
+          if (existing) {
+            await tx
+              .update(address)
+              .set({ ...values, updatedAt: new Date() })
+              .where(eq(address.id, existing.id));
+          } else {
+            await tx.insert(address).values({ userId, ...values });
+          }
+        }
+      });
 
       return { success: true };
     }),

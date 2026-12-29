@@ -33,7 +33,7 @@ export function SidebarMenu() {
       label: "My Orders History",
       href: "/account/orders",
     },
-    { icon: User, label: "My Profile", href: "/account/security" },
+    { icon: User, label: "My Profile", href: "/account/profile" },
     {
       icon: MessageSquare,
       label: "My Request Item",

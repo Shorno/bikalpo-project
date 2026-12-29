@@ -23,7 +23,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { pinAddressText } from "@/lib/profile-address";
 import { cn } from "@/lib/utils";
 
 const AddressPicker = dynamic(
@@ -63,6 +71,13 @@ export type CheckoutPromotion = {
   onClear: () => void;
 };
 
+/** The buyer's saved addresses; the picked one fills the form. */
+export type CheckoutSavedAddresses = {
+  options: Array<{ id: string; label: string }>;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+};
+
 /**
  * The client's checkout page (Check out.pdf, 2026-12-21), the same for a
  * consumer buying from a retailer and a business buying from a wholesaler:
@@ -78,6 +93,7 @@ export function CheckoutView({
   actions,
   totals,
   delivery,
+  savedAddresses,
   promotion,
   payee,
   updating,
@@ -101,6 +117,7 @@ export function CheckoutView({
     onChange: (on: boolean) => void;
     canSwitch: boolean;
   };
+  savedAddresses?: CheckoutSavedAddresses;
   promotion?: CheckoutPromotion;
   /** "retailer" or "wholesaler"; left out when nothing is paid here. */
   payee?: "retailer" | "wholesaler";
@@ -148,6 +165,33 @@ export function CheckoutView({
             <h2 className="text-sm font-semibold">
               {delivered ? "Delivery address and contact" : "Contact"}
             </h2>
+            {delivered && savedAddresses && savedAddresses.options.length > 1 ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="checkout-saved-address">Deliver to</Label>
+                <Select
+                  value={savedAddresses.selectedId ?? undefined}
+                  onValueChange={savedAddresses.onSelect}
+                >
+                  <SelectTrigger
+                    id="checkout-saved-address"
+                    className="w-full min-w-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
+                  >
+                    <SelectValue placeholder="Choose a saved address" />
+                  </SelectTrigger>
+                  <SelectContent
+                    position="popper"
+                    surface="plain"
+                    className="max-w-(--radix-select-trigger-width)"
+                  >
+                    {savedAddresses.options.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="checkout-name">Full name *</Label>
@@ -198,19 +242,16 @@ export function CheckoutView({
             </div>
             {delivered ? (
               <AddressPicker
+                key={savedAddresses?.selectedId ?? "new"}
                 lat={form.lat}
                 lng={form.lng}
-                autoLocate
+                // A saved address without a pin is not where the buyer is now.
+                autoLocate={!savedAddresses?.selectedId}
                 hint="Or tap the map to set your location"
                 height="clamp(220px, 30vw, 300px)"
                 onLocationChange={(lat, lng) => onForm({ lat, lng })}
                 onAddressResolved={(resolved) => {
-                  const built =
-                    resolved.fullAddress ||
-                    [resolved.road, resolved.area, resolved.district]
-                      .filter(Boolean)
-                      .join(", ") ||
-                    resolved.displayName.split(",").slice(0, 3).join(",");
+                  const built = pinAddressText(resolved);
                   const untouched =
                     !typedAddress.current.trim() ||
                     typedAddress.current === pinnedAddress.current;

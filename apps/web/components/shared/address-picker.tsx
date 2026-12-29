@@ -137,6 +137,15 @@ export function AddressPicker({
     /** GPS was refused and nothing was picked since. */
     const refusedRef = useRef(false);
 
+    // A slow answer must not reach a form that moved on to another address.
+    const closedRef = useRef(false);
+    useEffect(() => {
+        closedRef.current = false;
+        return () => {
+            closedRef.current = true;
+        };
+    }, []);
+
     // Only mount after client-side hydration
     useEffect(() => {
         setIsMounted(true);
@@ -169,7 +178,7 @@ export function AddressPicker({
             setIsResolving(true);
             setAddressLabel("Resolving address...");
             const resolved = await reverseGeocode(pickLat, pickLng);
-            if (pickRef.current !== pick) return;
+            if (pickRef.current !== pick || closedRef.current) return;
             setIsResolving(false);
 
             if (resolved) {
@@ -203,7 +212,7 @@ export function AddressPicker({
                     navigator.geolocation,
                 );
                 // The buyer picked a place while GPS was still looking.
-                if (pickRef.current !== pickBefore) return;
+                if (pickRef.current !== pickBefore || closedRef.current) return;
                 if (!isInBangladesh(coords.latitude, coords.longitude)) {
                     say(
                         "Your location appears to be outside Bangladesh. If you use a VPN, turn it off, or search for your address.",

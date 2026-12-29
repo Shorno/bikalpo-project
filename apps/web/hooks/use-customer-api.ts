@@ -170,13 +170,13 @@ export function useCartQuery(enabled = true) {
 }
 
 /** Customer profile */
-export function useProfile() {
-  return useQuery(orpc.customer.getProfile.queryOptions());
+export function useProfile(enabled = true) {
+  return useQuery(orpc.customer.getProfile.queryOptions({ enabled }));
 }
 
 /** Customer addresses */
-export function useMyAddresses() {
-  return useQuery(orpc.customer.getMyAddresses.queryOptions());
+export function useMyAddresses(enabled = true) {
+  return useQuery(orpc.customer.getMyAddresses.queryOptions({ enabled }));
 }
 
 /** Active announcements */
@@ -363,6 +363,22 @@ export function useUpdateProfile() {
     onSuccess: () => {
       toast.success("Profile updated");
       qc.invalidateQueries({ queryKey: orpc.customer.getProfile.key() });
+    },
+    onError: (err) => toast.error(err.message),
+  });
+}
+
+/** Save the one-page profile; done once the saved values are loaded again */
+export function useSaveMyProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    ...orpc.customer.saveMyProfile.mutationOptions(),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: orpc.customer.getProfile.key() }),
+        qc.invalidateQueries({ queryKey: orpc.customer.getMyAddresses.key() }),
+      ]);
+      toast.success("Profile updated");
     },
     onError: (err) => toast.error(err.message),
   });

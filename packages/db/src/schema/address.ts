@@ -21,6 +21,10 @@ export const address = pgTable(
         phone: text("phone").notNull(),
         address: text("address").notNull(),
         city: text("city").notNull(),
+        /** Empty on older addresses, which only have a `city`. */
+        division: text("division"),
+        district: text("district"),
+        upazila: text("upazila"),
         area: text("area"),
         postalCode: text("postal_code"),
         /** Geocoded latitude */
