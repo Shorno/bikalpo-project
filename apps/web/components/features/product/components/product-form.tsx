@@ -116,6 +116,7 @@ import {
   VISIBILITY_HELP,
 } from "./product-rules-grid";
 import type { ProductWithRelations } from "./product-columns";
+import { AddedBrandLinks, findAddedBrands } from "./added-brand-links";
 import {
   SearchCreateCombobox,
   type SearchCreateOption,
@@ -141,6 +142,19 @@ export type VariantPriceSettings = {
 };
 
 /** A saved brand configuration with its selected variant options */
+/** What the Product Name search knows about a name that already exists. */
+type CoreNameState = { isActive?: boolean; creatorSource?: string };
+
+/** Admin adds brands to switched-on names of the Product Catalog. */
+function canTakeAdminBrand(core: CoreNameState) {
+  return core.isActive !== false && core.creatorSource === "admin";
+}
+
+function coreNameNote(core: CoreNameState) {
+  if (core.isActive === false) return "Turned off";
+  return canTakeAdminBrand(core) ? "Add your brand" : "Waiting for approval";
+}
+
 type BrandConfig = {
   brandId: number;
   brandName: string;
@@ -349,6 +363,8 @@ export default function ProductForm({
   const [newCoreProductName, setNewCoreProductName] = useState<string | null>(
     null,
   );
+  // A brand word kept in the new name ("Fresh Milk").
+  const [keepBrandInName, setKeepBrandInName] = useState(false);
   const isStructureLocked =
     structureLocked && isEdit && selectedCoreProductId !== null;
   const [initializedCoreProductId, setInitializedCoreProductId] = useState<
@@ -494,8 +510,8 @@ export default function ProductForm({
   });
   const coreProductsData = coreProductsQuery.data;
   const coreProducts = coreProductsData?.coreProducts ?? [];
-  // Every product name, whatever the category: names are unique across the
-  // platform, so a match anywhere is shown as taken (client 2026-12-08).
+  // Every product name, whatever the category: a name is saved once on the
+  // platform (client 2026-12-08), and picking it adds a brand to it.
   const allProductNamesQuery = useQuery({
     ...orpc.adminCoreProduct.getAll.queryOptions({ input: {} }),
     enabled: !usesExternalEditAdapter && !isEdit && !isCoreIdentityLocked,
@@ -661,6 +677,27 @@ export default function ProductForm({
     ...((activeCoreProduct as any)?.configuredBrandIds ?? []),
     ...brandConfigs.map((bc) => bc.brandId),
   ]);
+  // The brands this product already has, with the product each one opens.
+  const addedBrands = (
+    ((activeCoreProduct as any)?.configuredBrandProducts ?? []) as Array<{
+      brandId: number;
+      productId: number;
+    }>
+  ).flatMap(({ brandId, productId }) => {
+    const brand = allBrands.find((row: any) => row.id === brandId);
+    return brand
+      ? [
+          {
+            id: brandId,
+            name: brand.name as string,
+            href: `/dashboard/admin/products/${productId}/edit`,
+          },
+        ]
+      : [];
+  });
+  const activeBrandNames = allBrands
+    .filter((brand: any) => brand.isActive !== false)
+    .map((brand: any) => brand.name as string);
   const availableBrands = allBrands.filter(
     (b: any) => b.isActive !== false && !configuredBrandIds.has(b.id),
   );
@@ -983,6 +1020,10 @@ export default function ProductForm({
           !isStructureLocked && newCoreProductName
             ? newCoreProductName
             : undefined,
+        keepBrandInName:
+          !isStructureLocked && newCoreProductName && keepBrandInName
+            ? true
+            : undefined,
         brandIds: isStructureLocked
           ? undefined
           : brandIds.length > 0
@@ -1073,7 +1114,12 @@ export default function ProductForm({
       setSelectedSubCategoryId(cp.subCategoryId ?? null);
       form.setFieldValue("name", cp.name);
       form.setFieldValue("slug", cp.slug);
-      form.setFieldValue("image", cp.image);
+      // A built-in placeholder picture can't be saved: leave it empty, so
+      // the form asks for an upload.
+      form.setFieldValue(
+        "image",
+        /^https?:\/\//.test(cp.image ?? "") ? cp.image : "",
+      );
       form.setFieldValue("categoryId", cp.categoryId);
       form.setFieldValue("subCategoryId", cp.subCategoryId ?? undefined);
       form.setFieldValue("coreProductId", cp.id);
@@ -1128,7 +1174,16 @@ export default function ProductForm({
     }
   };
 
-  const handleCoreProductCreate = (name: string) => {
+  /** An existing product name: this product adds a brand to it. */
+  const handleCoreProductSelect = (id: number) => {
+    const core = allProductNames.find((row: any) => row.id === id);
+    if (core) applyCoreProductToForm(core);
+  };
+
+  const handleCoreProductCreate = (
+    name: string,
+    options?: { keepBrandInName: boolean },
+  ) => {
     if (!selectedCategory) return false;
 
     const normalizedName = name.trim();
@@ -1140,6 +1195,7 @@ export default function ProductForm({
 
     setSelectedCoreProductId(null);
     setNewCoreProductName(normalizedName);
+    setKeepBrandInName(options?.keepBrandInName ?? false);
     setBrandConfigs([]);
     setActiveBrandId(null);
     setCollapsedBrandIds(new Set());
@@ -1398,7 +1454,7 @@ export default function ProductForm({
     ? "Type, Category, Sub category and Product Name."
     : isCoreIdentityLocked
       ? "This product is based on the selected product."
-      : "Type, Category, Sub category and a new, unique Product Name.";
+      : "Write only what the product is, like LPG Cylinder. Pick its brand below.";
 
   return (
     <div className="@container/product-form min-h-screen bg-muted/30">
@@ -1619,15 +1675,22 @@ export default function ProductForm({
                         />
                       </Field>
 
-                      {/* Product Name: typed, unique across the platform.
-                          Existing names show as taken and can't be picked
-                          (client 2026-12-08). */}
+                      {/* Product Name: typed without the brand. An existing
+                          name can be picked to add another brand to it
+                          (user 2026-12-29). */}
                       <Field>
                         <FieldLabel>Product Name *</FieldLabel>
                         <SearchCreateCombobox
                           key={`${selectedCategory ?? "none"}-${selectedSubCategoryId ?? "all"}`}
                           noun="product name"
-                          existing="hint"
+                          existing="reuse"
+                          brandNames={activeBrandNames}
+                          optionNote={(option) =>
+                            coreNameNote(option as CoreNameState)
+                          }
+                          optionDisabled={(option) =>
+                            !canTakeAdminBrand(option as CoreNameState)
+                          }
                           maxLength={CATALOG_NAME_LIMITS.productName}
                           options={allProductNames}
                           selected={
@@ -1637,6 +1700,7 @@ export default function ProductForm({
                           }
                           disabled={!selectedCategory}
                           disabledLabel="Select a category first"
+                          onSelect={handleCoreProductSelect}
                           onCreate={handleCoreProductCreate}
                         />
                       </Field>
@@ -1819,6 +1883,11 @@ export default function ProductForm({
                                     .includes(brandSearch.toLowerCase()),
                               );
                               if (filtered.length === 0) {
+                                if (
+                                  findAddedBrands(addedBrands, brandSearch)
+                                    .length
+                                )
+                                  return null;
                                 return (
                                   <div className="text-center py-8 text-sm text-muted-foreground">
                                     {availableBrands.length === 0
@@ -1857,6 +1926,10 @@ export default function ProductForm({
                                 </button>
                               ));
                             })()}
+                            <AddedBrandLinks
+                              brands={addedBrands}
+                              search={brandSearch}
+                            />
                           </div>
                         </div>
                       </DialogContent>

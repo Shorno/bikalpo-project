@@ -51,7 +51,10 @@ import {
 import { getAdminProductInsights } from "./helpers/admin-product-insights";
 import { loadAdminCatalogProductDetail } from "./helpers/catalog-product-detail";
 import { globalCatalogOnly } from "./helpers/catalog-owner";
-import { assertCatalogNameLength } from "./helpers/catalog-name-limits";
+import {
+  assertCatalogNameLength,
+  assertNoBrandInName,
+} from "./helpers/catalog-name-limits";
 import { assignCoreProductCode } from "./helpers/core-catalog-code";
 import { catalogProductCode } from "./helpers/generate-sku";
 import { withProductCodes } from "./helpers/product-codes";
@@ -116,6 +119,8 @@ const createProductSchema = z.object({
   // === New fields for Core Identity-driven flow ===
   coreProductId: z.number().int().optional().nullable(),
   newCoreProductName: z.string().trim().min(1).max(150).optional(),
+  /** The person kept a brand word in the new name ("Fresh Milk"). */
+  keepBrandInName: z.boolean().optional(),
   shortDescription: z.string().optional().nullable(),
   videoUrl: z.string().optional().nullable(),
   // Behavior settings
@@ -171,7 +176,7 @@ const createProductSchema = z.object({
 });
 
 const updateProductSchema = createProductSchema
-  .omit({ newCoreProductName: true })
+  .omit({ newCoreProductName: true, keepBrandInName: true })
   .extend({
     id: z.number(),
   });
@@ -318,6 +323,15 @@ export const productRouter = {
       }
       if (newCoreProductName) {
         assertCatalogNameLength("productName", newCoreProductName);
+        const brandNames = await db.query.brand.findMany({
+          where: and(eq(brandTable.isActive, true), globalCatalogOnly(brandTable)),
+          columns: { name: true },
+        });
+        assertNoBrandInName(
+          newCoreProductName,
+          brandNames.map((row) => row.name),
+          input.keepBrandInName,
+        );
       }
       if (requestedCoreProductId && newCoreProductName) {
         throw new ORPCError("BAD_REQUEST", {
@@ -420,7 +434,7 @@ export const productRouter = {
           });
           if (duplicateCore) {
             throw new ORPCError("CONFLICT", {
-              message: `A product named "${duplicateCore.name}" already exists. Product names must be unique.`,
+              message: `"${duplicateCore.name}" already exists. Choose it in Product Name to add your brand to it.`,
             });
           }
 
@@ -520,7 +534,7 @@ export const productRouter = {
             )
             .filter((name): name is string => Boolean(name));
           throw new ORPCError("CONFLICT", {
-            message: `A product already exists for ${duplicateBrandNames.join(", ")} under this core identity. Choose another brand or edit the existing product.`,
+            message: `${duplicateBrandNames.join(", ")} ${core.name} already exists. Open that product to add a size, or choose another brand.`,
           });
         }
 

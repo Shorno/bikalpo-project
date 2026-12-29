@@ -43,6 +43,8 @@ export type StoreIdentityDraft = {
   categoryId: number | null;
   subCategoryId: number | null;
   name: string;
+  /** The seller kept a brand word in the name ("Fresh Milk"). */
+  keepBrandInName: boolean;
 };
 
 function errorMessage(error: unknown, fallback: string) {
@@ -52,9 +54,9 @@ function errorMessage(error: unknown, fallback: string) {
 /**
  * The seller's Type / Category / Sub category / Product Name pickers, laid
  * out like admin Create Product. Type and Category are select-only; Sub
- * category is search-or-add. Product Name is typed and must be new: names
- * already on the platform show as "In your store" or "Already exists" and
- * can't be picked (client 2026-12-08).
+ * category is search-or-add. Product Name is typed without the brand; a name
+ * that already exists opens that product, where the seller adds a brand to
+ * it (user 2026-12-29).
  *
  * With `onDraftChange` (Create Product) a new name is only kept on the page,
  * like admin Create Product, and saved together with the product. Without it
@@ -66,6 +68,7 @@ export function StoreIdentityPicker({
   initial,
   onCoreProductChosen,
   onDraftChange,
+  brandNames,
   createSubCategory,
   createCoreProduct,
 }: {
@@ -73,6 +76,8 @@ export function StoreIdentityPicker({
   initial?: StoreIdentitySelection;
   onCoreProductChosen?: (coreProductId: number) => void;
   onDraftChange?: (draft: StoreIdentityDraft) => void;
+  /** Brands to look for in a new Product Name. */
+  brandNames?: readonly string[];
   createSubCategory: (input: {
     categoryId: number;
     name: string;
@@ -81,10 +86,12 @@ export function StoreIdentityPicker({
     categoryId: number;
     subCategoryId: number | null;
     name: string;
+    keepBrandInName?: boolean;
   }) => Promise<{ id: number; name: string }>;
 }) {
   const isDraft = Boolean(onDraftChange);
   const [draftName, setDraftName] = useState("");
+  const [keepBrandInName, setKeepBrandInName] = useState(false);
   const [typeId, setTypeId] = useState<number | null>(initial?.typeId ?? null);
   const [categoryId, setCategoryId] = useState<number | null>(
     initial?.categoryId ?? null,
@@ -115,23 +122,34 @@ export function StoreIdentityPicker({
   // Every name the store can see, whatever the category: names are unique
   // across the platform.
   const coreProducts = options?.coreProducts ?? [];
-  const inStoreIds = new Set(
-    coreProducts.filter((core) => core.inStore).map((core) => core.id),
-  );
   const selectedCore =
     coreProducts.find((core) => core.id === coreProductId) ??
     (addedCore?.id === coreProductId ? addedCore : undefined);
 
   const chooseCore = (id: number) => {
-    setCoreProductId(id);
+    // Create Product leaves for the existing product's Add page instead.
+    if (!isDraft) setCoreProductId(id);
     onCoreProductChosen?.(id);
   };
 
   // Names are unique across the platform, so a draft name survives a
   // change of Type, Category or Sub category.
   useEffect(() => {
-    onDraftChange?.({ typeId, categoryId, subCategoryId, name: draftName });
-  }, [onDraftChange, typeId, categoryId, subCategoryId, draftName]);
+    onDraftChange?.({
+      typeId,
+      categoryId,
+      subCategoryId,
+      name: draftName,
+      keepBrandInName,
+    });
+  }, [
+    onDraftChange,
+    typeId,
+    categoryId,
+    subCategoryId,
+    draftName,
+    keepBrandInName,
+  ]);
 
   const chooseSubCategory = (id: number | null) => {
     setSubCategoryId(id);
@@ -156,11 +174,15 @@ export function StoreIdentityPicker({
     }
   };
 
-  const addCoreProduct = async (rawName: string) => {
+  const addCoreProduct = async (
+    rawName: string,
+    nameOptions?: { keepBrandInName: boolean },
+  ) => {
     const name = rawName.trim().replace(/\s+/g, " ");
     if (!categoryId || name.length < 2 || creatingCore) return false;
     if (isDraft) {
       setDraftName(name);
+      setKeepBrandInName(nameOptions?.keepBrandInName ?? false);
       return true;
     }
     setCreatingCore(true);
@@ -169,6 +191,7 @@ export function StoreIdentityPicker({
         categoryId,
         subCategoryId,
         name,
+        keepBrandInName: nameOptions?.keepBrandInName,
       });
       setAddedCore({ id: created.id, name: created.name });
       toast.success(`${created.name} added. Only your store sees it.`);
@@ -262,11 +285,9 @@ export function StoreIdentityPicker({
               : `core-${categoryId ?? "none"}-${subCategoryId ?? "all"}`
           }
           noun="product name"
-          existing="hint"
+          existing="reuse"
           maxLength={CATALOG_NAME_LIMITS.productName}
-          optionNote={(core) =>
-            inStoreIds.has(core.id) ? "In your store" : "Already exists"
-          }
+          brandNames={brandNames}
           options={coreProducts}
           selected={
             isDraft
@@ -278,6 +299,7 @@ export function StoreIdentityPicker({
           disabled={!categoryId}
           disabledLabel="Select a category first"
           creating={creatingCore}
+          onSelect={chooseCore}
           onCreate={addCoreProduct}
         />
       </Field>

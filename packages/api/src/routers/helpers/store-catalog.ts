@@ -13,7 +13,10 @@ import {
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { assertCatalogNameLength } from "./catalog-name-limits";
+import {
+  assertCatalogNameLength,
+  assertNoBrandInName,
+} from "./catalog-name-limits";
 import {
   type CatalogOwner,
   coreVisibleToOwner,
@@ -216,6 +219,8 @@ export const createStoreCoreProductInput = z.object({
   categoryId: z.number().int().positive(),
   subCategoryId: z.number().int().positive().nullish(),
   name: z.string().trim().min(2).max(150),
+  /** The person kept a brand word in the name ("Fresh Milk"). */
+  keepBrandInName: z.boolean().optional(),
 });
 
 function catalogSlug(value: string) {
@@ -365,8 +370,8 @@ export async function createStoreSubCategory(
  * product (like store brands and sizes) that only this store sees.
  *
  * Product names are unique across the platform (client 2026-12-08), so an
- * existing name is refused; a catalog product is added from the Product
- * Catalog instead. The one reuse: a name this store added earlier but never
+ * existing name is not created again: the page opens that product so the
+ * store adds its brand to it. The one reuse: a name this store added earlier but never
  * set up, so an abandoned Create Product doesn't lock the store out of it.
  */
 export async function createStoreCoreProduct(
@@ -381,6 +386,15 @@ export async function createStoreCoreProduct(
     });
   }
   assertCatalogNameLength("productName", name);
+  const brandNames = await db.query.brand.findMany({
+    where: and(eq(brand.isActive, true), visibleToOwner(brand, owner)),
+    columns: { name: true },
+  });
+  assertNoBrandInName(
+    name,
+    brandNames.map((row) => row.name),
+    input.keepBrandInName,
+  );
   await assertActiveCategory(input.categoryId);
   const subCategoryId = input.subCategoryId ?? null;
   if (subCategoryId) {
@@ -430,9 +444,10 @@ export async function createStoreCoreProduct(
     }
     throw new ORPCError("CONFLICT", {
       message:
-        sameName.creatorSource === "admin"
-          ? `"${sameName.name}" is already in the Product Catalog. Add it from there, or use another name.`
-          : `A product named "${sameName.name}" already exists. Product names must be unique.`,
+        sameName.creatorSource === "admin" ||
+        sameName.createdById === owner.ownerId
+          ? `"${sameName.name}" already exists. Choose it in Product Name to add your brand to it.`
+          : `Another store added "${sameName.name}" and admin has not approved it yet. Once it is approved, you can add your brand to it.`,
     });
   }
 

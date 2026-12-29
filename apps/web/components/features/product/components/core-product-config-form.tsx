@@ -69,6 +69,7 @@ import {
   coreProductConfigSchema,
 } from "@/schema/core-product-config.schema";
 import { orpc } from "@/utils/orpc";
+import { AddedBrandLinks, findAddedBrands } from "./added-brand-links";
 import {
   AddVariantDialog,
   type NewVariantDefinition,
@@ -1045,6 +1046,16 @@ export default function CoreProductConfigForm({
               left.name.localeCompare(right.name)
             );
           });
+        // One brand per save: brands already added open their own product.
+        const addedBrands = isSingleMode
+          ? existingBrands.map((brand) => ({
+              id: brand.brandId,
+              name: brand.brandName,
+              href: adapter
+                ? adapter.productEditHref(brand.productId)
+                : `${PRODUCTS_BASE}/${brand.productId}/edit`,
+            }))
+          : [];
         const pendingDeactivations = isSingleMode
           ? []
           : existingBrands.filter(
@@ -1794,13 +1805,15 @@ export default function CoreProductConfigForm({
                           </button>
                         );
                       })
-                    ) : (
+                    ) : findAddedBrands(addedBrands, brandSearch).length >
+                      0 ? null : (
                       <p className="py-8 text-center text-sm text-muted-foreground">
                         {brandSearch.trim().length >= 2
                           ? "No other matching brands."
                           : "No matching brands are available. Type a name to create one."}
                       </p>
                     )}
+                    <AddedBrandLinks brands={addedBrands} search={brandSearch} />
                   </div>
                 </div>
               </DialogContent>

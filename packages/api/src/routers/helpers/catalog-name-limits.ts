@@ -1,4 +1,8 @@
 import {
+  brandInNameMessage,
+  findBrandInName,
+} from "@bikalpo-project/db/brand-in-name";
+import {
   type CatalogNameKind,
   catalogNameLengthError,
 } from "@bikalpo-project/db/catalog-name-limits";
@@ -16,4 +20,21 @@ export function assertCatalogNameLength(
 ) {
   const message = catalogNameLengthError(kind, name, savedName);
   if (message) throw new ORPCError("BAD_REQUEST", { message });
+}
+
+/**
+ * Asks to take a brand out of a new product name: the brand is picked on its
+ * own and the system puts it in front (user 2026-12-29). `confirmed` is the
+ * person's "Keep" for a brand that is also an ordinary word ("Fresh Milk").
+ */
+export function assertNoBrandInName(
+  name: string,
+  brandNames: readonly string[],
+  confirmed: boolean | undefined,
+) {
+  if (confirmed) return;
+  const found = findBrandInName(name, brandNames);
+  if (found) {
+    throw new ORPCError("BAD_REQUEST", { message: brandInNameMessage(found) });
+  }
 }

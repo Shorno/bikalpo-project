@@ -27,6 +27,7 @@ export function storeIdentityApi(kind: StoreKind) {
           categoryId: number;
           subCategoryId: number | null;
           name: string;
+          keepBrandInName?: boolean;
         }) => api.createShopCoreProduct.call(input),
         draftConfiguration: (input: {
           categoryId: number | null;
@@ -43,6 +44,7 @@ export function storeIdentityApi(kind: StoreKind) {
           categoryId: number;
           subCategoryId: number | null;
           name: string;
+          keepBrandInName?: boolean;
         }) => api.createWarehouseCoreProduct.call(input),
         draftConfiguration: (input: {
           categoryId: number | null;
@@ -58,10 +60,16 @@ export function storeIdentityApi(kind: StoreKind) {
 export function StoreCatalogIdentity({
   kind,
   onDraftChange,
+  onExistingChosen,
+  brandNames,
 }: {
   kind: StoreKind;
   /** Create Product: keep a new name on the page until the product saves. */
   onDraftChange?: (draft: StoreIdentityDraft) => void;
+  /** A Product Name that already exists: add a brand to that product. */
+  onExistingChosen?: (coreProductId: number) => void;
+  /** Brands to look for in a new Product Name. */
+  brandNames?: readonly string[];
 }) {
   const queryClient = useQueryClient();
   const api = storeIdentityApi(kind);
@@ -83,6 +91,8 @@ export function StoreCatalogIdentity({
     <StoreIdentityPicker
       options={optionsQuery.data}
       onDraftChange={onDraftChange}
+      onCoreProductChosen={onExistingChosen}
+      brandNames={brandNames}
       createSubCategory={async (input) => {
         const result = await api.createSubCategory(input);
         await queryClient.invalidateQueries({ queryKey: api.queryKey });

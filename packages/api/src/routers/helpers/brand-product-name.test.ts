@@ -24,3 +24,23 @@ test("a name that only begins with the same letters still gets the brand", () =>
 test("no brand keeps the display name", () => {
   assert.equal(brandProductName(null, " LPG Cylinder "), "LPG Cylinder");
 });
+
+test("the same brand spelled another way is not written twice", () => {
+  assert.equal(
+    brandProductName("Bashundhara", "Bashundara LPG Cylinder"),
+    "Bashundhara LPG Cylinder",
+  );
+  assert.equal(
+    brandProductName("TotalGaz", "Total Gaz LPG Cylinder"),
+    "TotalGaz LPG Cylinder",
+  );
+  assert.equal(
+    brandProductName("Bashundhara", "LPG Cylinder Bashundhara"),
+    "Bashundhara LPG Cylinder",
+  );
+});
+
+test("another brand's name or an ordinary word stays", () => {
+  assert.equal(brandProductName("PRAN", "Fresh Milk"), "PRAN Fresh Milk");
+  assert.equal(brandProductName("Fresh", "Fresh Milk"), "Fresh Milk");
+});

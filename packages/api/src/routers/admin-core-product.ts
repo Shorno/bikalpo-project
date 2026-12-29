@@ -124,6 +124,7 @@ export const adminCoreProductRouter = {
       const [configRows, activeBrands] = await Promise.all([
         db
           .select({
+            productId: product.id,
             coreProductId: product.coreProductId,
             brandId: product.brandId,
           })
@@ -139,26 +140,32 @@ export const adminCoreProductRouter = {
           columns: { id: true },
         }),
       ]);
-      const configuredBrandsByCore = new Map<number, Set<number>>();
+      // Brand → its admin product, so Create Product can open the product
+      // a brand already has instead of adding it twice.
+      const configuredBrandsByCore = new Map<number, Map<number, number>>();
       for (const row of configRows) {
         if (row.coreProductId == null || row.brandId == null) continue;
         const configured =
-          configuredBrandsByCore.get(row.coreProductId) ?? new Set<number>();
-        configured.add(row.brandId);
+          configuredBrandsByCore.get(row.coreProductId) ??
+          new Map<number, number>();
+        configured.set(row.brandId, row.productId);
         configuredBrandsByCore.set(row.coreProductId, configured);
       }
       const activeBrandIds = activeBrands.map((row) => row.id);
 
       const coreProducts = results.map((cp) => {
-        const configuredBrandIds = [
-          ...(configuredBrandsByCore.get(cp.id) ?? new Set<number>()),
-        ];
+        const brandProducts =
+          configuredBrandsByCore.get(cp.id) ?? new Map<number, number>();
+        const configuredBrandIds = [...brandProducts.keys()];
         return {
           ...cp,
           // "Configured" = at least one admin product exists (any status),
           // which is the true source of truth for the listing action.
           hasConfiguration: configuredBrandIds.length > 0,
           configuredBrandIds,
+          configuredBrandProducts: [...brandProducts].map(
+            ([brandId, productId]) => ({ brandId, productId }),
+          ),
           configuredBrandCount: configuredBrandIds.length,
           addableBrandCount: countAddableBrands(
             activeBrandIds,
@@ -295,13 +302,22 @@ export const adminCoreProductRouter = {
         a.name.localeCompare(b.name),
       );
 
+      // Only admin's own products take a brand: a seller's Bashundhara must
+      // not stop admin from adding Bashundhara.
+      const adminBrandProducts = configuredProducts.flatMap((row) =>
+        row.creatorSource === "admin" && row.brandId != null
+          ? [{ brandId: row.brandId, productId: row.id }]
+          : [],
+      );
+
       return {
         coreProduct: {
           ...result,
           hasConfiguration: Boolean(existingProduct),
           configuredProducts,
           configuredBrands,
-          configuredBrandIds: configuredBrands.map((brand) => brand.id),
+          configuredBrandIds: adminBrandProducts.map((row) => row.brandId),
+          configuredBrandProducts: adminBrandProducts,
           variantOptions,
           packVariantCount: variantOptions.filter(
             (option) => option.variantType === "pack",

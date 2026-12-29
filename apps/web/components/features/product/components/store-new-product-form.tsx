@@ -21,6 +21,7 @@ const EMPTY_DRAFT: StoreIdentityDraft = {
   categoryId: null,
   subCategoryId: null,
   name: "",
+  keepBrandInName: false,
 };
 
 function slugOf(value: string) {
@@ -56,7 +57,7 @@ function configureStoreProduct(
 
 /**
  * Retailer and wholesaler Create Product: one page, like admin Create
- * Product (client 2026-12-08). Type, Category, Sub category and a new
+ * Product (client 2026-12-08). Type, Category, Sub category and
  * Product Name sit at the top of the full form; the name is only saved,
  * store-only, when the product is saved.
  */
@@ -99,6 +100,9 @@ export function StoreNewProductForm({
   });
 
   const data = draftQuery.data as any;
+  const brandNames = ((data?.options?.brands ?? []) as { name: string }[]).map(
+    (row) => row.name,
+  );
   const configuration = useMemo(
     () =>
       data
@@ -116,7 +120,8 @@ export function StoreNewProductForm({
       current.typeId === next.typeId &&
       current.categoryId === next.categoryId &&
       current.subCategoryId === next.subCategoryId &&
-      current.name === next.name
+      current.name === next.name &&
+      current.keepBrandInName === next.keepBrandInName
         ? current
         : next,
     );
@@ -138,6 +143,7 @@ export function StoreNewProductForm({
       categoryId: draft.categoryId,
       subCategoryId: draft.subCategoryId,
       name: draft.name,
+      keepBrandInName: draft.keepBrandInName,
     });
     savedCore.current = {
       id: result.coreProduct.id,
@@ -169,10 +175,15 @@ export function StoreNewProductForm({
         lpgVariantTable: true,
         heading: { crumb: "New product", title: draft.name || "New product" },
         identityDescription:
-          "Type, Category, Sub category and a new, unique Product Name.",
+          "Write only what the product is, like LPG Cylinder. Pick its brand below.",
         brandsUnavailableReason,
         renderIdentity: () => (
-          <StoreCatalogIdentity kind={kind} onDraftChange={onDraftChange} />
+          <StoreCatalogIdentity
+            kind={kind}
+            onDraftChange={onDraftChange}
+            onExistingChosen={(id) => router.push(`${catalogUrl}/add/${id}`)}
+            brandNames={brandNames}
+          />
         ),
         onConfigure: async (values) => {
           const coreProductId = await saveProductName();

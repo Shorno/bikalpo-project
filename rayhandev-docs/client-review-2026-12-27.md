@@ -41,6 +41,8 @@ Suggested fix: use distance only, so no areas have to be drawn first; require th
 
 ### Item 5: the brand name question (Shorno promised Rony an answer)
 
+**Built 2026-12-29**, see [changes-2026-12-29-product-name-brand](changes-2026-12-29-product-name-brand/README.md). It replaces the suggestion here: Rony's product is a second copy of "LPG Cylinder", so renaming it is not possible ([product-name-and-brand.md](product-name-and-brand.md)). The clean-up of that copy is still open.
+
 One product name can already hold many brands. "LPG Cylinder" (04010101) gives "Omera LPG Cylinder", "Fresh LPG Cylinder", "Bashundhara LPG Cylinder" and so on. A second "LPG Cylinder" is not needed.
 
 Suggested answer: keep the rule, and write only "LPG Cylinder" as the name, never the brand. Also show a warning when a typed name contains a brand name or something close to it, and correct Rony's one product.
@@ -101,7 +103,7 @@ The live landing page has only **one** product today, so the new rows will look 
 1. Open order distance: **5 km or 10 km**? The meeting spoke of 5 km; the system uses 10.
 2. Home page search: in the meeting he wanted one like To-Let; the PDF shows none on the page, only behind the + at the bottom of the phone. (Suggested: put it on the banner, product name + category.)
 3. Order page buttons: View Invoice, Payment and Cancel/Issue are in his doc, but on 23 December he asked for no payment information. Which ones? (Suggested: View Invoice, and Cancel while the shop has not accepted.)
-4. Brand names: is the suggested answer under item 5 fine?
+4. What price should Bashundhara have under "LPG Cylinder"? The wrong copy shows 2,200 for 12 KG.
 
 ## Said in the meeting, nothing to do
 
