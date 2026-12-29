@@ -7,6 +7,7 @@ import { PublicProductsGrid } from "@/components/features/products/public-produc
 import { CustomerPreviewBanner } from "@/components/storefront/customer-preview-banner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isCustomerStorefrontPreview } from "@/lib/customer-storefront-preview";
+import { getActiveCategories } from "@/lib/public-data";
 
 interface ProductsPageProps {
   searchParams: Promise<{
@@ -37,26 +38,17 @@ export default async function ProductsPage({
     <div className="min-h-screen bg-[oklch(0.985_0.004_260)]">
       {previewMode && <CustomerPreviewBanner />}
       <div className="site-container px-4 py-8 sm:px-6 md:py-12 lg:px-8">
-        <header className="border-b border-border pb-8">
-          <p className="text-xs font-semibold tracking-[0.16em] text-primary uppercase">
-            Public catalog
-          </p>
-          <div className="mt-3 flex flex-col justify-between gap-6 md:flex-row md:items-end">
-            <div className="max-w-2xl">
-              <h1 className="text-3xl font-semibold tracking-[-0.03em] text-foreground md:text-4xl">
-                Products
-              </h1>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground md:text-base">
-                Search the active catalog and narrow results by category or
-                brand.
-              </p>
-            </div>
+        <header className="border-b border-border pb-6">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center md:gap-6">
+            <h1 className="text-3xl font-semibold tracking-[-0.03em] text-foreground md:text-4xl">
+              Products
+            </h1>
 
-            <div className="w-full md:max-w-md">
+            <div className="w-full md:max-w-xl">
               <Suspense
                 fallback={<Skeleton className="h-10 w-full rounded-md" />}
               >
-                <ProductSearch />
+                <CatalogSearch />
               </Suspense>
             </div>
           </div>
@@ -80,6 +72,15 @@ export default async function ProductsPage({
         </div>
       </div>
     </div>
+  );
+}
+
+async function CatalogSearch() {
+  const categories = await getActiveCategories(600);
+  return (
+    <ProductSearch
+      categories={categories.map(({ slug, name }) => ({ slug, name }))}
+    />
   );
 }
 

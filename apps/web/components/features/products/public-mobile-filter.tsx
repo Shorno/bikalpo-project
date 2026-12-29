@@ -2,7 +2,6 @@
 
 import type { Brand, Category, SubCategory } from "@bikalpo-project/db/schema";
 import { Filter, X } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useState } from "react";
 import {
@@ -29,7 +28,6 @@ interface PublicMobileFilterProps {
   categories: Category[];
   subCategories: SubCategory[];
   brands?: Brand[];
-  currentCategorySlug?: string;
 }
 
 // Define parsers for all filter states
@@ -37,15 +35,14 @@ const filterParsers = {
   category: parseAsString,
   subcategory: parseAsString,
   brand: parseAsString,
+  page: parseAsString,
 };
 
 export function PublicMobileFilter({
   categories,
   subCategories,
   brands = [],
-  currentCategorySlug,
 }: PublicMobileFilterProps) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
 
   // Use useQueryStates for batched updates
@@ -53,17 +50,8 @@ export function PublicMobileFilter({
     shallow: false,
   });
 
-  const handleCategoryChange = (value: string) => {
-    const slug = value === "all" || value === "" ? null : value;
-
-    if (currentCategorySlug) {
-      const params = new URLSearchParams(window.location.search);
-      if (slug) params.set("category", slug);
-      else params.delete("category");
-      router.push(`/products?${params.toString()}`);
-    } else {
-      setFilters({ category: slug, subcategory: null });
-    }
+  const handleCategoryChange = (slug: string) => {
+    setFilters({ category: slug || null, subcategory: null, page: null });
   };
 
   const handleMultiSelectChange = (
@@ -79,7 +67,10 @@ export function PublicMobileFilter({
     } else {
       newValues = values.filter((v) => v !== slug);
     }
-    setFilters({ [key]: newValues.length > 0 ? newValues.join(",") : null });
+    setFilters({
+      [key]: newValues.length > 0 ? newValues.join(",") : null,
+      page: null,
+    });
   };
 
   const clearAllFilters = () => {
@@ -87,6 +78,7 @@ export function PublicMobileFilter({
       category: null,
       subcategory: null,
       brand: null,
+      page: null,
     });
   };
 
@@ -152,7 +144,7 @@ export function PublicMobileFilter({
             className="w-full"
           >
             {/* Categories */}
-            {!currentCategorySlug && categories.length > 0 && (
+            {categories.length > 0 && (
               <AccordionItem value="category" className="border-b">
                 <AccordionTrigger className="px-4 py-2.5 text-sm font-medium hover:no-underline hover:bg-gray-50/50">
                   <div className="flex items-center gap-2">

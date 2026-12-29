@@ -72,7 +72,6 @@ export async function PublicProductsGrid({
           categories={categories}
           subCategories={subCategories}
           brands={brands}
-          currentCategorySlug={searchParams.category}
         />
       </div>
 

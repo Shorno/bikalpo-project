@@ -16,14 +16,12 @@ interface PublicProductsSortProps {
   categories?: Category[];
   subCategories?: SubCategory[];
   brands?: Brand[];
-  currentCategorySlug?: string;
 }
 
 export function PublicProductsSort({
   categories = [],
   subCategories = [],
   brands = [],
-  currentCategorySlug,
 }: PublicProductsSortProps) {
   const [sort, setSort] = useQueryState("sort", { shallow: false });
 
@@ -41,7 +39,6 @@ export function PublicProductsSort({
           categories={categories}
           subCategories={subCategories}
           brands={brands}
-          currentCategorySlug={currentCategorySlug}
         />
       </div>
 

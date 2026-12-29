@@ -23,7 +23,6 @@ export async function PublicProductsFilter({
       categories={categories}
       subCategories={subCategories}
       brands={brands}
-      currentCategorySlug={categorySlug}
     />
   );
 }

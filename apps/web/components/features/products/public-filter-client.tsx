@@ -2,7 +2,6 @@
 
 import type { Brand, Category, SubCategory } from "@bikalpo-project/db/schema";
 import { Filter, X } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
 import {
   Accordion,
@@ -18,7 +17,6 @@ interface PublicFilterClientProps {
   categories: Category[];
   subCategories: SubCategory[];
   brands: Brand[];
-  currentCategorySlug?: string;
 }
 
 // Define parsers for all filter states
@@ -26,33 +24,21 @@ const filterParsers = {
   category: parseAsString,
   subcategory: parseAsString,
   brand: parseAsString,
+  page: parseAsString,
 };
 
 export function PublicFilterClient({
   categories,
   subCategories,
   brands,
-  currentCategorySlug,
 }: PublicFilterClientProps) {
-  const router = useRouter();
-
   // Use useQueryStates for batched updates
   const [filters, setFilters] = useQueryStates(filterParsers, {
     shallow: false,
   });
 
-  const handleCategoryChange = (val: string) => {
-    const slug = val === "all" || val === "" ? null : val;
-
-    if (currentCategorySlug) {
-      const params = new URLSearchParams(window.location.search);
-      if (slug) params.set("category", slug);
-      else params.delete("category");
-
-      router.push(`/products?${params.toString()}`);
-    } else {
-      setFilters({ category: slug });
-    }
+  const handleCategoryChange = (slug: string) => {
+    setFilters({ category: slug || null, subcategory: null, page: null });
   };
 
   const handleMultiSelectChange = (
@@ -70,7 +56,10 @@ export function PublicFilterClient({
       newValues = values.filter((v) => v !== slug);
     }
 
-    setFilters({ [key]: newValues.length > 0 ? newValues.join(",") : null });
+    setFilters({
+      [key]: newValues.length > 0 ? newValues.join(",") : null,
+      page: null,
+    });
   };
 
   const clearAllFilters = () => {
@@ -79,6 +68,7 @@ export function PublicFilterClient({
       category: null,
       subcategory: null,
       brand: null,
+      page: null,
     });
   };
 
@@ -118,7 +108,7 @@ export function PublicFilterClient({
         className="w-full"
       >
         {/* Categories */}
-        {!currentCategorySlug && categories.length > 0 && (
+        {categories.length > 0 && (
           <AccordionItem value="category" className="border-b">
             <AccordionTrigger className="px-4 py-2.5 text-sm font-medium hover:no-underline hover:bg-gray-50/50">
               <div className="flex items-center gap-2">
