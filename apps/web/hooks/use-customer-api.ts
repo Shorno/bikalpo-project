@@ -251,7 +251,7 @@ export function usePlaceOrder() {
       qc.invalidateQueries({ queryKey: orpc.customer.getMyOrders.key() });
       qc.invalidateQueries({ queryKey: orpc.customer.getActiveOrder.key() });
     },
-    onError: (err) => toast.error(err.message),
+    // The checkout page shows the error itself.
   });
 }
 
@@ -585,7 +585,7 @@ export function usePlaceOpenOrder() {
         queryKey: orpc.customer.getOpenOrderHistory.key(),
       });
     },
-    onError: (err) => toast.error(err.message),
+    // The checkout page shows the error itself.
   });
 }
 

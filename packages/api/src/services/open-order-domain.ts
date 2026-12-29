@@ -1,6 +1,18 @@
 export type OfferDiscountType = "fixed" | "percentage";
 
+/** How far from the buyer's pin an open order reaches shops. */
 export const OPEN_ORDER_RADIUS_KM = 10;
+
+export function isWithinOpenOrderRadius(distanceKm: number): boolean {
+  return Number.isFinite(distanceKm) && distanceKm <= OPEN_ORDER_RADIUS_KM;
+}
+
+/** Tells the buyer whether the place or the stock is the problem. */
+export function noRetailerMessage(shopsInRange: number): string {
+  return shopsInRange === 0
+    ? `No shop within ${OPEN_ORDER_RADIUS_KM} km of your pin takes open orders yet. Check that the pin is on your place. Your cart has been kept.`
+    : `No shop within ${OPEN_ORDER_RADIUS_KM} km has every item in full right now. Your cart has been kept: lower a quantity or try again later.`;
+}
 
 export interface OfferLineInput {
   quantity: number;
@@ -51,8 +63,6 @@ export interface EligibleRetailerInput {
   requestedItems: CatalogQuantity[];
   inventory: CatalogInventoryQuantity[];
   distanceKm: number;
-  retailerAreaIds: number[];
-  consumerAreaId: number;
 }
 
 export interface RetailerInventorySource {
@@ -170,13 +180,7 @@ export function isOpenOrderFulfillmentStatus(status: string): boolean {
 }
 
 export function isEligibleRetailer(input: EligibleRetailerInput): boolean {
-  if (
-    !Number.isFinite(input.distanceKm) ||
-    input.distanceKm > OPEN_ORDER_RADIUS_KM ||
-    !input.retailerAreaIds.includes(input.consumerAreaId)
-  ) {
-    return false;
-  }
+  if (!isWithinOpenOrderRadius(input.distanceKm)) return false;
 
   const requested = new Map<number, number>();
   for (const item of input.requestedItems) {

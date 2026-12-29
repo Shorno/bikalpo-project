@@ -9,16 +9,14 @@ import {
   orderItem,
   product,
   productVariant,
-  sellerAreaMapping,
   user,
 } from "@bikalpo-project/db/schema";
 import { haversineDistance } from "@bikalpo-project/db/spatial-helpers";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
-import { findAreasForPoint } from "./location-service";
 import {
   calculateOfferTotals,
   isRetailerInventorySource,
-  OPEN_ORDER_RADIUS_KM,
+  isWithinOpenOrderRadius,
   type OfferDiscountType,
 } from "./open-order-domain";
 import { isOpenOrderDeadlineAfter } from "./open-order-deadline";
@@ -70,7 +68,6 @@ export interface EligibleSeller {
   shopId: string;
   shopName: string;
   distanceKm: number;
-  areaId: number;
   matchedInventory: MatchedInventory[];
 }
 
@@ -84,19 +81,16 @@ export interface PersistedOpenOrderItem {
 
 type DatabaseClient = typeof db | any;
 
+/**
+ * Approved shops near the buyer's pin that hold every requested item in full.
+ * Only the distance decides who is near: no delivery area has to be set up.
+ */
 export async function findEligibleSellers(
   consumerLat: number,
   consumerLng: number,
   requestedItems: CartItemForOpenOrder[],
-  selectedAreaId?: number,
-): Promise<EligibleSeller[]> {
-  const pointAreas = await findAreasForPoint(consumerLat, consumerLng);
-  const areaIds = selectedAreaId
-    ? pointAreas.some((entry) => entry.areaId === selectedAreaId)
-      ? [selectedAreaId]
-      : []
-    : pointAreas.map((entry) => entry.areaId);
-  if (areaIds.length === 0 || requestedItems.length === 0) return [];
+): Promise<{ sellers: EligibleSeller[]; shopsInRange: number }> {
+  if (requestedItems.length === 0) return { sellers: [], shopsInRange: 0 };
 
   const required = new Map<
     number,
@@ -129,60 +123,51 @@ export async function findEligibleSellers(
         eq(user.banned, false),
       ),
     );
-  const locatedShops = shops.filter((shop) => shop.shopLat && shop.shopLng);
-  if (locatedShops.length === 0) return [];
-
-  const shopIds = locatedShops.map((shop) => shop.id);
-  const [areaMappings, stock] = await Promise.all([
-    db
-      .select({
-        sellerId: sellerAreaMapping.sellerId,
-        areaId: sellerAreaMapping.areaId,
-      })
-      .from(sellerAreaMapping)
-      .where(
-        and(
-          inArray(sellerAreaMapping.sellerId, shopIds),
-          inArray(sellerAreaMapping.areaId, areaIds),
-          eq(sellerAreaMapping.isActive, true),
-        ),
+  const nearbyShops = shops
+    .filter((shop) => shop.shopLat && shop.shopLng)
+    .map((shop) => ({
+      ...shop,
+      distanceKm: haversineDistance(
+        consumerLat,
+        consumerLng,
+        Number(shop.shopLat),
+        Number(shop.shopLng),
       ),
-    db
-      .select({
-        inventoryId: inventory.id,
-        inventoryOwnerId: inventory.ownerId,
-        inventoryOwnerType: inventory.ownerType,
-        shopId: inventory.ownerId,
-        retailerVariantId: inventory.variantId,
-        catalogVariantId: productVariant.catalogVariantId,
-        availableQty: inventory.availableQty,
-        retailPrice: inventory.retailPrice,
-        productCreatorSource: product.creatorSource,
-        productOwnerId: product.createdById,
-        productStatus: product.status,
-        variantActive: productVariant.isActive,
-        variantType: productVariant.variantType,
-        exchangeEnabled: productVariant.exchangeEnabled,
-        exchangeCreditAmount: productVariant.exchangeCreditAmount,
-      })
-      .from(inventory)
-      .innerJoin(productVariant, eq(productVariant.id, inventory.variantId))
-      .innerJoin(product, eq(product.id, productVariant.productId))
-      .where(
-        and(
-          eq(inventory.ownerType, "shop"),
-          inArray(inventory.ownerId, shopIds),
-          inArray(productVariant.catalogVariantId, catalogVariantIds),
-          eq(productVariant.isActive, true),
-        ),
-      ),
-  ]);
+    }))
+    .filter((shop) => isWithinOpenOrderRadius(shop.distanceKm));
+  if (nearbyShops.length === 0) return { sellers: [], shopsInRange: 0 };
 
-  const areaByShop = new Map<string, number>();
-  for (const mapping of areaMappings) {
-    if (!areaByShop.has(mapping.sellerId))
-      areaByShop.set(mapping.sellerId, mapping.areaId);
-  }
+  const shopIds = nearbyShops.map((shop) => shop.id);
+  const stock = await db
+    .select({
+      inventoryId: inventory.id,
+      inventoryOwnerId: inventory.ownerId,
+      inventoryOwnerType: inventory.ownerType,
+      shopId: inventory.ownerId,
+      retailerVariantId: inventory.variantId,
+      catalogVariantId: productVariant.catalogVariantId,
+      availableQty: inventory.availableQty,
+      retailPrice: inventory.retailPrice,
+      productCreatorSource: product.creatorSource,
+      productOwnerId: product.createdById,
+      productStatus: product.status,
+      variantActive: productVariant.isActive,
+      variantType: productVariant.variantType,
+      exchangeEnabled: productVariant.exchangeEnabled,
+      exchangeCreditAmount: productVariant.exchangeCreditAmount,
+    })
+    .from(inventory)
+    .innerJoin(productVariant, eq(productVariant.id, inventory.variantId))
+    .innerJoin(product, eq(product.id, productVariant.productId))
+    .where(
+      and(
+        eq(inventory.ownerType, "shop"),
+        inArray(inventory.ownerId, shopIds),
+        inArray(productVariant.catalogVariantId, catalogVariantIds),
+        eq(productVariant.isActive, true),
+      ),
+    );
+
   const stockByShop = new Map<string, MatchedInventory[]>();
   for (const row of stock) {
     if (
@@ -214,18 +199,7 @@ export async function findEligibleSellers(
   }
 
   const eligible: EligibleSeller[] = [];
-  for (const shop of locatedShops) {
-    const areaId = areaByShop.get(shop.id);
-    if (!areaId) continue;
-    const distanceKm = haversineDistance(
-      consumerLat,
-      consumerLng,
-      Number(shop.shopLat),
-      Number(shop.shopLng),
-    );
-    if (!Number.isFinite(distanceKm) || distanceKm > OPEN_ORDER_RADIUS_KM)
-      continue;
-
+  for (const shop of nearbyShops) {
     const candidateRows = stockByShop.get(shop.id) ?? [];
     const matchedInventory: MatchedInventory[] = [];
     for (const [catalogVariantId, requirement] of required) {
@@ -256,13 +230,15 @@ export async function findEligibleSellers(
     eligible.push({
       shopId: shop.id,
       shopName: shop.shopName ?? shop.name,
-      distanceKm: Math.round(distanceKm * 100) / 100,
-      areaId,
+      distanceKm: Math.round(shop.distanceKm * 100) / 100,
       matchedInventory,
     });
   }
 
-  return eligible.sort((left, right) => left.distanceKm - right.distanceKm);
+  return {
+    sellers: eligible.sort((left, right) => left.distanceKm - right.distanceKm),
+    shopsInRange: nearbyShops.length,
+  };
 }
 
 export async function createOffersForOrder(

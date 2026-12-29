@@ -101,6 +101,7 @@ import {
 import {
   getOpenOrderStage,
   isOpenOrderFulfillmentStatus,
+  noRetailerMessage,
   resolveCartTransition,
   sortComparableOffers,
 } from "../services/open-order-domain";
@@ -6949,8 +6950,8 @@ const openOrderEndpoints = {
     .input(z.object({ shippingInfo: shippingInfoSchema }))
     .handler(async ({ context, input }) => {
       const userId = context.session.user.id;
-      const lat = Number(input.shippingInfo.lat);
-      const lng = Number(input.shippingInfo.lng);
+      const lat = Number.parseFloat(input.shippingInfo.lat ?? "");
+      const lng = Number.parseFloat(input.shippingInfo.lng ?? "");
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
         throw new ORPCError("BAD_REQUEST", {
           message: "Pin a valid delivery location before requesting offers.",
@@ -7049,16 +7050,14 @@ const openOrderEndpoints = {
       );
 
       const areaFields = await computeOrderAreaFields(lat, lng);
-      const sellers = await findEligibleSellers(
+      const { sellers, shopsInRange } = await findEligibleSellers(
         lat,
         lng,
         requestedItems,
-        areaFields.consumerAreaId ?? undefined,
       );
       if (sellers.length === 0) {
         throw new ORPCError("BAD_REQUEST", {
-          message:
-            "No nearby retailer currently has every requested variant in full. Your cart has been kept—adjust quantities or try again later.",
+          message: noRetailerMessage(shopsInRange),
         });
       }
 

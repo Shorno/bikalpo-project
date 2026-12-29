@@ -5,6 +5,7 @@ import {
   getOpenOrderStage,
   isEligibleRetailer,
   isRetailerInventorySource,
+  noRetailerMessage,
   OPEN_ORDER_RADIUS_KM,
   planStockHoldTransition,
   resolveCartTransition,
@@ -254,8 +255,6 @@ test("eligible retailers match every exact catalog variant and full quantity", (
         { catalogVariantId: 22, availableQty: 5 },
       ],
       distanceKm: 9.99,
-      retailerAreaIds: [7],
-      consumerAreaId: 7,
     }),
     true,
   );
@@ -267,8 +266,6 @@ test("eligible retailers match every exact catalog variant and full quantity", (
         { catalogVariantId: 22, availableQty: 5 },
       ],
       distanceKm: 2,
-      retailerAreaIds: [7],
-      consumerAreaId: 7,
     }),
     false,
   );
@@ -280,8 +277,6 @@ test("eligible retailers match every exact catalog variant and full quantity", (
         { catalogVariantId: 23, availableQty: 5 },
       ],
       distanceKm: 2,
-      retailerAreaIds: [7],
-      consumerAreaId: 7,
     }),
     false,
   );
@@ -293,19 +288,15 @@ test("eligible retailers match every exact catalog variant and full quantity", (
         { catalogVariantId: 11, availableQty: 1 },
       ],
       distanceKm: 2,
-      retailerAreaIds: [7],
-      consumerAreaId: 7,
     }),
     false,
   );
 });
 
-test("retailer eligibility enforces the ten kilometre radius and service area", () => {
+test("retailer eligibility depends on the ten kilometre radius, not on an area", () => {
   const base = {
     requestedItems: [{ catalogVariantId: 11, quantity: 1 }],
     inventory: [{ catalogVariantId: 11, availableQty: 1 }],
-    retailerAreaIds: [7],
-    consumerAreaId: 7,
   };
 
   assert.equal(
@@ -320,9 +311,14 @@ test("retailer eligibility enforces the ten kilometre radius and service area", 
     false,
   );
   assert.equal(
-    isEligibleRetailer({ ...base, distanceKm: 2, consumerAreaId: 9 }),
+    isEligibleRetailer({ ...base, distanceKm: Number.NaN }),
     false,
   );
+});
+
+test("the buyer learns whether the place or the stock is the problem", () => {
+  assert.match(noRetailerMessage(0), /Check that the pin/);
+  assert.match(noRetailerMessage(2), /every item in full/);
 });
 
 test("comparable offers sort by total, delivery charge, then distance", () => {
