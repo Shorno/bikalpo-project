@@ -1080,7 +1080,7 @@ export function PropertyRegistrationWizard() {
             </div>
           ) : null}
 
-          <div className="sticky bottom-0 z-10 -mx-5 -mb-5 mt-7 border-t border-border bg-card px-5 py-4 sm:static sm:mx-0 sm:mb-0 sm:px-0 sm:pb-0">
+          <div className="sticky bottom-(--phone-bar,0px) z-10 -mx-5 -mb-5 mt-7 border-t border-border bg-card px-5 py-4 sm:static sm:mx-0 sm:mb-0 sm:px-0 sm:pb-0">
             <div className="flex gap-3">
               {currentStep > 1 ? (
                 <Button

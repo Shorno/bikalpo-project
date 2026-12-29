@@ -90,6 +90,8 @@ export function ProductSearch({ categories = [] }: ProductSearchProps) {
             className={`absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground ${hasCategories ? "max-sm:hidden" : ""}`}
           />
           <Input
+            // Another search on the site can change the words from outside.
+            key={search}
             ref={inputRef}
             name="search"
             type="text"

@@ -12,14 +12,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
 const ALL_CATEGORIES = "all";
 
-/** The search on the home page banner. It opens the Products page. */
+/** The search on the home page banner and behind the phone's +. */
 export function HomeProductSearch({
   categories,
+  onSearch,
+  className,
 }: {
   categories: { slug: string; name: string }[];
+  onSearch?: () => void;
+  className?: string;
 }) {
   const router = useRouter();
   const [category, setCategory] = useState(ALL_CATEGORIES);
@@ -32,13 +37,17 @@ export function HomeProductSearch({
       query.set("search", words.trim());
     }
     if (category !== ALL_CATEGORIES) query.set("category", category);
+    onSearch?.();
     router.push(query.size ? `/products?${query}` : "/products");
   };
 
   return (
     <form
       onSubmit={handleSubmit}
-      className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-2 shadow-lg sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto] sm:p-2.5"
+      className={cn(
+        "grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-2 shadow-lg sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto] sm:p-2.5",
+        className,
+      )}
     >
       <Input
         name="search"

@@ -11,9 +11,9 @@ import {
 } from "@/lib/customer-storefront-preview";
 import { cn } from "@/lib/utils";
 import { CartButton } from "./cart-button";
-import { MobileMenu } from "./mobile-menu";
 import styles from "./public-header.module.css";
 import { publicNavigationLinks } from "./public-navigation";
+import { SiteMenu } from "./site-menu";
 import { UserDropdown } from "./user-dropdown";
 
 /**
@@ -29,8 +29,8 @@ export function PublicHeader() {
     <header className={`${styles.header} sticky top-0 z-50`}>
       <div className="site-container px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center gap-2 sm:gap-5">
-          <div className={`${styles.actions} md:hidden`}>
-            <MobileMenu previewMode={previewMode} />
+          <div className={styles.actions}>
+            <SiteMenu previewMode={previewMode} />
           </div>
 
           <Link
@@ -69,7 +69,8 @@ export function PublicHeader() {
               )}
             </div>
             <div
-              className={`${styles.actions} [&_a]:bg-white [&_a]:font-semibold [&_button]:bg-white [&_button]:font-semibold`}
+              // On a phone the bar at the bottom has the profile.
+              className={`${styles.actions} max-md:in-data-phone-bar:hidden [&_a]:bg-white [&_a]:font-semibold [&_button]:bg-white [&_button]:font-semibold`}
             >
               <UserDropdown />
             </div>

@@ -456,7 +456,7 @@ function LoadedUnitForm({
         requirePhotos={!unit}
       />
 
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-card px-4 py-4 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
+      <div className="sticky bottom-(--phone-bar,0px) z-10 -mx-4 border-t border-border bg-card px-4 py-4 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
         <div className="flex justify-end gap-3">
           <Button
             type="button"

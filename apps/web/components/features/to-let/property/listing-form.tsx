@@ -1219,7 +1219,7 @@ function LoadedListingForm({
         </div>
       ) : null}
 
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-card px-4 py-4 sm:static sm:mx-0 sm:rounded-lg sm:border sm:px-5">
+      <div className="sticky bottom-(--phone-bar,0px) z-10 -mx-4 border-t border-border bg-card px-4 py-4 sm:static sm:mx-0 sm:rounded-lg sm:border sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {currentStep > 1 ? (
             <Button
@@ -1484,7 +1484,7 @@ function LoadedNewListingWizard({ property }: { property: ToLetPropertyView }) {
         </div>
       </FormSection>
 
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-card px-4 py-4 sm:static sm:mx-0 sm:rounded-lg sm:border sm:px-5">
+      <div className="sticky bottom-(--phone-bar,0px) z-10 -mx-4 border-t border-border bg-card px-4 py-4 sm:static sm:mx-0 sm:rounded-lg sm:border sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="outline" asChild>
             <Link href={`/account/to-let/properties/${property.propertyCode}`}>
