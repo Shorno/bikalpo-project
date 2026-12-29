@@ -1,11 +1,24 @@
 "use client";
 
-import { Crosshair, Loader2, MapPin } from "lucide-react";
+import { Crosshair, Loader2, MapPin, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+    type BarikoiPlace,
+    useBarikoiAutocomplete,
+} from "@/hooks/use-barikoi-autocomplete";
+import {
+    getCurrentPositionWithFallback,
+    getGeolocationErrorMessage,
+    getInexactLocationMessage,
+    isInBangladesh,
+} from "@/lib/browser-geolocation";
 
 /** Resolved address from reverse geocoding */
 export interface ResolvedAddress {
+    /** Set for a searched place, whose address is already complete */
+    fullAddress?: string;
     /** Full formatted address */
     displayName: string;
     /** Road / house number */
@@ -106,7 +119,18 @@ export function AddressPicker({
     >(null);
     const [addressLabel, setAddressLabel] = useState<string>("");
     const [flyTarget, setFlyTarget] = useState<[number, number] | null>(null);
-    const pickedRef = useRef(false);
+    const [note, setNote] = useState<{ text: string; isError: boolean } | null>(
+        null,
+    );
+    const [searchText, setSearchText] = useState("");
+    const {
+        suggestions,
+        isLoading: isSearching,
+        search,
+        clearSuggestions,
+    } = useBarikoiAutocomplete();
+    /** Counts the picks, so a slow answer never replaces a newer pick. */
+    const pickRef = useRef(0);
 
     // Only mount after client-side hydration
     useEffect(() => {
@@ -128,7 +152,10 @@ export function AddressPicker({
     const handleLocationPick = useCallback(
         async (pickLat: number, pickLng: number) => {
             if (disabled) return;
-            pickedRef.current = true;
+            pickRef.current += 1;
+            const pick = pickRef.current;
+            setNote(null);
+            setIsLocating(false);
             setMarkerPosition([pickLat, pickLng]);
             onLocationChange(pickLat.toFixed(6), pickLng.toFixed(6));
 
@@ -136,6 +163,7 @@ export function AddressPicker({
             setIsResolving(true);
             setAddressLabel("Resolving address...");
             const resolved = await reverseGeocode(pickLat, pickLng);
+            if (pickRef.current !== pick) return;
             setIsResolving(false);
 
             if (resolved) {
@@ -152,57 +180,67 @@ export function AddressPicker({
         [disabled, onLocationChange, onAddressResolved],
     );
 
-    /** `quiet` is the automatic try on opening: a refusal needs no message. */
-    const handleGeolocation = useCallback((quiet = false) => {
-        if (!navigator.geolocation) {
-            if (!quiet) alert("Geolocation is not supported by your browser");
-            return;
-        }
+    /** `quiet` is the automatic try on opening: its message is not an error. */
+    const handleGeolocation = useCallback(
+        async (quiet = false) => {
+            const say = (text: string) => setNote({ text, isError: !quiet });
+            if (!navigator.geolocation) {
+                say("This browser cannot find your location. Search for your address.");
+                return;
+            }
 
-        setIsLocating(true);
-        navigator.geolocation.getCurrentPosition(
-            (position) => {
-                const { latitude, longitude } = position.coords;
-
-                // Bangladesh bounding box check
-                const inBangladesh =
-                    latitude >= 20.5 &&
-                    latitude <= 26.7 &&
-                    longitude >= 87.9 &&
-                    longitude <= 92.7;
-
-                if (!inBangladesh) {
-                    if (!quiet) {
-                        alert(
-                            "GPS returned a location outside Bangladesh. This can happen with VPN/proxy. Please click the map to pin your location instead.",
-                        );
-                    }
-                    setIsLocating(false);
-                    return;
-                }
+            setNote(null);
+            setIsLocating(true);
+            const pickBefore = pickRef.current;
+            try {
+                const { coords } = await getCurrentPositionWithFallback(
+                    navigator.geolocation,
+                );
                 // The buyer picked a place while GPS was still looking.
-                if (quiet && pickedRef.current) {
-                    setIsLocating(false);
+                if (pickRef.current !== pickBefore) return;
+                if (!isInBangladesh(coords.latitude, coords.longitude)) {
+                    say(
+                        "Your location appears to be outside Bangladesh. If you use a VPN, turn it off, or search for your address.",
+                    );
                     return;
                 }
+                const inexact = getInexactLocationMessage(coords.accuracy);
+                setFlyTarget([coords.latitude, coords.longitude]);
+                void handleLocationPick(coords.latitude, coords.longitude);
+                if (inexact) setNote({ text: inexact, isError: false });
+            } catch (error) {
+                if (pickRef.current !== pickBefore) return;
+                say(getGeolocationErrorMessage(error, "your address"));
+            } finally {
+                setIsLocating(false);
+            }
+        },
+        [handleLocationPick],
+    );
 
-                setMarkerPosition([latitude, longitude]);
-                setFlyTarget([latitude, longitude]);
-                setIsLocating(false);
-                handleLocationPick(latitude, longitude);
-            },
-            (error) => {
-                if (!quiet) {
-                    console.error("Geolocation error:", error);
-                    alert(
-                        "Could not get your location. Please allow location access or pick on the map.",
-                    );
-                }
-                setIsLocating(false);
-            },
-            { enableHighAccuracy: true, timeout: 10000 },
-        );
-    }, [handleLocationPick]);
+    /** A place chosen from the search already has its address. */
+    const handlePlacePick = (place: BarikoiPlace) => {
+        pickRef.current += 1;
+        setNote(null);
+        setIsResolving(false);
+        setIsLocating(false);
+        setSearchText("");
+        clearSuggestions();
+        setMarkerPosition([place.latitude, place.longitude]);
+        setFlyTarget([place.latitude, place.longitude]);
+        setAddressLabel(place.address);
+        onLocationChange(place.latitude.toFixed(6), place.longitude.toFixed(6));
+        onAddressResolved?.({
+            fullAddress: place.address,
+            displayName: place.address,
+            road: "",
+            area: place.area,
+            city: place.city,
+            postalCode: place.postCode ? String(place.postCode) : "",
+            district: "",
+            state: "",
+        });
+    };
 
     // The current location is picked on opening; the pin can then be moved
     // (client 2026-12-21).
@@ -218,6 +256,52 @@ export function AddressPicker({
 
     return (
         <div className="space-y-2">
+            {disabled ? null : (
+                <div className="relative">
+                    <Search
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                    />
+                    <Input
+                        aria-label="Search for your address"
+                        autoComplete="off"
+                        placeholder="Search for your address"
+                        className="px-9"
+                        value={searchText}
+                        onChange={(event) => {
+                            setSearchText(event.target.value);
+                            search(event.target.value);
+                        }}
+                        onKeyDown={(event) => {
+                            // Enter must not send the form around the map.
+                            if (event.key === "Enter") {
+                                event.preventDefault();
+                                if (suggestions[0]) handlePlacePick(suggestions[0]);
+                            }
+                            if (event.key === "Escape") clearSuggestions();
+                        }}
+                    />
+                    {isSearching ? (
+                        <Loader2 className="absolute top-1/2 right-3 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                    ) : null}
+                    {searchText && suggestions.length > 0 ? (
+                        <ul className="absolute z-20 mt-1 max-h-60 w-full divide-y overflow-y-auto rounded-md border bg-popover shadow-md">
+                            {suggestions.map((place) => (
+                                <li key={place.id}>
+                                    <button
+                                        type="button"
+                                        className="w-full px-3 py-2.5 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                                        onClick={() => handlePlacePick(place)}
+                                    >
+                                        {place.address}
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : null}
+                </div>
+            )}
+
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-sm text-muted-foreground min-w-0">
                     <MapPin className="h-3.5 w-3.5 shrink-0" />
@@ -246,6 +330,20 @@ export function AddressPicker({
                     {isLocating ? "Locating..." : "Use GPS"}
                 </Button>
             </div>
+
+            {note ? (
+                <p
+                    data-slot="location-note"
+                    role={note.isError ? "alert" : "status"}
+                    className={
+                        note.isError
+                            ? "text-sm text-destructive"
+                            : "text-sm text-muted-foreground"
+                    }
+                >
+                    {note.text}
+                </p>
+            ) : null}
 
             <div
                 className="relative z-0 overflow-hidden rounded-lg border"

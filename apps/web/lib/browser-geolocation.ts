@@ -53,15 +53,42 @@ export async function getCurrentPositionWithFallback(
   return requestCurrentPosition(geolocation, FALLBACK_OPTIONS);
 }
 
-export function getGeolocationErrorMessage(error: unknown) {
+/** Bangladesh's outer borders; a VPN often reports a place outside them. */
+export function isInBangladesh(latitude: number, longitude: number) {
+  return (
+    latitude >= 20.5 &&
+    latitude <= 26.7 &&
+    longitude >= 87.9 &&
+    longitude <= 92.7
+  );
+}
+
+/**
+ * A computer without GPS guesses its place from the network and can be
+ * kilometres off. Null when the position is exact enough to use as it is.
+ */
+export function getInexactLocationMessage(accuracyMetres: number) {
+  if (!(accuracyMetres > 200)) return null;
+  const distance =
+    accuracyMetres < 1000
+      ? `${Math.round(accuracyMetres / 100) * 100} m`
+      : `${Math.round(accuracyMetres / 1000)} km`;
+  return `This location can be off by about ${distance}. Move the pin to your exact place.`;
+}
+
+/** `searchFor` is what the page's search box looks up. */
+export function getGeolocationErrorMessage(
+  error: unknown,
+  searchFor = "the business address",
+) {
   switch (getErrorCode(error)) {
     case PERMISSION_DENIED:
-      return "Location access is blocked for this site. Allow it in your browser settings or search for the business address.";
+      return `Location access is blocked for this site. Allow it in your browser settings or search for ${searchFor}.`;
     case POSITION_UNAVAILABLE:
-      return "Your device could not determine its current location. Check Windows Location Services or search for the business address.";
+      return `Your device could not determine its current location. Check that location is turned on, or search for ${searchFor}.`;
     case TIMEOUT:
-      return "Finding your current location took too long. Try again or search for the business address.";
+      return `Finding your current location took too long. Try again or search for ${searchFor}.`;
     default:
-      return "We could not get your current location. Try again or search for the business address.";
+      return `We could not get your current location. Try again or search for ${searchFor}.`;
   }
 }

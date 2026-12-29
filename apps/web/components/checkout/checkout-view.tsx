@@ -201,11 +201,12 @@ export function CheckoutView({
                 lat={form.lat}
                 lng={form.lng}
                 autoLocate
-                hint="Tap the map to set your location"
+                hint="Or tap the map to set your location"
                 height="clamp(220px, 30vw, 300px)"
                 onLocationChange={(lat, lng) => onForm({ lat, lng })}
                 onAddressResolved={(resolved) => {
                   const built =
+                    resolved.fullAddress ||
                     [resolved.road, resolved.area, resolved.district]
                       .filter(Boolean)
                       .join(", ") ||

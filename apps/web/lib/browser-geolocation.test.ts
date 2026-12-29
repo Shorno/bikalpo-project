@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   getCurrentPositionWithFallback,
   getGeolocationErrorMessage,
+  getInexactLocationMessage,
 } from "./browser-geolocation";
 
 function geolocationError(code: number): GeolocationPositionError {
@@ -90,5 +91,21 @@ test("reports unavailable and timeout errors without blaming permission", () => 
   assert.doesNotMatch(
     getGeolocationErrorMessage(geolocationError(3)),
     /allow/i,
+  );
+});
+
+test("an inexact location says how far off it can be", () => {
+  assert.equal(getInexactLocationMessage(20), null);
+  assert.equal(getInexactLocationMessage(200), null);
+  assert.match(getInexactLocationMessage(640) ?? "", /about 600 m/);
+  assert.match(getInexactLocationMessage(4000) ?? "", /about 4 km/);
+});
+
+test("the message names what the page's search box looks up", () => {
+  const denied = geolocationError(1);
+  assert.match(getGeolocationErrorMessage(denied), /the business address/);
+  assert.match(
+    getGeolocationErrorMessage(denied, "your address"),
+    /search for your address/,
   );
 });
