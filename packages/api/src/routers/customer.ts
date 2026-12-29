@@ -3142,6 +3142,50 @@ const queries = {
       return { brands };
     }),
 
+  /** Active brands a buyer finds products for, in the admin's order */
+  getBrandsWithProducts: publicProcedure
+    .route({
+      method: "GET",
+      path: "/customer/brands/with-products",
+      tags: ["Customer"],
+      summary: "Get brands with products for home page",
+    })
+    .handler(async () => {
+      const products = await db.query.product.findMany({
+        where: and(
+          eq(product.inStock, true),
+          eq(product.creatorSource, "admin"),
+          isNotNull(product.coreProductId),
+          isNotNull(product.brandId),
+          ...getWebViewProductConditions(),
+        ),
+        with: {
+          variants: { with: { catalogVariant: true } },
+          variantPrices: true,
+        },
+      });
+      const brandIds = products
+        .filter((row) => isAdminReferenceProductComplete(row))
+        .flatMap((row) => row.brandId ?? []);
+      if (brandIds.length === 0) return { brands: [] };
+
+      const brands = await db.query.brand.findMany({
+        where: and(
+          eq(brand.isActive, true),
+          globalCatalogOnly(brand),
+          inArray(brand.id, brandIds),
+        ),
+        columns: { id: true, name: true, slug: true },
+        // Brands without a number last, like the categories.
+        orderBy: [
+          asc(sql`${brand.displayOrder} = 0`),
+          asc(brand.displayOrder),
+          asc(brand.name),
+        ],
+      });
+      return { brands };
+    }),
+
   // ── Orders (authenticated customer) ──────────────────────────
 
   /** Categories the buyer ordered from, the one in most orders first */

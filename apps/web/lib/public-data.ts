@@ -95,6 +95,17 @@ export async function getActiveBrands(revalidate = 600) {
   return result.brands ?? [];
 }
 
+export async function getBrandsWithProducts(revalidate = 600) {
+  const client = getPublicOrpcClient(revalidate);
+
+  try {
+    const result = await client.customer.getBrandsWithProducts();
+    return result.brands ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export async function getPublicStoreIdentity(slug: string) {
   try {
     const result = await getPublicOrpcClient(0).customer.getShopNavigation({

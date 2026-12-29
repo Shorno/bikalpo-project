@@ -1,7 +1,6 @@
 import { defaultBanners } from "@bikalpo-project/api/lib/tolet-banner";
 import {
   ArrowRight,
-  Building2,
   Package,
   ShoppingBag,
 } from "lucide-react";
@@ -15,8 +14,8 @@ import { AutoScrollStrip } from "@/components/ui/auto-scroll-strip";
 import { ToLetMarketHero } from "@/components/features/to-let/to-let-market-hero";
 import { getPublicOrpcClient } from "@/lib/orpc/public-server";
 import {
-  getActiveBrands,
   getActiveOffers,
+  getBrandsWithProducts,
   getCategoriesWithProducts,
   getReferenceProductsWithQuery,
 } from "@/lib/public-data";
@@ -35,7 +34,7 @@ const PRODUCTS_PER_CATEGORY = 10;
 const PRODUCTS_ON_PHONE = 4;
 
 type HomeCategory = Awaited<ReturnType<typeof getHomeCategories>>[number];
-type HomeBrand = Awaited<ReturnType<typeof getActiveBrands>>[number];
+type HomeBrand = Awaited<ReturnType<typeof getBrandsWithProducts>>[number];
 type HomeOffer = Awaited<ReturnType<typeof getActiveOffers>>[number];
 
 /** The page still shows, with its own picture, if the banner cannot be read. */
@@ -91,7 +90,7 @@ export default async function HomePage() {
   const [slides, categories, brands, offers] = await Promise.all([
     getHomeSlides(),
     getHomeCategories(),
-    getActiveBrands(60),
+    getBrandsWithProducts(60),
     getActiveOffers(4, 60),
   ]);
 
@@ -126,7 +125,7 @@ export default async function HomePage() {
           )}
         </div>
 
-        {brands.length > 0 ? <BrandDirectory brands={brands} /> : null}
+        {brands.length > 0 ? <BrandStrip brands={brands} /> : null}
       </main>
     </div>
   );
@@ -175,18 +174,13 @@ function CategoryStrip({ categories }: { categories: HomeCategory[] }) {
         </Link>
       </div>
       <nav aria-label="Product categories">
-        <AutoScrollStrip className="-mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
-          {categories.map((category) => (
-            <li key={category.id} className="shrink-0">
-              <Link
-                href={`/products?category=${category.slug}`}
-                className="flex h-12 min-w-24 items-center justify-center rounded-lg border border-border bg-background px-5 text-sm font-semibold whitespace-nowrap text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
-              >
-                {category.name}
-              </Link>
-            </li>
-          ))}
-        </AutoScrollStrip>
+        <NameStrip
+          items={categories.map(({ id, name, slug }) => ({
+            id,
+            name,
+            href: `/products?category=${slug}`,
+          }))}
+        />
       </nav>
     </section>
   );
@@ -256,40 +250,49 @@ function ActiveOffers({ offers }: { offers: HomeOffer[] }) {
   );
 }
 
-function BrandDirectory({ brands }: { brands: HomeBrand[] }) {
+function BrandStrip({ brands }: { brands: HomeBrand[] }) {
   return (
-    <section className="bg-[oklch(0.985_0.004_260)] py-12 sm:py-16">
-      <div className="site-container px-4 sm:px-6 lg:px-8">
-        <SectionHeading title="Browse brands" />
-
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-          {brands.map((brand) => (
-            <Link
-              key={brand.id}
-              href={`/products?brand=${brand.slug}`}
-              className="group flex min-h-28 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-background px-4 py-5 text-center transition-[border-color,box-shadow] duration-200 ease-out hover:border-primary/35 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <div className="relative h-10 w-24">
-                {brand.logo ? (
-                  <Image
-                    src={brand.logo}
-                    alt=""
-                    fill
-                    className="object-contain"
-                    sizes="96px"
-                  />
-                ) : (
-                  <Building2 className="mx-auto size-8 text-muted-foreground" />
-                )}
-              </div>
-              <span className="line-clamp-1 text-xs font-medium text-foreground">
-                {brand.name}
-              </span>
-            </Link>
-          ))}
-        </div>
+    <section
+      aria-labelledby="home-brands"
+      className="border-t border-border/70 bg-background"
+    >
+      <div className="site-container px-4 pt-6 pb-5 sm:px-6 sm:pt-8 sm:pb-7 lg:px-8">
+        <h2
+          id="home-brands"
+          className="mb-3 text-base font-semibold text-foreground"
+        >
+          Shop by brand
+        </h2>
+        <NameStrip
+          items={brands.map(({ id, name, slug }) => ({
+            id,
+            name,
+            href: `/products?brand=${slug}`,
+          }))}
+        />
       </div>
     </section>
+  );
+}
+
+function NameStrip({
+  items,
+}: {
+  items: { id: number; name: string; href: string }[];
+}) {
+  return (
+    <AutoScrollStrip className="-mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+      {items.map(({ id, name, href }) => (
+        <li key={id} className="shrink-0">
+          <Link
+            href={href}
+            className="flex h-12 min-w-24 items-center justify-center rounded-lg border border-border bg-background px-5 text-sm font-semibold whitespace-nowrap text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+          >
+            {name}
+          </Link>
+        </li>
+      ))}
+    </AutoScrollStrip>
   );
 }
 
