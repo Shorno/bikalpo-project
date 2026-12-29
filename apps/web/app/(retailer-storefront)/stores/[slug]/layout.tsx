@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
+import { PublicHeader } from "@/components/layout/public-header";
 import { ShopFooter } from "@/components/storefront/layout/shop-footer";
-import { ShopHeader } from "@/components/storefront/layout/shop-header";
 
 export default async function RetailerStorefrontLayout({
   children,
@@ -12,7 +12,7 @@ export default async function RetailerStorefrontLayout({
   const { slug } = await params;
   return (
     <>
-      <ShopHeader key={`header-${slug}`} slug={slug} />
+      <PublicHeader />
       <main>{children}</main>
       <ShopFooter key={`footer-${slug}`} slug={slug} />
     </>

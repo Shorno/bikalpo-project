@@ -8,11 +8,6 @@
   color: var(--header-ink);
 }
 
-.navigation {
-  background: var(--header-surface);
-  color: var(--header-ink);
-}
-
 .actions button,
 .actions a {
   color: var(--header-brand);
@@ -22,10 +17,6 @@
 .actions a:hover {
   background: #cee7e0;
   color: var(--header-hover);
-}
-
-.mobileSearch {
-  background: var(--header-surface);
 }
 
 .header [data-slot="avatar-fallback"] {

@@ -2,6 +2,8 @@
 import { Search, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export function ShopSearch({ storePath }: { storePath: string }) {
   const router = useRouter();
@@ -33,29 +35,32 @@ export function ShopSearch({ storePath }: { storePath: string }) {
   };
 
   return (
-    <div className="relative min-w-0 flex-1 md:max-w-2xl">
+    <div className="relative">
       <Search
-        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
         aria-hidden="true"
       />
-      <input
+      <Input
         type="search"
         value={value}
         onChange={(event) => updateSearch(event.target.value)}
         placeholder="Search this store"
         aria-label="Search products in this store"
         maxLength={150}
-        className="h-10 w-full rounded-lg border border-[var(--header-line)] bg-white pl-9 pr-9 text-sm text-slate-950 outline-none placeholder:text-slate-400 focus:border-[var(--header-brand)] focus:ring-2 focus:ring-[var(--header-brand)]/20"
+        // The browser's own clear button would sit next to ours.
+        className="h-11 bg-white pr-10 pl-9 [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
           onClick={() => updateSearch("")}
           aria-label="Clear store search"
-          className="absolute right-1 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground"
         >
           <X className="size-4" aria-hidden="true" />
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -19,6 +19,7 @@ import {
   StoreHeader,
 } from "@/components/storefront/retailer-storefront";
 import { HorizontalScrollRow } from "@/components/storefront/horizontal-scroll-row";
+import { ShopSearch } from "@/components/storefront/layout/shop-search";
 import { StoreBrands } from "@/components/storefront/store-brands";
 import { StoreOfferNotes } from "@/components/storefront/store-offer";
 import { Button } from "@/components/ui/button";
@@ -270,6 +271,9 @@ export default function ShopStorePage({
       />
 
       <main className="site-container px-3 py-6 sm:px-6 md:py-8 lg:px-8">
+        <div className="mb-5">
+          <ShopSearch storePath={pathname} />
+        </div>
         <StoreOfferNotes notes={data.offerNotes} className="mb-5" />
         <section aria-labelledby="store-catalog-heading" aria-busy={isFetching}>
           <div className="mb-5 border-b pb-5">
@@ -439,7 +443,7 @@ export default function ShopStorePage({
 
           <div
             id="store-products"
-            className={`scroll-mt-20 ${
+            className={`scroll-mt-28 ${
               isFetching
                 ? "opacity-60 transition-opacity"
                 : "transition-opacity"

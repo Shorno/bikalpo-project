@@ -13,6 +13,7 @@ import {
   Star,
   X,
 } from "lucide-react";
+import Image from "next/image";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,6 +48,7 @@ interface StoreHeaderProps {
     id: string;
     name: string;
     shopName: string | null;
+    shopLogo: string | null;
     shopAddress: string | null;
     shopOpeningTime: string | null;
     shopClosingTime: string | null;
@@ -96,13 +98,24 @@ export function StoreHeader({
   const actionClass = "h-10 max-lg:flex-1 max-lg:px-2 max-sm:text-xs";
 
   return (
-    <header id="store-information" className="scroll-mt-20 border-b bg-white">
+    <header id="store-information" className="scroll-mt-28 border-b bg-white">
       {/* Desktop: details | actions, metrics beneath. Mobile: details, metrics, then actions. */}
       <div className="site-container grid gap-y-4 px-3 py-6 sm:px-6 md:py-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-x-6 lg:gap-y-6 lg:px-8">
         <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-          <h1 className="truncate text-2xl font-bold tracking-tight text-slate-950 md:text-3xl">
-            {displayName}
-          </h1>
+          <div className="flex min-w-0 items-center gap-3">
+            {shop.shopLogo && (
+              <Image
+                src={shop.shopLogo}
+                alt=""
+                width={48}
+                height={48}
+                className="size-12 shrink-0 rounded-lg border bg-white object-cover"
+              />
+            )}
+            <h1 className="truncate text-2xl font-bold tracking-tight text-slate-950 md:text-3xl">
+              {displayName}
+            </h1>
+          </div>
           {shop.shopAddress && (
             <p className="mt-2 flex max-w-3xl items-start gap-1.5 text-sm leading-5 text-slate-600">
               <MapPin

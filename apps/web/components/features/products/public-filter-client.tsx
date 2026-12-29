@@ -95,7 +95,7 @@ export function PublicFilterClient({
   const brandCount = filters.brand?.split(",").filter(Boolean).length || 0;
 
   return (
-    <div className="sticky top-28 hidden overflow-hidden rounded-md border bg-background lg:block">
+    <div className="sticky top-20 hidden overflow-hidden rounded-md border bg-background lg:block">
       <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Filter size={16} className="text-primary" />
