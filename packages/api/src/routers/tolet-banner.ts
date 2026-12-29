@@ -11,6 +11,7 @@ import {
 
 /** The table began with To-Let only, whose row is called "landing". */
 const rowIds: Record<BannerPage, string> = {
+  home: "home",
   "to-let": "landing",
   sellers: "sellers",
 };

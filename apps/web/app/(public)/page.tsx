@@ -1,17 +1,18 @@
+import { defaultBanners } from "@bikalpo-project/api/lib/tolet-banner";
 import {
   ArrowRight,
   Building2,
-  ChevronRight,
-  LayoutGrid,
   Package,
   ShoppingBag,
 } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { HomeProductSearch } from "@/components/features/landing/home-product-search";
 import { CatalogProductGrid } from "@/components/features/products/catalog-product-grid";
 import { ConsumerProductCard } from "@/components/features/products/consumer-product-card";
-import { Button } from "@/components/ui/button";
+import { ToLetMarketHero } from "@/components/features/to-let/to-let-market-hero";
+import { getPublicOrpcClient } from "@/lib/orpc/public-server";
 import {
   getActiveBrands,
   getActiveOffers,
@@ -33,8 +34,21 @@ type HomeCategory = Awaited<
 type HomeBrand = Awaited<ReturnType<typeof getActiveBrands>>[number];
 type HomeOffer = Awaited<ReturnType<typeof getActiveOffers>>[number];
 
+/** The page still shows, with its own picture, if the banner cannot be read. */
+async function getHomeSlides() {
+  try {
+    const banner = await getPublicOrpcClient(60).toLetBanner.getPublic({
+      page: "home",
+    });
+    return banner.slides;
+  } catch {
+    return [];
+  }
+}
+
 export default async function HomePage() {
-  const [categoryRows, productResult, brands, offers] = await Promise.all([
+  const [slides, categoryRows, productResult, brands, offers] = await Promise.all([
+    getHomeSlides(),
     getCategoriesWithProducts(1, 60),
     getReferenceProductsWithQuery(
       { page: "1", limit: "12", sort: "newest" },
@@ -52,16 +66,28 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-screen bg-[oklch(0.985_0.004_260)] text-foreground">
-      <ConsumerHero categories={categoryRows} />
-
       <main>
+        <div className="border-b border-border/70 bg-background">
+          <ToLetMarketHero slides={slides.length ? slides : defaultBanners.home}>
+            <HomeProductSearch
+              categories={categoryRows.map(({ slug, name }) => ({
+                slug,
+                name,
+              }))}
+            />
+          </ToLetMarketHero>
+          {categoryRows.length > 0 ? (
+            <CategoryStrip categories={categoryRows} />
+          ) : (
+            <div className="h-8" />
+          )}
+        </div>
         {offers.length > 0 ? <ActiveOffers offers={offers} /> : null}
 
         <section className="border-b border-border/70 bg-background py-12 sm:py-16">
           <div className="site-container px-4 sm:px-6 lg:px-8">
             <SectionHeading
               title="Recently added"
-              description="Explore the newest products available in the customer catalog."
               href="/products"
               linkLabel="View all products"
             />
@@ -91,140 +117,52 @@ export default async function HomePage() {
   );
 }
 
-function ConsumerHero({ categories }: { categories: HomeCategory[] }) {
+function CategoryStrip({ categories }: { categories: HomeCategory[] }) {
   return (
-    <section className="border-b border-border/70 bg-background">
-      <div className="site-container px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
-        <div
-          className={
-            categories.length > 0
-              ? "grid gap-4 lg:grid-cols-[15.5rem_minmax(0,1fr)]"
-              : "grid"
-          }
+    <section className="site-container px-4 pt-6 pb-5 sm:px-6 sm:pt-8 sm:pb-7 lg:px-8">
+      <div className="mb-3 flex items-center justify-between gap-4">
+        <h2 className="text-base font-semibold text-foreground">
+          Shop by category
+        </h2>
+        <Link
+          href="/products"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-primary"
         >
-          {categories.length > 0 ? (
-            <aside className="hidden min-h-[390px] overflow-hidden rounded-xl border border-border bg-background lg:flex lg:flex-col">
-              <div className="flex items-center gap-2 border-b border-border px-4 py-3.5">
-                <LayoutGrid className="size-4 text-primary" />
-                <h2 className="text-sm font-semibold text-foreground">
-                  Shop by category
-                </h2>
-              </div>
-              <nav
-                aria-label="Product categories"
-                className="min-h-0 flex-1 overflow-y-auto"
-              >
-                <ul className="divide-y divide-border/70">
-                  {categories.map((category) => (
-                    <li key={category.id}>
-                      <Link
-                        href={`/products?category=${category.slug}`}
-                        className="group flex min-h-14 items-center gap-3 px-3 py-2.5 transition-colors duration-200 ease-out hover:bg-primary/[0.045] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
-                      >
-                        <CategoryImage category={category} size="small" />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                          {category.name}
-                        </span>
-                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:text-primary" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-            </aside>
-          ) : null}
-
-          <div className="relative min-h-[320px] overflow-hidden rounded-xl bg-[oklch(0.28_0.025_250)] sm:min-h-[360px] lg:min-h-[390px]">
-            <Image
-              src="/images/hero-cover.jpg"
-              alt="Shopping bag ready for everyday purchases"
-              fill
-              priority
-              className="object-cover object-center"
-              sizes="(max-width: 1024px) 100vw, 960px"
-            />
-            <div className="absolute inset-0 bg-[oklch(0.16_0.025_250/0.62)]" />
-            <div className="relative flex min-h-[320px] max-w-2xl flex-col justify-center px-6 py-10 text-[oklch(0.985_0.004_250)] sm:min-h-[360px] sm:px-10 lg:min-h-[390px] lg:px-12">
-              <p className="text-xs font-semibold tracking-[0.16em] text-blue-200 uppercase">
-                Shop the live catalog
-              </p>
-              <h1 className="mt-4 max-w-xl text-4xl font-semibold leading-[1.08] tracking-[-0.035em] sm:text-5xl">
-                Everyday shopping, made easier.
-              </h1>
-              <p className="mt-5 max-w-xl text-sm leading-6 text-slate-100/90 sm:text-base sm:leading-7">
-                Browse available products, compare configured variants, and
-                choose what works for you.
-              </p>
-              <div className="mt-7">
-                <Button asChild size="lg" className="rounded-lg px-5">
-                  <Link href="/products">
-                    Browse products
-                    <ArrowRight className="size-4" />
-                  </Link>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {categories.length > 0 ? (
-          <div className="mt-6 lg:hidden">
-            <div className="mb-3 flex items-center justify-between gap-4">
-              <h2 className="text-base font-semibold text-foreground">
-                Shop by category
-              </h2>
-              <Link
-                href="/products"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-primary"
-              >
-                All products
-                <ArrowRight className="size-3.5" />
-              </Link>
-            </div>
-            <nav aria-label="Product categories">
-              <ul className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
-                {categories.map((category) => (
-                  <li key={category.id} className="w-24 shrink-0 snap-start">
-                    <Link
-                      href={`/products?category=${category.slug}`}
-                      className="group flex flex-col items-center gap-2 rounded-lg border border-border bg-background p-2.5 text-center transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                    >
-                      <CategoryImage category={category} size="large" />
-                      <span className="line-clamp-2 text-xs font-medium leading-4 text-foreground">
-                        {category.name}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          </div>
-        ) : null}
+          All products
+          <ArrowRight className="size-3.5" />
+        </Link>
       </div>
+      <nav aria-label="Product categories">
+        <ul className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+          {categories.map((category) => (
+            <li key={category.id} className="w-24 shrink-0 snap-start">
+              <Link
+                href={`/products?category=${category.slug}`}
+                className="group flex flex-col items-center gap-2 rounded-lg border border-border bg-background p-2.5 text-center transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <CategoryImage category={category} />
+                <span className="line-clamp-2 text-xs font-medium leading-4 text-foreground">
+                  {category.name}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
     </section>
   );
 }
 
-function CategoryImage({
-  category,
-  size,
-}: {
-  category: HomeCategory;
-  size: "small" | "large";
-}) {
-  const sizeClasses = size === "small" ? "size-9" : "size-14";
-
+function CategoryImage({ category }: { category: HomeCategory }) {
   return (
-    <div
-      className={`relative ${sizeClasses} shrink-0 overflow-hidden rounded-md bg-[oklch(0.965_0.008_250)]`}
-    >
+    <div className="relative size-14 shrink-0 overflow-hidden rounded-md bg-[oklch(0.965_0.008_250)]">
       {category.image ? (
         <Image
           src={category.image}
           alt=""
           fill
           className="object-contain p-1.5"
-          sizes={size === "small" ? "36px" : "56px"}
+          sizes="56px"
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center text-sm font-semibold text-muted-foreground">
@@ -241,7 +179,6 @@ function ActiveOffers({ offers }: { offers: HomeOffer[] }) {
       <div className="site-container px-4 sm:px-6 lg:px-8">
         <SectionHeading
           title="Current offers"
-          description="Explore offers currently available through Bikalpo."
           href="/offers"
           linkLabel="View all offers"
         />
@@ -304,10 +241,7 @@ function BrandDirectory({ brands }: { brands: HomeBrand[] }) {
   return (
     <section className="bg-[oklch(0.985_0.004_260)] py-12 sm:py-16">
       <div className="site-container px-4 sm:px-6 lg:px-8">
-        <SectionHeading
-          title="Browse brands"
-          description="Find products from brands available in the catalog."
-        />
+        <SectionHeading title="Browse brands" />
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
           {brands.map((brand) => (
@@ -342,25 +276,18 @@ function BrandDirectory({ brands }: { brands: HomeBrand[] }) {
 
 function SectionHeading({
   title,
-  description,
   href,
   linkLabel,
 }: {
   title: string;
-  description: string;
   href?: string;
   linkLabel?: string;
 }) {
   return (
     <div className="mb-6 flex items-end justify-between gap-4 sm:mb-8">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-[-0.02em] text-foreground sm:text-3xl">
-          {title}
-        </h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-          {description}
-        </p>
-      </div>
+      <h2 className="text-2xl font-semibold tracking-[-0.02em] text-foreground sm:text-3xl">
+        {title}
+      </h2>
       {href && linkLabel ? (
         <Link
           href={href}

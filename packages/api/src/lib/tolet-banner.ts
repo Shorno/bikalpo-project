@@ -7,13 +7,14 @@ export const bannerLink = z.string().trim().max(2000).refine(value => {
   try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password; } catch { return false; }
 }, "Use a site path or HTTPS URL");
 /** Pages whose banner the admin sets. */
-export const bannerPages = ["to-let", "sellers"] as const;
+export const bannerPages = ["home", "to-let", "sellers"] as const;
 export type BannerPage = (typeof bannerPages)[number];
 
 /** Pictures that come with the site, shown until the admin uploads others. */
 const builtInBannerImages = [
   "/images/to-let-aerial-city-banner.png",
   "/images/customer-hero-banner.png",
+  "/images/home-banner.jpg",
 ] as const;
 
 export const toLetBannerSlideSchema = z.object({
@@ -27,6 +28,7 @@ export const defaultToLetBanner: ToLetBannerSlide[] = [{ title: "Bangladesh's mo
 
 /** What a page shows while the admin has not published a banner for it. */
 export const defaultBanners: Record<BannerPage, ToLetBannerSlide[]> = {
+  home: [{ title: "Shop everyday products", imageUrl: "/images/home-banner.jpg", link: "" }],
   "to-let": defaultToLetBanner,
   sellers: [{ title: "Find sellers near you", imageUrl: "/images/customer-hero-banner.png", link: "" }],
 };

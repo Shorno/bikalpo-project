@@ -10,6 +10,7 @@ import { PageBannerForm } from "@/components/admin/page-banner-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const pages: Record<BannerPage, { label: string; href: string }> = {
+  home: { label: "Home", href: "/" },
   "to-let": { label: "To-Let", href: "/to-let" },
   sellers: { label: "Sellers", href: "/stores" },
 };
@@ -17,7 +18,7 @@ const pages: Record<BannerPage, { label: string; href: string }> = {
 export default function PageBannersPage() {
   const [page, setPage] = useQueryState(
     "page",
-    parseAsStringLiteral(bannerPages).withDefault("to-let"),
+    parseAsStringLiteral(bannerPages).withDefault("home"),
   );
 
   return (
