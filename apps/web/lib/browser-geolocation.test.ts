@@ -4,6 +4,7 @@ import {
   getCurrentPositionWithFallback,
   getGeolocationErrorMessage,
   getInexactLocationMessage,
+  isLocationOnlyAGuess,
 } from "./browser-geolocation";
 
 function geolocationError(code: number): GeolocationPositionError {
@@ -99,6 +100,21 @@ test("an inexact location says how far off it can be", () => {
   assert.equal(getInexactLocationMessage(200), null);
   assert.match(getInexactLocationMessage(640) ?? "", /about 600 m/);
   assert.match(getInexactLocationMessage(4000) ?? "", /about 4 km/);
+});
+
+test("a guess from the internet connection is not a location", () => {
+  assert.equal(isLocationOnlyAGuess(20), false);
+  assert.equal(isLocationOnlyAGuess(4000), false);
+  assert.equal(isLocationOnlyAGuess(50_000), true);
+});
+
+test("a refusal by the device does not blame the site", () => {
+  const denied = geolocationError(1);
+  const say = (state: PermissionState) =>
+    getGeolocationErrorMessage(denied, "your address", state);
+  assert.match(say("denied"), /blocked for this site/);
+  assert.match(say("granted"), /browser app is not/);
+  assert.match(say("prompt"), /choose Allow/);
 });
 
 test("the message names what the page's search box looks up", () => {

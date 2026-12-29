@@ -17,6 +17,8 @@ import { useBarikoiReverseGeocode } from "@/hooks/use-barikoi-reverse-geocode";
 import {
   getCurrentPositionWithFallback,
   getGeolocationErrorMessage,
+  getLocationPermission,
+  isLocationOnlyAGuess,
 } from "@/lib/browser-geolocation";
 
 import { RegistrationFieldLabel } from "./registration-primitives";
@@ -161,13 +163,22 @@ export function LocationPickerSection({
         navigator.geolocation,
       );
     } catch (error) {
-      setLocationError(getGeolocationErrorMessage(error));
+      const permission = await getLocationPermission();
+      setLocationError(
+        getGeolocationErrorMessage(error, undefined, permission?.state),
+      );
       setIsLocating(false);
       return;
     }
 
     try {
-      const { latitude, longitude } = currentPosition.coords;
+      const { latitude, longitude, accuracy } = currentPosition.coords;
+      if (isLocationOnlyAGuess(accuracy)) {
+        setLocationError(
+          "This device cannot find your exact place. Search for the business address or drag the pin.",
+        );
+        return;
+      }
       const isInBangladesh =
         latitude >= 20.5 &&
         latitude <= 26.7 &&

@@ -64,6 +64,14 @@ export function isInBangladesh(latitude: number, longitude: number) {
 }
 
 /**
+ * Without GPS or Wi-Fi the place is guessed from the internet connection and
+ * can be 50 km off: another town, so no pin or address should come from it.
+ */
+export function isLocationOnlyAGuess(accuracyMetres: number) {
+  return accuracyMetres > 5000;
+}
+
+/**
  * A computer without GPS guesses its place from the network and can be
  * kilometres off. Null when the position is exact enough to use as it is.
  */
@@ -76,13 +84,37 @@ export function getInexactLocationMessage(accuracyMetres: number) {
   return `This location can be off by about ${distance}. Move the pin to your exact place.`;
 }
 
-/** `searchFor` is what the page's search box looks up. */
+export function isLocationRefused(error: unknown) {
+  return getErrorCode(error) === PERMISSION_DENIED;
+}
+
+/** What the browser allows this site; null when the browser cannot say. */
+export async function getLocationPermission() {
+  try {
+    return await navigator.permissions.query({ name: "geolocation" });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `searchFor` is what the page's search box looks up. A refusal looks the same
+ * whether the site or the browser app itself is not allowed, so `permission`
+ * (what the site is allowed) tells the two apart.
+ */
 export function getGeolocationErrorMessage(
   error: unknown,
   searchFor = "the business address",
+  permission?: PermissionState,
 ) {
   switch (getErrorCode(error)) {
     case PERMISSION_DENIED:
+      if (permission === "granted") {
+        return `This site is allowed to use your location, but your browser app is not. Turn on location for the browser in your phone or computer settings, or search for ${searchFor}.`;
+      }
+      if (permission === "prompt") {
+        return `Location was not allowed. Try again and choose Allow, or search for ${searchFor}.`;
+      }
       return `Location access is blocked for this site. Allow it in your browser settings or search for ${searchFor}.`;
     case POSITION_UNAVAILABLE:
       return `Your device could not determine its current location. Check that location is turned on, or search for ${searchFor}.`;

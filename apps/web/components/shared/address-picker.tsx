@@ -12,7 +12,10 @@ import {
     getCurrentPositionWithFallback,
     getGeolocationErrorMessage,
     getInexactLocationMessage,
+    getLocationPermission,
     isInBangladesh,
+    isLocationOnlyAGuess,
+    isLocationRefused,
 } from "@/lib/browser-geolocation";
 
 /** Resolved address from reverse geocoding */
@@ -131,6 +134,8 @@ export function AddressPicker({
     } = useBarikoiAutocomplete();
     /** Counts the picks, so a slow answer never replaces a newer pick. */
     const pickRef = useRef(0);
+    /** GPS was refused and nothing was picked since. */
+    const refusedRef = useRef(false);
 
     // Only mount after client-side hydration
     useEffect(() => {
@@ -154,6 +159,7 @@ export function AddressPicker({
             if (disabled) return;
             pickRef.current += 1;
             const pick = pickRef.current;
+            refusedRef.current = false;
             setNote(null);
             setIsLocating(false);
             setMarkerPosition([pickLat, pickLng]);
@@ -204,13 +210,27 @@ export function AddressPicker({
                     );
                     return;
                 }
+                if (isLocationOnlyAGuess(coords.accuracy)) {
+                    say(
+                        "This device cannot find your exact place. Search for your address or tap the map.",
+                    );
+                    return;
+                }
                 const inexact = getInexactLocationMessage(coords.accuracy);
                 setFlyTarget([coords.latitude, coords.longitude]);
                 void handleLocationPick(coords.latitude, coords.longitude);
                 if (inexact) setNote({ text: inexact, isError: false });
             } catch (error) {
+                const permission = await getLocationPermission();
                 if (pickRef.current !== pickBefore) return;
-                say(getGeolocationErrorMessage(error, "your address"));
+                refusedRef.current = isLocationRefused(error);
+                say(
+                    getGeolocationErrorMessage(
+                        error,
+                        "your address",
+                        permission?.state,
+                    ),
+                );
             } finally {
                 setIsLocating(false);
             }
@@ -221,6 +241,7 @@ export function AddressPicker({
     /** A place chosen from the search already has its address. */
     const handlePlacePick = (place: BarikoiPlace) => {
         pickRef.current += 1;
+        refusedRef.current = false;
         setNote(null);
         setIsResolving(false);
         setIsLocating(false);
@@ -251,6 +272,27 @@ export function AddressPicker({
         if (lat && lng) return;
         handleGeolocation(true);
     }, [autoLocate, disabled, handleGeolocation, lat, lng]);
+
+    // Allowing location after a refusal finds it without another press.
+    useEffect(() => {
+        let permission: PermissionStatus | null = null;
+        let closed = false;
+        const onChange = () => {
+            if (permission?.state === "granted" && refusedRef.current) {
+                refusedRef.current = false;
+                void handleGeolocation(true);
+            }
+        };
+        void getLocationPermission().then((found) => {
+            if (closed || !found) return;
+            permission = found;
+            found.addEventListener("change", onChange);
+        });
+        return () => {
+            closed = true;
+            permission?.removeEventListener("change", onChange);
+        };
+    }, [handleGeolocation]);
 
     const center = markerPosition || DEFAULT_CENTER;
 
