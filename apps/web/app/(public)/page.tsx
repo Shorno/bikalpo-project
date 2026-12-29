@@ -11,6 +11,7 @@ import Link from "next/link";
 import { HomeProductSearch } from "@/components/features/landing/home-product-search";
 import { CatalogProductGrid } from "@/components/features/products/catalog-product-grid";
 import { ConsumerProductCard } from "@/components/features/products/consumer-product-card";
+import { AutoScrollStrip } from "@/components/ui/auto-scroll-strip";
 import { ToLetMarketHero } from "@/components/features/to-let/to-let-market-hero";
 import { getPublicOrpcClient } from "@/lib/orpc/public-server";
 import {
@@ -19,6 +20,8 @@ import {
   getCategoriesWithProducts,
   getReferenceProductsWithQuery,
 } from "@/lib/public-data";
+import { getSession } from "@/utils/auth";
+import { client } from "@/utils/orpc";
 
 export const revalidate = 60;
 
@@ -28,9 +31,10 @@ export const metadata: Metadata = {
     "Browse recently added products, active categories, brands, and offers on Bikalpo.",
 };
 
-type HomeCategory = Awaited<
-  ReturnType<typeof getCategoriesWithProducts>
->[number];
+const PRODUCTS_PER_CATEGORY = 10;
+const PRODUCTS_ON_PHONE = 4;
+
+type HomeCategory = Awaited<ReturnType<typeof getHomeCategories>>[number];
 type HomeBrand = Awaited<ReturnType<typeof getActiveBrands>>[number];
 type HomeOffer = Awaited<ReturnType<typeof getActiveOffers>>[number];
 
@@ -46,23 +50,50 @@ async function getHomeSlides() {
   }
 }
 
-export default async function HomePage() {
-  const [slides, categoryRows, productResult, brands, offers] = await Promise.all([
-    getHomeSlides(),
+/** What the buyer orders most comes first, then the admin's own order. */
+async function getHomeCategories() {
+  const [categories, mine] = await Promise.all([
     getCategoriesWithProducts(1, 60),
-    getReferenceProductsWithQuery(
-      { page: "1", limit: "12", sort: "newest" },
-      60,
-    ),
+    getMyCategorySlugs(),
+  ]);
+  const place = (slug: string) => {
+    const index = mine.indexOf(slug);
+    return index === -1 ? mine.length : index;
+  };
+  const sorted = [...categories].sort((a, b) => place(a.slug) - place(b.slug));
+
+  return Promise.all(
+    sorted.map(async (category) => {
+      const { products } = await getReferenceProductsWithQuery(
+        {
+          category: category.slug,
+          page: "1",
+          limit: String(PRODUCTS_PER_CATEGORY),
+          sort: "newest",
+        },
+        60,
+      );
+      return { ...category, products };
+    }),
+  );
+}
+
+async function getMyCategorySlugs() {
+  if (!(await getSession())) return [];
+  try {
+    return (await client.customer.getMyCategories()).slugs;
+  } catch {
+    return [];
+  }
+}
+
+export default async function HomePage() {
+  const [slides, categories, brands, offers] = await Promise.all([
+    getHomeSlides(),
+    getHomeCategories(),
     getActiveBrands(60),
     getActiveOffers(4, 60),
   ]);
-
-  const products = Array.from(
-    new Map(
-      productResult.products.map((product) => [product.id, product]),
-    ).values(),
-  );
 
   return (
     <div className="min-h-screen bg-[oklch(0.985_0.004_260)] text-foreground">
@@ -70,50 +101,61 @@ export default async function HomePage() {
         <div className="border-b border-border/70 bg-background">
           <ToLetMarketHero slides={slides.length ? slides : defaultBanners.home}>
             <HomeProductSearch
-              categories={categoryRows.map(({ slug, name }) => ({
-                slug,
-                name,
-              }))}
+              categories={categories.map(({ slug, name }) => ({ slug, name }))}
             />
           </ToLetMarketHero>
-          {categoryRows.length > 0 ? (
-            <CategoryStrip categories={categoryRows} />
+          {categories.length > 0 ? (
+            <CategoryStrip categories={categories} />
           ) : (
             <div className="h-8" />
           )}
         </div>
+
         {offers.length > 0 ? <ActiveOffers offers={offers} /> : null}
 
-        <section className="border-b border-border/70 bg-background py-12 sm:py-16">
-          <div className="site-container px-4 sm:px-6 lg:px-8">
-            <SectionHeading
-              title="Recently added"
-              href="/products"
-              linkLabel="View all products"
-            />
-
-            {products.length > 0 ? (
-              <CatalogProductGrid>
-                {products.map((product) => (
-                  <ConsumerProductCard key={product.id} product={product} />
-                ))}
-              </CatalogProductGrid>
-            ) : (
-              <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/25 px-6 text-center">
-                <Package className="mb-4 size-9 text-muted-foreground/70" />
-                <h2 className="text-lg font-semibold">Catalog coming soon</h2>
-                <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-                  There are no public products available right now. Please check
-                  again after new products are published.
-                </p>
-              </div>
-            )}
-          </div>
-        </section>
+        <div className="site-container space-y-8 px-4 py-8 sm:space-y-12 sm:px-6 sm:py-12 lg:px-8">
+          {categories.length > 0 ? (
+            categories.map((category) => (
+              <CategoryProducts key={category.id} category={category} />
+            ))
+          ) : (
+            <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background px-6 text-center">
+              <Package className="mb-4 size-9 text-muted-foreground/70" />
+              <h2 className="text-lg font-semibold">Products coming soon</h2>
+            </div>
+          )}
+        </div>
 
         {brands.length > 0 ? <BrandDirectory brands={brands} /> : null}
       </main>
     </div>
+  );
+}
+
+/** Two rows of a category: 2 x 5 on a computer, 2 x 2 on a phone. */
+function CategoryProducts({ category }: { category: HomeCategory }) {
+  const headingId = `category-${category.id}`;
+  return (
+    <section aria-labelledby={headingId}>
+      <SectionHeading
+        id={headingId}
+        title={category.name}
+        href={`/products?category=${category.slug}`}
+        linkLabel="See All"
+      />
+      <CatalogProductGrid>
+        {category.products.map((product, index) => (
+          <div
+            key={product.id}
+            className={
+              index < PRODUCTS_ON_PHONE ? "grid" : "hidden min-[801px]:grid"
+            }
+          >
+            <ConsumerProductCard product={product} />
+          </div>
+        ))}
+      </CatalogProductGrid>
+    </section>
   );
 }
 
@@ -133,9 +175,9 @@ function CategoryStrip({ categories }: { categories: HomeCategory[] }) {
         </Link>
       </div>
       <nav aria-label="Product categories">
-        <ul className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+        <AutoScrollStrip className="-mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
           {categories.map((category) => (
-            <li key={category.id} className="w-24 shrink-0 snap-start">
+            <li key={category.id} className="w-24 shrink-0">
               <Link
                 href={`/products?category=${category.slug}`}
                 className="group flex flex-col items-center gap-2 rounded-lg border border-border bg-background p-2.5 text-center transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -147,7 +189,7 @@ function CategoryStrip({ categories }: { categories: HomeCategory[] }) {
               </Link>
             </li>
           ))}
-        </ul>
+        </AutoScrollStrip>
       </nav>
     </section>
   );
@@ -275,23 +317,29 @@ function BrandDirectory({ brands }: { brands: HomeBrand[] }) {
 }
 
 function SectionHeading({
+  id,
   title,
   href,
   linkLabel,
 }: {
+  id?: string;
   title: string;
   href?: string;
   linkLabel?: string;
 }) {
   return (
-    <div className="mb-6 flex items-end justify-between gap-4 sm:mb-8">
-      <h2 className="text-2xl font-semibold tracking-[-0.02em] text-foreground sm:text-3xl">
+    <div className="mb-3 flex items-center justify-between gap-4 sm:mb-5">
+      <h2
+        id={id}
+        className="min-w-0 text-lg font-semibold tracking-tight text-foreground sm:text-2xl"
+      >
         {title}
       </h2>
       {href && linkLabel ? (
         <Link
           href={href}
-          className="hidden shrink-0 items-center gap-1 text-sm font-semibold text-primary hover:underline hover:underline-offset-4 sm:inline-flex"
+          aria-label={`${linkLabel}: ${title}`}
+          className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-primary hover:underline hover:underline-offset-4"
         >
           {linkLabel}
           <ArrowRight className="size-4" />

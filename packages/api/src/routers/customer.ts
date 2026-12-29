@@ -2895,7 +2895,7 @@ const queries = {
       const prodLimit = input?.limit ?? 4;
       const categories = await db.query.category.findMany({
         where: eq(category.isActive, true),
-        orderBy: [asc(category.displayOrder)],
+        orderBy: homeCategoryOrder,
       });
 
       const result = await Promise.all(
@@ -3143,6 +3143,33 @@ const queries = {
     }),
 
   // ── Orders (authenticated customer) ──────────────────────────
+
+  /** Categories the buyer ordered from, the one in most orders first */
+  getMyCategories: protectedProcedure
+    .route({
+      method: "GET",
+      path: "/customer/my-categories",
+      tags: ["Customer"],
+      summary: "Get the categories the customer orders most",
+    })
+    .handler(async ({ context }) => {
+      const orders = countDistinct(order.id);
+      const rows = await db
+        .select({ slug: category.slug, orders })
+        .from(orderItem)
+        .innerJoin(order, eq(orderItem.orderId, order.id))
+        .innerJoin(product, eq(orderItem.productId, product.id))
+        .innerJoin(category, eq(product.categoryId, category.id))
+        .where(
+          and(
+            eq(order.userId, context.session.user.id),
+            ne(order.status, "cancelled"),
+          ),
+        )
+        .groupBy(category.id, category.slug, category.displayOrder)
+        .orderBy(desc(orders), ...homeCategoryOrder);
+      return { slugs: rows.map((row) => row.slug) };
+    }),
 
   /** Get customer's orders */
   getMyOrders: protectedProcedure
@@ -7739,6 +7766,13 @@ const openOrderEndpoints = {
 // ════════════════════════════════════════════════════════════════
 // Export combined customer router
 // ════════════════════════════════════════════════════════════════
+
+/** The admin's own order on the home page; categories without a number last. */
+const homeCategoryOrder = [
+  asc(sql`${category.displayOrder} = 0`),
+  asc(category.displayOrder),
+  asc(category.id),
+];
 
 export const customerRouter = {
   ...queries,

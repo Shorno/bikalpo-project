@@ -66,6 +66,7 @@ export default function EditCategoryDialog({
       name: category.name,
       typeId: category.typeId ?? null,
       isActive: category.isActive,
+      displayOrder: category.displayOrder,
     },
     validators: {
       onSubmit: updateCategorySchema as never,
@@ -76,7 +77,6 @@ export default function EditCategoryDialog({
         name: value.name.trim(),
         slug: category.slug,
         image: category.image ?? undefined,
-        displayOrder: category.displayOrder,
       });
     },
   });
@@ -87,6 +87,7 @@ export default function EditCategoryDialog({
       name: category.name,
       typeId: category.typeId ?? null,
       isActive: category.isActive,
+      displayOrder: category.displayOrder,
     });
     onOpenChange(nextOpen);
   };
@@ -172,6 +173,31 @@ export default function EditCategoryDialog({
               </Field>
             );
           }}
+        </form.Field>
+
+        <form.Field name="displayOrder">
+          {(field) => (
+            <Field>
+              <FieldLabel htmlFor={field.name}>Home page order</FieldLabel>
+              <Input
+                id={field.name}
+                inputMode="numeric"
+                maxLength={4}
+                name={field.name}
+                onBlur={field.handleBlur}
+                onChange={(event) =>
+                  field.handleChange(
+                    Number(event.target.value.replace(/\D/g, "")),
+                  )
+                }
+                placeholder="1"
+                value={field.state.value || ""}
+              />
+              <p className="text-xs text-muted-foreground">
+                1 shows first. Empty shows last.
+              </p>
+            </Field>
+          )}
         </form.Field>
 
         <form.Field name="isActive">
