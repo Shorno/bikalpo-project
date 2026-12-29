@@ -177,41 +177,18 @@ function CategoryStrip({ categories }: { categories: HomeCategory[] }) {
       <nav aria-label="Product categories">
         <AutoScrollStrip className="-mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
           {categories.map((category) => (
-            <li key={category.id} className="w-24 shrink-0">
+            <li key={category.id} className="shrink-0">
               <Link
                 href={`/products?category=${category.slug}`}
-                className="group flex flex-col items-center gap-2 rounded-lg border border-border bg-background p-2.5 text-center transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="flex h-12 min-w-24 items-center justify-center rounded-lg border border-border bg-background px-5 text-sm font-semibold whitespace-nowrap text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
               >
-                <CategoryImage category={category} />
-                <span className="line-clamp-2 text-xs font-medium leading-4 text-foreground">
-                  {category.name}
-                </span>
+                {category.name}
               </Link>
             </li>
           ))}
         </AutoScrollStrip>
       </nav>
     </section>
-  );
-}
-
-function CategoryImage({ category }: { category: HomeCategory }) {
-  return (
-    <div className="relative size-14 shrink-0 overflow-hidden rounded-md bg-[oklch(0.965_0.008_250)]">
-      {category.image ? (
-        <Image
-          src={category.image}
-          alt=""
-          fill
-          className="object-contain p-1.5"
-          sizes="56px"
-        />
-      ) : (
-        <div className="flex h-full w-full items-center justify-center text-sm font-semibold text-muted-foreground">
-          {category.name.charAt(0)}
-        </div>
-      )}
-    </div>
   );
 }
 

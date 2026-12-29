@@ -8,6 +8,13 @@ Item 21, part 2 of [client-review-2026-12-27.md](../client-review-2026-12-27.md)
 - **Order:** the categories a signed-in buyer has in most of their orders come first (cancelled orders do not count), then the admin's order. A guest sees the admin's order.
 - **Admin:** Categories > a category > Edit has a "Home page order" box. 1 shows first; empty shows last. There was no place to set this before.
 
+## Changed after the first version: names only
+The category boxes show only the name. The first version had a place for a picture, but a category has no picture in the admin, so buyers saw only a letter. The pictures further down still show those older boxes. (Temporary test products again.)
+
+![](phone-names-only.png)
+
+![](computer-names-only.png)
+
 ## Gone
 The "Recently added" block.
 
