@@ -8,6 +8,7 @@ import {
     type BarikoiPlace,
     useBarikoiAutocomplete,
 } from "@/hooks/use-barikoi-autocomplete";
+import { barikoiPinAddress } from "@/lib/barikoi-address";
 import {
     getCurrentPositionWithFallback,
     getGeolocationErrorMessage,
@@ -17,10 +18,11 @@ import {
     isLocationOnlyAGuess,
     isLocationRefused,
 } from "@/lib/browser-geolocation";
+import { client } from "@/utils/orpc";
 
 /** Resolved address from reverse geocoding */
 export interface ResolvedAddress {
-    /** Set for a searched place, whose address is already complete */
+    /** Set when Barikoi found the place: its address is already complete */
     fullAddress?: string;
     /** Full formatted address */
     displayName: string;
@@ -28,6 +30,8 @@ export interface ResolvedAddress {
     road: string;
     /** Neighbourhood / suburb / area */
     area: string;
+    /** Thana / upazila, when the lookup knows it */
+    thana?: string;
     /** City / town */
     city: string;
     /** Postal code */
@@ -61,8 +65,25 @@ interface AddressPickerProps {
 const DEFAULT_CENTER: [number, number] = [23.8103, 90.4125];
 const DEFAULT_ZOOM = 13;
 
+/** The address at the pin: Barikoi's, or OpenStreetMap's when that fails. */
+async function findPinAddress(
+    lat: number,
+    lng: number,
+): Promise<ResolvedAddress | null> {
+    try {
+        const place = await client.barikoi.reverseGeocode({
+            latitude: lat,
+            longitude: lng,
+        });
+        if (place?.address || place?.area) return barikoiPinAddress(place);
+    } catch (err) {
+        console.error("Barikoi address lookup failed:", err);
+    }
+    return osmReverseGeocode(lat, lng);
+}
+
 /** Reverse geocode using OSM Nominatim (free, no API key) */
-async function reverseGeocode(
+async function osmReverseGeocode(
     lat: number,
     lng: number,
 ): Promise<ResolvedAddress | null> {
@@ -129,6 +150,7 @@ export function AddressPicker({
     const {
         suggestions,
         isLoading: isSearching,
+        isFailed: isSearchFailed,
         search,
         clearSuggestions,
     } = useBarikoiAutocomplete();
@@ -170,6 +192,7 @@ export function AddressPicker({
             const pick = pickRef.current;
             refusedRef.current = false;
             setNote(null);
+            clearSuggestions();
             setIsLocating(false);
             setMarkerPosition([pickLat, pickLng]);
             onLocationChange(pickLat.toFixed(6), pickLng.toFixed(6));
@@ -177,13 +200,14 @@ export function AddressPicker({
             // Reverse geocode to auto-fill address
             setIsResolving(true);
             setAddressLabel("Resolving address...");
-            const resolved = await reverseGeocode(pickLat, pickLng);
+            const resolved = await findPinAddress(pickLat, pickLng);
             if (pickRef.current !== pick || closedRef.current) return;
             setIsResolving(false);
 
             if (resolved) {
                 setAddressLabel(
-                    resolved.road || resolved.area || resolved.displayName,
+                    resolved.fullAddress ||
+                        resolved.road || resolved.area || resolved.displayName,
                 );
                 onAddressResolved?.(resolved);
             } else {
@@ -192,7 +216,7 @@ export function AddressPicker({
                 );
             }
         },
-        [disabled, onLocationChange, onAddressResolved],
+        [disabled, clearSuggestions, onLocationChange, onAddressResolved],
     );
 
     /** `quiet` is the automatic try on opening: its message is not an error. */
@@ -381,6 +405,13 @@ export function AddressPicker({
                     {isLocating ? "Locating..." : "Use GPS"}
                 </Button>
             </div>
+
+            {isSearchFailed ? (
+                <p role="alert" className="text-sm text-destructive">
+                    Address search is not working right now. Tap the map to set
+                    your location.
+                </p>
+            ) : null}
 
             {note ? (
                 <p

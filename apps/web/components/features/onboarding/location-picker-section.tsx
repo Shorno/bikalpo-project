@@ -74,6 +74,7 @@ export function LocationPickerSection({
   const {
     suggestions,
     isLoading: isSearchLoading,
+    isFailed: isSearchFailed,
     search,
     clearSuggestions,
   } = useBarikoiAutocomplete();
@@ -224,6 +225,7 @@ export function LocationPickerSection({
 
     addressInfo?: LocationAddress,
   ) => {
+    clearSuggestions();
     if (addressInfo) {
       setLocationError("");
       setSearchQuery(addressInfo.address);
@@ -324,6 +326,12 @@ export function LocationPickerSection({
           </div>
         )}
       </div>
+
+      {isSearchFailed && (
+        <p className="text-sm text-destructive" role="alert">
+          Address search is not working right now. Drag the pin on the map.
+        </p>
+      )}
 
       {locationError && (
         <p className="text-sm text-destructive" role="alert">

@@ -125,6 +125,7 @@ export function addressAtPin(
       division: listed?.division ?? "",
       district: listed?.district ?? "",
       area: found.area,
+      thana: found.thana,
       postCode: found.postalCode,
       latitude: 0,
       longitude: 0,

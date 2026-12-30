@@ -22,6 +22,8 @@ export interface BarikoiPlace {
 export function useBarikoiAutocomplete() {
   const [suggestions, setSuggestions] = useState<BarikoiPlace[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  /** The address service did not answer: not the same as nothing found. */
+  const [isFailed, setIsFailed] = useState(false);
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
 
   const search = useCallback((query: string, city?: string) => {
@@ -29,6 +31,7 @@ export function useBarikoiAutocomplete() {
       clearTimeout(debounceTimer.current);
     }
 
+    setIsFailed(false);
     if (!query || query.length < 2) {
       setSuggestions([]);
       return;
@@ -44,6 +47,7 @@ export function useBarikoiAutocomplete() {
         setSuggestions(places as BarikoiPlace[]);
       } catch (error) {
         console.error("Barikoi autocomplete error:", error);
+        setIsFailed(true);
         setSuggestions([]);
       } finally {
         setIsLoading(false);
@@ -53,7 +57,8 @@ export function useBarikoiAutocomplete() {
 
   const clearSuggestions = useCallback(() => {
     setSuggestions([]);
+    setIsFailed(false);
   }, []);
 
-  return { suggestions, isLoading, search, clearSuggestions };
+  return { suggestions, isLoading, isFailed, search, clearSuggestions };
 }

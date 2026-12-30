@@ -6,13 +6,11 @@
  */
 import { z } from "zod";
 import { publicProcedure } from "../index";
-import { env } from "@bikalpo-project/env/server";
 import {
   normalizeBarikoiAutocompletePlace,
   normalizeBarikoiReversePlace,
 } from "./barikoi-location";
-
-const BARIKOI_BASE = "https://barikoi.xyz/v2/api/search";
+import { askBarikoi } from "../services/barikoi-client";
 
 export const barikoiRouter = {
   // ── Autocomplete: search for places ─────────────────────────
@@ -30,23 +28,14 @@ export const barikoiRouter = {
       }),
     )
     .handler(async ({ input }) => {
-      const params = new URLSearchParams({
-        api_key: env.BARIKOI_API_KEY,
+      const data = await askBarikoi("autocomplete/place", {
         q: input.q,
         sub_area: "true",
         sub_district: "true",
+        ...(input.city ? { city: input.city } : {}),
       });
 
-      if (input.city) {
-        params.set("city", input.city);
-      }
-
-      const response = await fetch(
-        `${BARIKOI_BASE}/autocomplete/place?${params}`,
-      );
-      const data: any = await response.json();
-
-      if (data.status === 200 && Array.isArray(data.places)) {
+      if (Array.isArray(data?.places)) {
         return data.places.flatMap((place: Record<string, unknown>) => {
           const normalized = normalizeBarikoiAutocompletePlace(place);
           return normalized ? [normalized] : [];
@@ -71,8 +60,7 @@ export const barikoiRouter = {
       }),
     )
     .handler(async ({ input }) => {
-      const params = new URLSearchParams({
-        api_key: env.BARIKOI_API_KEY,
+      const data = await askBarikoi("reverse/geocode", {
         longitude: input.longitude.toString(),
         latitude: input.latitude.toString(),
         district: "true",
@@ -81,15 +69,11 @@ export const barikoiRouter = {
         division: "true",
         sub_district: "true",
         thana: "true",
+        post_code: "true",
       });
 
-      const response = await fetch(`${BARIKOI_BASE}/reverse/geocode?${params}`);
-      const data: any = await response.json();
-
-      if (data.status === 200 && data.place) {
-        return normalizeBarikoiReversePlace(data.place);
-      }
-
-      return null;
+      return data?.place
+        ? normalizeBarikoiReversePlace(data.place as Record<string, unknown>)
+        : null;
     }),
 };

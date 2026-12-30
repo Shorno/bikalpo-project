@@ -83,7 +83,7 @@ Suggested answer: keep the rule, and write only "LPG Cylinder" as the name, neve
 | Brand strip, fades by itself | Fixed list |
 | ☰ opens categories; on profile pages it opens the profile menu | ☰ is on phones only and shows the three links |
 | Phone bottom bar: Home, + (search or cart), Profile | Only on the To-Let page |
-| Bell with a count, notification list with Property and System tabs, `/notifications` page | Consumers have no notifications at all. This is a job of its own (L) |
+| Bell with a count, notification list with Property and System tabs, `/notifications` page | **Skipped 2026-12-30:** only in the PDF, not talked about in the meeting. Consumers have no notifications |
 
 The PDF names some addresses we already have under another name (`/profile/orders` = `/account/orders`, `/help` = `/help-center`, `/category/…` = `/products/…`). Suggested: keep ours.
 
@@ -96,7 +96,7 @@ The live landing page has only **one** product today, so the new rows will look 
 3. Items 5 and 6.
 4. Items 10, 12, 13, then 14 and 15.
 5. Items 16 and 17 together, then 18, 19, 20.
-6. Item 21, in parts: banner, category and product rows, brands, bottom bar. Notifications last.
+6. Item 21, in parts: banner, category and product rows, brands, bottom bar. Notifications skipped (2026-12-30).
 
 ## Questions for Rony
 
