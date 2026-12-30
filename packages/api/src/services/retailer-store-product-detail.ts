@@ -47,6 +47,8 @@ interface StoreProduct {
 
 interface StoreProductVariant {
   id: number;
+  /** The Product ID shown for this size as New and as Exchange. */
+  productCodes?: { new: string | null; exchange: string | null };
   sku: string | null;
   unitLabel: string | null;
   quantitySelectorLabel: string | null;

@@ -44,7 +44,6 @@ export default async function ProductPage({
     <StorefrontProductDetailsView
       product={{
         id: product.id,
-        code: product.catalogCode,
         name: product.name,
         image: product.image,
         size: product.size,
@@ -72,7 +71,6 @@ export default async function ProductPage({
               },
             ]
           : []),
-        { label: product.catalogCode ?? product.name },
       ]}
       categoryHref={categoryHref}
       previewMode={previewMode}

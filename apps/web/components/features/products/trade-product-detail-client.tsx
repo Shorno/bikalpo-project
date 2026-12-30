@@ -22,6 +22,8 @@ import { cn } from "@/lib/utils";
 
 export interface DetailVariant {
   id: number;
+  /** The 13-digit Product ID of this size as New and as Exchange. */
+  productCodes?: { new: string | null; exchange: string | null } | null;
   sku: string | null;
   unitLabel: string;
   price: string;

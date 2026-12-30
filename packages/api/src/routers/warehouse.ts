@@ -245,6 +245,9 @@ import {
   orderLineSaleType,
   orderLineSize,
   orderLineVariantLabel,
+  PRODUCT_CODE_RELATIONS,
+  type SaleModeProductCodes,
+  saleModeProductCodes,
 } from "./helpers/product-codes";
 
 // ────────────────────────────────────────────────────────────────
@@ -424,7 +427,7 @@ const storefrontQueries = {
               sourceVariantOption: true,
               product: {
                 with: {
-                  coreProduct: { columns: { catalogCode: true } },
+                  ...PRODUCT_CODE_RELATIONS,
                   category: { with: { type: true } },
                 },
               },
@@ -436,9 +439,9 @@ const storefrontQueries = {
         number,
         {
           productId: number;
-          productCode: string | null;
           sizes: Array<{
             variantId: number;
+            productCodes: SaleModeProductCodes;
             inventoryId: number;
             label: string;
             unitLabel: string;
@@ -463,16 +466,16 @@ const storefrontQueries = {
           const { variant } = row;
           const found = products.get(variant.productId) ?? {
             productId: variant.productId,
-            productCode:
-              variant.product.catalogCode ??
-              variant.product.coreProduct?.catalogCode ??
-              null,
             sizes: [],
           };
           const type = variant.product.category?.type;
           const canExchange = warehouseVariantAllowsCylinderExchange(variant);
           found.sizes.push({
             variantId: variant.id,
+            productCodes: saleModeProductCodes({
+              product: variant.product,
+              variant,
+            }),
             inventoryId: row.id,
             label: orderLineSize({ variant }) ?? variant.unitLabel ?? "Unit",
             unitLabel: variant.unitLabel || variant.packType || "Unit",
@@ -878,6 +881,7 @@ const storefrontQueries = {
           subCategory: { columns: { name: true, slug: true } },
           brand: { columns: { id: true, name: true, slug: true, logo: true } },
           images: { columns: { imageUrl: true } },
+          ...PRODUCT_CODE_RELATIONS,
           variants: {
             with: {
               brand: {
@@ -886,6 +890,7 @@ const storefrontQueries = {
               catalogVariant: {
                 columns: { id: true, globalSku: true, sku: true },
               },
+              sourceVariantOption: true,
             },
           },
         },
@@ -955,6 +960,10 @@ const storefrontQueries = {
 
           return {
             id: variant.id,
+            productCodes: saleModeProductCodes({
+              product: foundProduct,
+              variant,
+            }),
             inventoryId: inventoryRow.id,
             sku: variant.sku,
             globalSku: variant.catalogVariant?.globalSku ?? null,
@@ -1062,7 +1071,6 @@ const storefrontQueries = {
         soldOrderCount: Number(soldRows[0]?.soldOrderCount) || 0,
         product: {
           id: foundProduct.id,
-          catalogCode: foundProduct.catalogCode,
           name: foundProduct.name,
           slug: foundProduct.slug,
           description: foundProduct.description,

@@ -70,6 +70,7 @@ test("another size takes its own price and joins a line it now equals", () => {
     {
       variantId: 10,
       label: "12KG",
+      productCodes: { new: "0401010100101", exchange: "0401010100102" },
       price: 2000,
       exchangeEnabled: true,
       exchangeCreditAmount: 500,
@@ -78,6 +79,7 @@ test("another size takes its own price and joins a line it now equals", () => {
     {
       variantId: 11,
       label: "25KG",
+      productCodes: { new: "0401010100201", exchange: null },
       price: 4000,
       exchangeEnabled: false,
       exchangeCreditAmount: 0,
@@ -93,6 +95,7 @@ test("another size takes its own price and joins a line it now equals", () => {
   assert.equal(changed[0]!.quantity, 5);
   assert.equal(changed[0]!.price, 4000);
   assert.equal(changed[0]!.sizeLabel, "25KG");
+  assert.equal(changed[0]!.productCodes?.new, "0401010100201");
   assert.equal(changed[0]!.cylinderSale?.mode, "new");
 });
 
@@ -124,7 +127,7 @@ test("the saved cart keeps this browser's ids, and later edits win over it", () 
     id: 100 - index,
     price: 1900,
     currentPrice: 1900,
-    productCode: "02020101",
+    productCodes: { new: "0202011700300", exchange: null },
     cylinderSale: { ...item.cylinderSale!, newUnitPrice: 1900 },
   }));
   assert.deepEqual(
@@ -136,7 +139,7 @@ test("the saved cart keeps this browser's ids, and later edits win over it", () 
   assert.deepEqual(products(refreshed), [3, 1]);
   assert.equal(refreshed[1]!.quantity, 6);
   assert.equal(refreshed[1]!.price, 1900);
-  assert.equal(refreshed[1]!.productCode, "02020101");
+  assert.equal(refreshed[1]!.productCodes?.new, "0202011700300");
 });
 
 test("sends the cart newest first", () => {

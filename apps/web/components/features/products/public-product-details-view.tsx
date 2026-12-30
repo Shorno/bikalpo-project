@@ -27,8 +27,6 @@ import type { DetailVariant } from "./trade-product-detail-client";
 type StorefrontProductDetailsViewProps = {
   product: {
     id: number;
-    /** The 10-digit Product ID; null when the product has none yet. */
-    code: string | null;
     name: string;
     image: string;
     size: string;
@@ -174,6 +172,9 @@ export function StorefrontProductDetailsView({
 
   if (!selectedVariant) return null;
 
+  // The 13-digit Product ID of the chosen size and Type (user 2026-12-30).
+  const productCode =
+    selectedVariant.productCodes?.[effectiveSaleMode] ?? null;
   const selectedLabel = formatVariantLabel(selectedVariant, product.name);
   const productActionsPurchase = resolveProductActionsPurchase(purchaseContext);
   const cylinderSale = selectedVariant.cylinderSale;
@@ -265,7 +266,10 @@ export function StorefrontProductDetailsView({
             aria-label="Breadcrumb"
             className="flex min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap text-sm text-zinc-600"
           >
-            {breadcrumbs.map((crumb, index) => (
+            {[
+              ...breadcrumbs,
+              { label: productCode ?? product.name, href: undefined },
+            ].map((crumb, index) => (
               <div
                 className="flex items-center gap-2"
                 key={`${crumb.label}-${crumb.href ?? index}`}
@@ -295,11 +299,11 @@ export function StorefrontProductDetailsView({
             <ArrowLeft aria-hidden="true" className="size-4" />
             Back
           </BackLink>
-          <h1 className="min-w-0 truncate text-lg font-bold text-zinc-950 sm:text-xl">
+          <h1 className="min-w-0 text-lg font-bold text-zinc-950 sm:truncate sm:text-xl">
             {product.name}{" "}
-            {product.code ? (
-              <span className="font-mono text-sm font-semibold text-zinc-500 sm:text-base">
-                {product.code}
+            {productCode ? (
+              <span className="whitespace-nowrap font-mono text-sm font-semibold text-zinc-500 sm:text-base">
+                {productCode}
               </span>
             ) : null}
           </h1>
@@ -339,7 +343,7 @@ export function StorefrontProductDetailsView({
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
                 <dt className="text-zinc-500">Product ID</dt>
                 <dd className="font-mono font-semibold text-zinc-950">
-                  : {product.code ?? "—"}
+                  : {productCode ?? "—"}
                 </dd>
                 <dt className="text-zinc-500">Product Name</dt>
                 <dd className="font-semibold text-zinc-950">

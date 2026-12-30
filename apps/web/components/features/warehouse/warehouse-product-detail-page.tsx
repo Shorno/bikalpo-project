@@ -40,6 +40,7 @@ export async function WarehouseProductDetailPage({
   );
   const variants: DetailVariant[] = product.variants.map((variant) => ({
     id: variant.id,
+    productCodes: variant.productCodes,
     sku: variant.sku,
     unitLabel: variant.unitLabel || variant.quantitySelectorLabel || "Unit",
     price: String(variant.retailPrice),
@@ -75,7 +76,6 @@ export async function WarehouseProductDetailPage({
     <StorefrontProductDetailsView
       product={{
         id: product.id,
-        code: product.catalogCode,
         name: product.name,
         image: product.image,
         size: product.size || variants[0]?.unitLabel || "Unit",
@@ -92,7 +92,6 @@ export async function WarehouseProductDetailPage({
         { label: "Home", href: "/" },
         { label: warehouseName, href: storeHref },
         { label: product.category.name, href: categoryHref },
-        { label: product.catalogCode ?? product.name },
       ]}
       categoryHref={categoryHref}
       previewMode={previewMode}

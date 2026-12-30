@@ -72,6 +72,33 @@ export function orderLineSaleType(line: OrderLineForCode): string | null {
   return line.cylinderSaleMode === "exchange" ? "Exchange" : "New";
 }
 
+/** What a query must load of a product for its sizes' codes. */
+export const PRODUCT_CODE_RELATIONS = {
+  coreProduct: { columns: { catalogCode: true } },
+  variantPrices: {
+    columns: { variantOptionId: true, brandId: true, saleTypePrices: true },
+  },
+} as const;
+
+/** A size's 13-digit codes, by how a buyer can take it. */
+export type SaleModeProductCodes = {
+  new: string | null;
+  exchange: string | null;
+};
+
+/**
+ * The Product ID a buyer sees for one size as New and as Exchange (user,
+ * 2026-12-30). A size sold without a Type has the same code for both.
+ */
+export function saleModeProductCodes(
+  line: Pick<OrderLineForCode, "product" | "variant">,
+): SaleModeProductCodes {
+  return {
+    new: orderLineProductCode({ ...line, cylinderSaleMode: "new" }),
+    exchange: orderLineProductCode({ ...line, cylinderSaleMode: "exchange" }),
+  };
+}
+
 function orderLineCode(line: OrderLineForCode) {
   const variant = line.variant;
   const optionId = variant?.sourceVariantOptionId;

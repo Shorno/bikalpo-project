@@ -10,6 +10,8 @@ export interface WarehouseStorefrontDetailVariant {
   /** The variant's best store offer (client 2026-12-20, item 16). */
   offer?: StoreOffer | null;
   id: number;
+  /** The Product ID of this size as New and as Exchange. */
+  productCodes: { new: string | null; exchange: string | null };
   inventoryId: number;
   sku: string | null;
   globalSku: string | null;
@@ -47,7 +49,6 @@ export interface WarehouseStorefrontDetailVariant {
 
 export interface WarehouseStorefrontProductDetail {
   id: number;
-  catalogCode: string | null;
   name: string;
   slug: string;
   description: string | null;

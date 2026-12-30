@@ -151,7 +151,12 @@ import {
   receiverVisibleCondition,
   rejectReceivedEstimate,
 } from "./helpers/estimate-receiver";
-import { orderLineSize } from "./helpers/product-codes";
+import {
+  orderLineSize,
+  PRODUCT_CODE_RELATIONS,
+  type SaleModeProductCodes,
+  saleModeProductCodes,
+} from "./helpers/product-codes";
 import { isSellableRetailerInventory } from "./helpers/retailer-inventory-sellability";
 import {
   collectAvailableRetailerBrands,
@@ -488,6 +493,7 @@ const NEWEST_CART_LINE_FIRST = desc(cartItem.id);
 type CartSizeOption = {
   variantId: number;
   label: string;
+  productCodes: SaleModeProductCodes;
   /** The New price; Exchange takes the credit off it. */
   price: number;
   exchangeEnabled: boolean;
@@ -511,7 +517,11 @@ async function getCartSizeOptions(
       inArray(productVariant.productId, productIds),
       eq(productVariant.isActive, true),
     ),
-    with: { sourceVariantOption: true, catalogVariant: true, product: true },
+    with: {
+      sourceVariantOption: true,
+      catalogVariant: true,
+      product: { with: PRODUCT_CODE_RELATIONS },
+    },
     orderBy: [asc(productVariant.sortOrder), asc(productVariant.id)],
   });
   const retailerKeys = items.flatMap((item) =>
@@ -562,6 +572,10 @@ async function getCartSizeOptions(
           return {
             variantId: variant.id,
             label: orderLineSize({ variant }) ?? variant.unitLabel,
+            productCodes: saleModeProductCodes({
+              product: variant.product,
+              variant,
+            }),
             price: Number(
               item.shopId
                 ? snapshot?.retailPrice
@@ -607,11 +621,10 @@ async function loadCustomerCart(userId: string) {
               size: true,
               price: true,
               inStock: true,
-              catalogCode: true,
             },
             with: {
               category: { columns: { slug: true } },
-              coreProduct: { columns: { catalogCode: true } },
+              ...PRODUCT_CODE_RELATIONS,
             },
           },
           variant: {
@@ -622,6 +635,7 @@ async function loadCustomerCart(userId: string) {
               price: true,
               weightKg: true,
               sku: true,
+              brandId: true,
               exchangeEnabled: true,
               exchangeCreditAmount: true,
               productId: true,
@@ -761,10 +775,7 @@ async function loadCustomerCart(userId: string) {
       // The client's cart line (Check out.pdf 2026-12-21): the product
       // name alone, its ID, and its size as a dropdown.
       productName: item.product.name,
-      productCode:
-        item.product.catalogCode ??
-        item.product.coreProduct?.catalogCode ??
-        null,
+      productCodes: saleModeProductCodes({ product: item.product, variant }),
       sizeLabel: variant
         ? (orderLineSize({ variant }) ?? variant.unitLabel)
         : item.product.size,
@@ -2697,6 +2708,7 @@ const queries = {
           brand: { columns: { id: true, name: true, slug: true, logo: true } },
           images: true,
           variantPrices: true,
+          coreProduct: PRODUCT_CODE_RELATIONS.coreProduct,
         },
       });
       if (!found)
@@ -2706,6 +2718,7 @@ const queries = {
       const variantRows = await db.query.productVariant.findMany({
         where: eq(productVariant.productId, found.id),
         with: {
+          sourceVariantOption: true,
           catalogVariant: {
             columns: {
               brandId: true,
@@ -2736,13 +2749,21 @@ const queries = {
       }
 
       // Serialize product and variants with proper price conversion
-      const { variantPrices: _variantPrices, ...foundData } = found;
+      const {
+        variantPrices: _variantPrices,
+        coreProduct: _coreProduct,
+        ...foundData
+      } = found;
       const foundSerialized = {
         ...foundData,
         price: parseFloat(found.price),
       };
       const variantsSerialized = variants.map((variant) => {
-        const { catalogVariant: _catalogVariant, ...variantData } = variant;
+        const {
+          catalogVariant: _catalogVariant,
+          sourceVariantOption: _sourceVariantOption,
+          ...variantData
+        } = variant;
         const newUnitPrice = Number(
           getReferenceVariantUnitPrice(variant, found.variantPrices),
         );
@@ -2755,6 +2776,7 @@ const queries = {
           : 0;
         return {
           ...variantData,
+          productCodes: saleModeProductCodes({ product: found, variant }),
           price: newUnitPrice,
           cylinderSale:
             found.isReturnablePack || exchangeEnabled
@@ -4855,6 +4877,7 @@ const queries = {
           subCategory: { columns: { name: true, slug: true } },
           brand: { columns: { id: true, name: true, slug: true } },
           images: { columns: { imageUrl: true } },
+          ...PRODUCT_CODE_RELATIONS,
         },
       });
 
@@ -4866,6 +4889,7 @@ const queries = {
 
       const variantRows = await db.query.productVariant.findMany({
         where: eq(productVariant.productId, foundProduct.id),
+        with: { sourceVariantOption: true },
         orderBy: [asc(productVariant.sortOrder), asc(productVariant.id)],
       });
       const variantIds = variantRows.map((variant) => variant.id);
@@ -4888,13 +4912,24 @@ const queries = {
         inventoryRows.map((row) => [row.variantId, row]),
       );
 
+      const {
+        coreProduct: _coreProduct,
+        variantPrices: _variantPrices,
+        ...storeProduct
+      } = foundProduct;
       const detail = buildStoreProductDetail({
         shop,
-        product: foundProduct,
+        product: storeProduct,
         variants: variantRows.map((variant) => {
           const inventoryRow = inventoryByVariantId.get(variant.id);
+          const { sourceVariantOption: _sourceVariantOption, ...variantData } =
+            variant;
           return {
-            ...variant,
+            ...variantData,
+            productCodes: saleModeProductCodes({
+              product: foundProduct,
+              variant,
+            }),
             inventory:
               inventoryRow?.retailPrice != null
                 ? {

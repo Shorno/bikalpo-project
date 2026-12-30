@@ -12,9 +12,13 @@ export interface CartOrderRules {
   increment: number;
 }
 
+/** One size's 13-digit Product ID, as New and as Exchange. */
+export type CartProductCodes = Record<CartSaleMode, string | null>;
+
 export interface CartSizeOption {
   variantId: number;
   label: string;
+  productCodes: CartProductCodes;
   /** The New price; Exchange takes the credit off it. */
   price: number;
   exchangeEnabled: boolean;
@@ -35,8 +39,8 @@ export interface CartItem {
   size: string;
   /** The name without its size, for the cart's Product column. */
   productName: string;
-  /** The 10-digit Product ID, the one on the product page. */
-  productCode: string | null;
+  /** Its Product ID, as on the product page; null until the cart is saved. */
+  productCodes: CartProductCodes | null;
   sizeLabel: string;
   sizeOptions: CartSizeOption[];
   orderRules: CartOrderRules | null;
@@ -170,7 +174,7 @@ export function addLine(
     image: preview?.image ?? "",
     size: preview?.size ?? "",
     productName: preview?.name ?? "",
-    productCode: null,
+    productCodes: null,
     sizeLabel: preview?.size ?? "",
     sizeOptions: [],
     orderRules: null,
@@ -314,6 +318,7 @@ export function setLineSize(
     ...item,
     variantId,
     name: item.productName,
+    productCodes: size.productCodes,
     size: size.label,
     sizeLabel: size.label,
     price: size.price,

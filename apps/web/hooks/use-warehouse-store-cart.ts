@@ -111,7 +111,7 @@ export function useWarehouseStoreCart(slug: string) {
     ({ item, product, size, canExchange, mode }) => ({
       key: keyOf(item),
       name: item.productName,
-      productCode: product?.productCode ?? null,
+      productCode: size?.productCodes?.[mode] ?? null,
       size: size?.label ?? item.unitLabel,
       variantId: item.variantId,
       sizes: product?.sizes ?? [],

@@ -33,6 +33,7 @@ export default async function StoreProductDetailsPage({
   const variants: DetailVariant[] = product.variants.map((variant) => ({
     offer: detail.variantOffers?.[variant.id] ?? null,
     id: variant.id,
+    productCodes: variant.productCodes,
     sku: variant.sku,
     unitLabel:
       variant.unitLabel || variant.quantitySelectorLabel || "Retail unit",
@@ -68,7 +69,6 @@ export default async function StoreProductDetailsPage({
     <StorefrontProductDetailsView
       product={{
         id: product.id,
-        code: product.catalogCode,
         name: product.name,
         image: product.image || "",
         size: product.size || variants[0]?.unitLabel || "Retail unit",
@@ -88,7 +88,6 @@ export default async function StoreProductDetailsPage({
           href: withCustomerStorefrontPreview("/stores", previewMode),
         },
         { label: storeName, href: storeHref },
-        { label: product.catalogCode ?? product.name },
       ]}
       categoryHref={categoryHref}
       previewMode={previewMode}

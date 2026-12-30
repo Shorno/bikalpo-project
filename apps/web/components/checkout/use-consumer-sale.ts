@@ -14,7 +14,7 @@ export function useConsumerSale() {
   const lines: SaleLine[] = cart.items.map((item) => ({
     key: String(item.id),
     name: item.productName || item.name,
-    productCode: item.productCode,
+    productCode: item.productCodes?.[item.cylinderSale?.mode ?? "new"] ?? null,
     size: item.sizeLabel || item.size,
     variantId: item.variantId ?? null,
     sizes: item.sizeOptions ?? [],
