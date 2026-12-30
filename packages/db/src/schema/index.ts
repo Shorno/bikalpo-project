@@ -5,6 +5,7 @@ export * from "./area";
 export * from "./auth-schema";
 export * from "./brand";
 export * from "./brand-update";
+export * from "./buyer-notification";
 export * from "./cart";
 export * from "./carton";
 export * from "./carton-config";

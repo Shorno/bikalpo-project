@@ -5,18 +5,23 @@
  * - Broadcasting open orders to eligible shops
  * - Notifying consumers of bid updates
  * - Handling bid lifecycle events (lock, submit, release, expire, winner)
+ * - Telling a consumer's open pages that their notifications changed
  *
  * Uses @socket.io/bun-engine for native Bun WebSocket support.
  */
 
 import { isOpenOrderOwner } from "@bikalpo-project/api/services/open-order-matching";
 import { auth } from "@bikalpo-project/auth";
+import { listenToChannel } from "@bikalpo-project/db/listen";
+import { BUYER_NOTIFICATION_CHANNEL } from "@bikalpo-project/db/schema";
 import { Server as Engine } from "@socket.io/bun-engine";
 import { Server } from "socket.io";
 
 // ─── Types ───
 
 export interface ServerToClientEvents {
+  /** The consumer's bell has something new, or was read on another device. */
+  "notifications:changed": () => void;
   "open-order:new-request": (data: unknown) => void;
   "open-order:offer-received": (data: unknown) => void;
   "open-order:offer-updated": (data: unknown) => void;
@@ -171,6 +176,8 @@ io.on("connection", (socket) => {
     console.log(`[Socket.IO] Shop ${userId} joined room shop:${userId}`);
   }
 
+  if (role === "consumer") socket.join(`buyer:${userId}`);
+
   // Consumer joins their order room
   socket.on("join-order", async (orderId) => {
     if (!Number.isInteger(orderId) || role !== "consumer") return;
@@ -187,6 +194,12 @@ io.on("connection", (socket) => {
   socket.on("disconnect", (reason) => {
     console.log(`[Socket.IO] Disconnected: ${userId} — ${reason}`);
   });
+});
+
+// ─── Buyer notifications ───
+
+listenToChannel(BUYER_NOTIFICATION_CHANNEL, (userId) => {
+  io.to(`buyer:${userId}`).emit("notifications:changed");
 });
 
 // ─── Exports ───

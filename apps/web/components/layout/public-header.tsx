@@ -10,6 +10,7 @@ import {
   withCustomerStorefrontPreview,
 } from "@/lib/customer-storefront-preview";
 import { cn } from "@/lib/utils";
+import { BuyerNotificationBell } from "./buyer-notification-bell";
 import { CartButton } from "./cart-button";
 import styles from "./public-header.module.css";
 import { publicNavigationLinks } from "./public-navigation";
@@ -57,7 +58,7 @@ export function PublicHeader() {
 
           <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
             <div
-              className={`${styles.actions} [&_.absolute]:bg-[var(--header-brand)] [&_.absolute]:text-white`}
+              className={`${styles.actions} flex items-center gap-2 sm:gap-3 [&_.absolute]:bg-[var(--header-brand)] [&_.absolute]:text-white`}
             >
               {previewMode ? (
                 <span className="inline-flex h-10 items-center gap-1.5 px-3 text-xs font-semibold text-[var(--header-brand)]">
@@ -65,7 +66,10 @@ export function PublicHeader() {
                   Preview
                 </span>
               ) : (
-                <CartButton iconOnly={isMobile} />
+                <>
+                  <BuyerNotificationBell />
+                  <CartButton iconOnly={isMobile} />
+                </>
               )}
             </div>
             <div

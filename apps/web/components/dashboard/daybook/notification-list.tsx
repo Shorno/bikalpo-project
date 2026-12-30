@@ -8,15 +8,13 @@ import {
   TruckIcon,
   Undo2Icon,
 } from "lucide-react";
-import Link from "next/link";
 import {
   type DashboardPortal,
   type NotificationItem,
   notificationHref,
-  shortWhen,
   taka,
 } from "@/components/dashboard/daybook/daybook-notifications";
-import { cn } from "@/lib/utils";
+import { NotificationRow } from "@/components/shared/notification-popover";
 
 /** What happened, read from the notification's key. */
 function eventIcon(key: string): { className: string; icon: LucideIcon } {
@@ -39,18 +37,6 @@ function eventIcon(key: string): { className: string; icon: LucideIcon } {
   }
 }
 
-/** "ORD-261222-00001" must not break at its hyphens. */
-const keepNumbersWhole = (title: string) =>
-  title.split(/([A-Z]{2,}-[\d-]+)/).map((part, index) =>
-    index % 2 === 1 ? (
-      <span className="whitespace-nowrap" key={part}>
-        {part}
-      </span>
-    ) : (
-      part
-    ),
-  );
-
 export function NotificationList({
   items,
   onOpen,
@@ -68,37 +54,19 @@ export function NotificationList({
       {items.map((item) => {
         const event = eventIcon(item.key);
         return (
-          <li key={item.key}>
-            <Link
-              className="flex items-start gap-3 px-4 py-3 text-sm hover:bg-muted/50"
-              href={notificationHref(item, portal)}
-              onClick={onOpen}
-            >
-              <event.icon
-                className={cn("mt-0.5 size-4 shrink-0", event.className)}
-              />
-              <span className="min-w-0 flex-1">
-                <span
-                  className={cn(
-                    "block",
-                    seenAt !== undefined &&
-                      new Date(item.at).getTime() > seenAt &&
-                      "font-medium",
-                  )}
-                >
-                  {keepNumbersWhole(item.title)}
-                </span>
-                {item.amount !== null && (
-                  <span className="text-muted-foreground tabular-nums">
-                    {taka(item.amount)}
-                  </span>
-                )}
-              </span>
-              <span className="shrink-0 whitespace-nowrap text-muted-foreground text-xs leading-5">
-                {shortWhen(item.at)}
-              </span>
-            </Link>
-          </li>
+          <NotificationRow
+            amount={item.amount === null ? null : taka(item.amount)}
+            at={item.at}
+            href={notificationHref(item, portal)}
+            icon={event.icon}
+            iconClassName={event.className}
+            isNew={
+              seenAt !== undefined && new Date(item.at).getTime() > seenAt
+            }
+            key={item.key}
+            onOpen={onOpen}
+            title={item.title}
+          />
         );
       })}
     </ul>

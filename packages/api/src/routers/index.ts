@@ -43,6 +43,7 @@ import { auditRouter } from "./audit";
 import { balanceSheetRouter } from "./balance-sheet";
 import { barikoiRouter } from "./barikoi";
 import { brandRouter } from "./brand";
+import { buyerNotificationRouter } from "./buyer-notification";
 import {
   adminCatalogApprovalRouter,
   catalogRequestRouter,
@@ -180,6 +181,7 @@ export const appRouter = {
   adminSellerArea: adminSellerAreaRouter,
   adminAreaAnalytics: adminAreaAnalyticsRouter,
   barikoi: barikoiRouter,
+  buyerNotification: buyerNotificationRouter,
   devOtp: devOtpRouter,
   payee: payeeRouter,
   expense: expenseRouter,
