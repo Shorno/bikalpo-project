@@ -1,17 +1,15 @@
 import { defaultBanners } from "@bikalpo-project/api/lib/tolet-banner";
-import {
-  ArrowRight,
-  Package,
-  ShoppingBag,
-} from "lucide-react";
+import { ArrowRight, Package, ShoppingBag } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { HomeProductSearch } from "@/components/features/landing/home-product-search";
 import { CatalogProductGrid } from "@/components/features/products/catalog-product-grid";
 import { ConsumerProductCard } from "@/components/features/products/consumer-product-card";
-import { AutoScrollStrip } from "@/components/ui/auto-scroll-strip";
+import { toLetChip } from "@/components/features/to-let/to-let-button";
+import { ToLetCategoryScroller } from "@/components/features/to-let/to-let-category-scroller";
 import { ToLetMarketHero } from "@/components/features/to-let/to-let-market-hero";
+import { AutoScrollStrip } from "@/components/ui/auto-scroll-strip";
 import { getPublicOrpcClient } from "@/lib/orpc/public-server";
 import {
   getActiveOffers,
@@ -98,7 +96,9 @@ export default async function HomePage() {
     <div className="min-h-screen bg-[oklch(0.985_0.004_260)] text-foreground">
       <main>
         <div className="border-b border-border/70 bg-background">
-          <ToLetMarketHero slides={slides.length ? slides : defaultBanners.home}>
+          <ToLetMarketHero
+            slides={slides.length ? slides : defaultBanners.home}
+          >
             <HomeProductSearch
               categories={categories.map(({ slug, name }) => ({ slug, name }))}
             />
@@ -173,15 +173,24 @@ function CategoryStrip({ categories }: { categories: HomeCategory[] }) {
           <ArrowRight className="size-3.5" />
         </Link>
       </div>
-      <nav aria-label="Product categories">
-        <NameStrip
-          items={categories.map(({ id, name, slug }) => ({
-            id,
-            name,
-            href: `/products?category=${slug}`,
-          }))}
-        />
-      </nav>
+      <ToLetCategoryScroller label="Product categories">
+        <Link
+          href="/products"
+          aria-current="page"
+          className={homeCategoryChip(true)}
+        >
+          All
+        </Link>
+        {categories.map(({ id, name, slug }) => (
+          <Link
+            key={id}
+            href={`/products?category=${slug}`}
+            className={homeCategoryChip(false)}
+          >
+            {name}
+          </Link>
+        ))}
+      </ToLetCategoryScroller>
     </section>
   );
 }
@@ -273,6 +282,11 @@ function BrandStrip({ brands }: { brands: HomeBrand[] }) {
       </div>
     </section>
   );
+}
+
+/** To-Let chips, stepped down to 36px on phones like the To-Let listing row. */
+function homeCategoryChip(active: boolean) {
+  return `${toLetChip(active)} max-md:min-h-9 max-md:py-1.5`;
 }
 
 function NameStrip({

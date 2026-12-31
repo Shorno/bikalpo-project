@@ -15,6 +15,12 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import {
+  bannerSearchButtonClass,
+  bannerSearchFormClass,
+  bannerSearchInputClass,
+  bannerSearchSelectClass,
+} from "@/components/features/landing/home-product-search";
 import { SellerCard } from "@/components/features/landing/seller-card";
 import { ProductPagination } from "@/components/features/products/product-pagination";
 import { ToLetMarketHero } from "@/components/features/to-let/to-let-market-hero";
@@ -101,10 +107,7 @@ export function SellersView({
   return (
     <div className="min-h-screen bg-muted/30 pb-10">
       <ToLetMarketHero slides={slides.length ? slides : defaultBanners.sellers}>
-        <form
-          onSubmit={handleSubmit}
-          className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-2 shadow-lg sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto] sm:p-2.5"
-        >
+        <form onSubmit={handleSubmit} className={bannerSearchFormClass}>
           <div className="relative">
             <MapPin
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -118,7 +121,7 @@ export function SellersView({
               placeholder="Location"
               defaultValue={location}
               maxLength={100}
-              className="h-11 bg-background pl-9"
+              className={`${bannerSearchInputClass} pl-9`}
             />
           </div>
           <Select
@@ -127,7 +130,7 @@ export function SellersView({
           >
             <SelectTrigger
               aria-label="Category"
-              className="w-full bg-background data-[size=default]:h-11"
+              className={bannerSearchSelectClass}
             >
               <SelectValue>
                 {categories.find(({ slug }) => slug === category)?.name ??
@@ -143,10 +146,7 @@ export function SellersView({
               ))}
             </SelectContent>
           </Select>
-          <Button
-            type="submit"
-            className="col-span-2 h-11 sm:col-span-1 sm:px-5"
-          >
+          <Button type="submit" className={bannerSearchButtonClass}>
             {isFetching && !isPending ? (
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             ) : (
@@ -225,11 +225,7 @@ export function SellersView({
           <div className="py-16 text-center">
             <p className="font-semibold">No shops found</p>
             {hasFilters && (
-              <Button
-                variant="outline"
-                className="mt-4"
-                onClick={clearFilters}
-              >
+              <Button variant="outline" className="mt-4" onClick={clearFilters}>
                 Show all shops
               </Button>
             )}
@@ -266,7 +262,10 @@ export function SellersView({
               ))}
             </div>
             <div className="mt-8">
-              <ProductPagination pagination={data.pagination} itemName="shops" />
+              <ProductPagination
+                pagination={data.pagination}
+                itemName="shops"
+              />
             </div>
           </>
         )}

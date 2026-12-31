@@ -16,6 +16,15 @@ import { cn } from "@/lib/utils";
 
 const ALL_CATEGORIES = "all";
 
+/** Same banner search card as To-Let: compact 36px controls on phones. */
+export const bannerSearchFormClass =
+  "grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-2 shadow-lg sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto] sm:p-2.5";
+export const bannerSearchInputClass = "h-9 bg-background md:h-11";
+export const bannerSearchSelectClass =
+  "w-full bg-background text-base data-[size=default]:h-9 md:text-sm md:data-[size=default]:h-11";
+export const bannerSearchButtonClass =
+  "col-span-2 h-9 px-4 md:col-span-1 md:h-11 md:px-5";
+
 /** The search on the home page banner and behind the phone's +. */
 export function HomeProductSearch({
   categories,
@@ -44,22 +53,19 @@ export function HomeProductSearch({
   return (
     <form
       onSubmit={handleSubmit}
-      className={cn(
-        "grid grid-cols-2 gap-2 rounded-xl border border-border bg-card p-2 shadow-lg sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto] sm:p-2.5",
-        className,
-      )}
+      className={cn(bannerSearchFormClass, className)}
     >
       <Input
         name="search"
         aria-label="Product name"
         placeholder="Product name"
         maxLength={100}
-        className="h-11 bg-background"
+        className={bannerSearchInputClass}
       />
       <Select value={category} onValueChange={setCategory}>
         <SelectTrigger
           aria-label="Category"
-          className="w-full bg-background data-[size=default]:h-11"
+          className={bannerSearchSelectClass}
         >
           <SelectValue>
             {categories.find(({ slug }) => slug === category)?.name ??
@@ -75,7 +81,7 @@ export function HomeProductSearch({
           ))}
         </SelectContent>
       </Select>
-      <Button type="submit" className="col-span-2 h-11 sm:col-span-1 sm:px-5">
+      <Button type="submit" className={bannerSearchButtonClass}>
         <Search className="size-4" aria-hidden="true" />
         Search
       </Button>
