@@ -23,6 +23,10 @@ Not in the menu, because there is no page yet: My Cart (the cart opens from the 
 ## Profile
 Two optional fields, Facebook and Instagram. A link or only the user name works; other websites are refused.
 
+Name, phone, email, WhatsApp, Facebook and Instagram are on the Home Address tab only. Delivery Address has only the address, the map and "Set as default address" (user, 2027-01-01). Before, both tabs showed the same details, so a change in one appeared in the other.
+
+![](profile-delivery-after.jpg)
+
 | Before | After |
 |---|---|
 | ![](computer-before.jpg) | ![](computer-after.jpg) |

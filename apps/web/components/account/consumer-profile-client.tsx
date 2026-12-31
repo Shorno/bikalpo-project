@@ -64,8 +64,9 @@ type Details = {
 };
 
 /**
- * The consumer's profile on one page: details, a home and a delivery address,
- * and the password (client 2026-12-27).
+ * The consumer's profile on one page: a Home tab with their details and home
+ * address, a Delivery tab with only an address and its map, and the password
+ * (client 2026-12-27, user 2027-01-01).
  */
 export function ConsumerProfileClient() {
   const profileQuery = useProfile();
@@ -200,9 +201,12 @@ function ProfileForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const badTabs = TABS.filter(
-      ({ slot }) => Object.keys(problemsOf(slot)).length > 0,
+      ({ slot }) =>
+        Object.keys(problemsOf(slot)).length > 0 ||
+        // The details are on the Home tab only.
+        (slot === "home" && Object.values(detailErrors).some(Boolean)),
     ).map(({ slot }) => slot);
-    if (badTabs.length > 0 || Object.values(detailErrors).some(Boolean)) {
+    if (badTabs.length > 0) {
       setShowErrors(true);
       const [other] = badTabs;
       if (other && !badTabs.includes(tab)) onTab(other);
@@ -260,59 +264,63 @@ function ProfileForm({
         </TabsList>
 
         <TabsContent value={tab} className="mt-4 space-y-6">
-          <fieldset className="grid gap-4 sm:grid-cols-2">
-            <legend className="mb-3 text-sm font-semibold">Your details</legend>
-            <TextField
-              id="profile-name"
-              label="Full name *"
-              autoComplete="name"
-              value={details.ownerName}
-              error={shownDetailErrors.ownerName}
-              onChange={(value) => setDetail("ownerName", value)}
-            />
-            <TextField
-              id="profile-phone"
-              label="Phone number *"
-              type="tel"
-              autoComplete="tel"
-              value={details.phoneNumber}
-              error={shownDetailErrors.phoneNumber}
-              onChange={(value) => setDetail("phoneNumber", value)}
-            />
-            <TextField
-              id="profile-email"
-              label="Email"
-              type="email"
-              value={hasRealEmail ? profile.email : ""}
-              placeholder="Not added"
-              hint="Email cannot be changed"
-              disabled
-            />
-            <TextField
-              id="profile-whatsapp"
-              label="WhatsApp *"
-              type="tel"
-              value={details.whatsapp}
-              error={shownDetailErrors.whatsapp}
-              onChange={(value) => setDetail("whatsapp", value)}
-            />
-            <TextField
-              id="profile-facebook"
-              label="Facebook"
-              placeholder="Link or user name"
-              value={details.facebook}
-              error={shownDetailErrors.facebook}
-              onChange={(value) => setDetail("facebook", value)}
-            />
-            <TextField
-              id="profile-instagram"
-              label="Instagram"
-              placeholder="Link or user name"
-              value={details.instagram}
-              error={shownDetailErrors.instagram}
-              onChange={(value) => setDetail("instagram", value)}
-            />
-          </fieldset>
+          {tab === "home" ? (
+            <fieldset className="grid gap-4 sm:grid-cols-2">
+              <legend className="mb-3 text-sm font-semibold">
+                Your details
+              </legend>
+              <TextField
+                id="profile-name"
+                label="Full name *"
+                autoComplete="name"
+                value={details.ownerName}
+                error={shownDetailErrors.ownerName}
+                onChange={(value) => setDetail("ownerName", value)}
+              />
+              <TextField
+                id="profile-phone"
+                label="Phone number *"
+                type="tel"
+                autoComplete="tel"
+                value={details.phoneNumber}
+                error={shownDetailErrors.phoneNumber}
+                onChange={(value) => setDetail("phoneNumber", value)}
+              />
+              <TextField
+                id="profile-email"
+                label="Email"
+                type="email"
+                value={hasRealEmail ? profile.email : ""}
+                placeholder="Not added"
+                hint="Email cannot be changed"
+                disabled
+              />
+              <TextField
+                id="profile-whatsapp"
+                label="WhatsApp *"
+                type="tel"
+                value={details.whatsapp}
+                error={shownDetailErrors.whatsapp}
+                onChange={(value) => setDetail("whatsapp", value)}
+              />
+              <TextField
+                id="profile-facebook"
+                label="Facebook"
+                placeholder="Link or user name"
+                value={details.facebook}
+                error={shownDetailErrors.facebook}
+                onChange={(value) => setDetail("facebook", value)}
+              />
+              <TextField
+                id="profile-instagram"
+                label="Instagram"
+                placeholder="Link or user name"
+                value={details.instagram}
+                error={shownDetailErrors.instagram}
+                onChange={(value) => setDetail("instagram", value)}
+              />
+            </fieldset>
+          ) : null}
 
           <fieldset className="space-y-4">
             <legend className="mb-3 text-sm font-semibold">Address</legend>
