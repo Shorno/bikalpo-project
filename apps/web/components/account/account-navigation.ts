@@ -1,7 +1,10 @@
 import type { LucideIcon } from "lucide-react";
 import {
   AlertTriangle,
+  Bell,
   Building2,
+  CalendarCheck,
+  CircleHelp,
   FileQuestion,
   FileText,
   Headphones,
@@ -11,26 +14,39 @@ import {
   Megaphone,
   Package,
   ReceiptText,
+  Store,
+  Truck,
   User,
 } from "lucide-react";
 
 export type AccountAudience = "consumer" | "shop";
+
+export const TO_LET_ALERTS_HREF = "/account/to-let/alerts";
 
 export type AccountNavigationItem = {
   label: string;
   href: string;
   icon: LucideIcon;
   exact?: boolean;
+  /** Pages with another address that belong to the item too. */
+  also?: string;
   quick?: boolean;
 };
 
 export type AccountNavigationSection = {
-  id: "account" | "orders" | "activity" | "rentals" | "help";
+  id:
+    | "account"
+    | "orders"
+    | "activity"
+    | "to-let"
+    | "seller"
+    | "support"
+    | "help";
   label: string;
   items: AccountNavigationItem[];
 };
 
-const sharedSections: AccountNavigationSection[] = [
+const shopSections: AccountNavigationSection[] = [
   {
     id: "account",
     label: "Manage My Account",
@@ -42,7 +58,7 @@ const sharedSections: AccountNavigationSection[] = [
         exact: true,
         quick: true,
       },
-      { label: "Personal Profile", href: "/account/profile", icon: User },
+      { label: "Business Profile", href: "/account/profile", icon: User },
       {
         label: "Address Book",
         href: "/account/addresses",
@@ -91,76 +107,85 @@ const sharedSections: AccountNavigationSection[] = [
   },
 ];
 
-const consumerOnlySections: AccountNavigationSection[] = [
+/**
+ * The menu of the client's CONSUMER document, without the pages that do not
+ * exist yet (Saved Items, Reward & Wallet, Notifications, Emergency). The
+ * profile also holds the addresses and the password (client 2026-12-27).
+ */
+const consumerSections: AccountNavigationSection[] = [
   {
-    id: "rentals",
-    label: "Rentals",
+    id: "account",
+    label: "My Account",
     items: [
       {
-        label: "My Bookings",
-        href: "/account/to-let",
-        icon: Building2,
+        label: "Dashboard",
+        href: "/account",
+        icon: Home,
         exact: true,
+        quick: true,
+      },
+      {
+        label: "My Profile",
+        href: "/account/profile",
+        icon: User,
+        quick: true,
       },
     ],
   },
-];
-
-const consumerHelpItems: AccountNavigationItem[] = [
-  { label: "Complaints", href: "/account/complaints", icon: AlertTriangle },
+  {
+    id: "orders",
+    label: "My Orders",
+    items: [
+      {
+        label: "Orders List",
+        href: "/account/orders",
+        icon: Package,
+        quick: true,
+      },
+      { label: "Open Order", href: "/account/open-orders", icon: ReceiptText },
+    ],
+  },
+  {
+    id: "to-let",
+    label: "To-Let",
+    items: [
+      { label: "My Alert", href: TO_LET_ALERTS_HREF, icon: Bell },
+      {
+        label: "My Bookings",
+        href: "/account/to-let",
+        icon: CalendarCheck,
+        exact: true,
+        also: "/account/to-let/bookings",
+      },
+    ],
+  },
+  {
+    id: "seller",
+    label: "Seller on Bikalpo",
+    items: [
+      { label: "Seller Registration", href: "/b2b/register", icon: Store },
+    ],
+  },
+  {
+    id: "support",
+    label: "Support",
+    items: [
+      { label: "Support Ticket", href: "/account/support", icon: Headphones },
+      {
+        label: "Complaints",
+        href: "/account/complaints",
+        icon: AlertTriangle,
+      },
+      { label: "Track Order", href: "/account/track", icon: Truck },
+      { label: "Help", href: "/help-center", icon: CircleHelp },
+    ],
+  },
 ];
 
 export function getAccountNavigation(
   audience: AccountAudience,
 ): AccountNavigationSection[] {
-  const sections = sharedSections.map((section) => ({
-    ...section,
-    items: section.items.map((item) => ({ ...item })),
-  }));
-
-  if (audience === "consumer") {
-    // The profile page also holds the addresses and the password
-    // (client 2026-12-27).
-    const accountSection = sections.find((section) => section.id === "account");
-    if (accountSection) {
-      accountSection.items = accountSection.items
-        .filter(
-          (item) =>
-            item.href !== "/account/addresses" &&
-            item.href !== "/account/security",
-        )
-        .map((item) =>
-          item.href === "/account/profile" ? { ...item, quick: true } : item,
-        );
-    }
-
-    const activityIndex = sections.findIndex(
-      (section) => section.id === "activity",
-    );
-    if (activityIndex >= 0) sections.splice(activityIndex, 1);
-
-    sections
-      .find((section) => section.id === "help")
-      ?.items.unshift(...consumerHelpItems);
-    const helpIndex = sections.findIndex((section) => section.id === "help");
-    sections.splice(
-      helpIndex >= 0 ? helpIndex : sections.length,
-      0,
-      ...consumerOnlySections.map((section) => ({
-        ...section,
-        items: section.items.map((item) => ({ ...item })),
-      })),
-    );
-  }
-
-  if (audience === "shop") {
-    const profileItem = sections
-      .find((section) => section.id === "account")
-      ?.items.find((item) => item.href === "/account/profile");
-    if (profileItem) profileItem.label = "Business Profile";
-  }
-
-  return sections;
+  return audience === "consumer" ? consumerSections : shopSections;
 }
 
 export function getQuickAccountLinks(audience: AccountAudience) {

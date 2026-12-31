@@ -30,6 +30,7 @@ import {
   type ProfileAddressSlot,
   pinAddressText,
 } from "@/lib/profile-address";
+import { socialLink } from "@/lib/social-link";
 import {
   isPhoneAuthEmail,
   normalizeBangladeshPhoneNumber,
@@ -54,7 +55,13 @@ type Profile = NonNullable<
 type SavedAddress = NonNullable<
   ReturnType<typeof useMyAddresses>["data"]
 >["addresses"][number];
-type Details = { ownerName: string; phoneNumber: string; whatsapp: string };
+type Details = {
+  ownerName: string;
+  phoneNumber: string;
+  whatsapp: string;
+  facebook: string;
+  instagram: string;
+};
 
 /**
  * The consumer's profile on one page: details, a home and a delivery address,
@@ -98,7 +105,7 @@ export function ConsumerProfileClient() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Personal Profile</h1>
+      <h1 className="text-xl font-semibold">My Profile</h1>
       <ProfileForm
         key={version}
         profile={profile}
@@ -141,6 +148,8 @@ function ProfileForm({
     ownerName: profile.ownerName ?? "",
     phoneNumber: profile.phoneNumber ?? "",
     whatsapp: profile.whatsapp ?? "",
+    facebook: profile.facebook ?? "",
+    instagram: profile.instagram ?? "",
   });
   const [drafts, setDrafts] = useState({
     home: start.home,
@@ -174,6 +183,14 @@ function ProfileForm({
     whatsapp: /^\+?[\d\s()-]{10,20}$/.test(details.whatsapp.trim())
       ? undefined
       : "Enter a valid WhatsApp number",
+    facebook:
+      !details.facebook.trim() || socialLink("facebook", details.facebook)
+        ? undefined
+        : "Enter your Facebook link or user name",
+    instagram:
+      !details.instagram.trim() || socialLink("instagram", details.instagram)
+        ? undefined
+        : "Enter your Instagram link or user name",
   };
   const errors = showErrors ? problemsOf(tab) : {};
   const shownDetailErrors: Partial<typeof detailErrors> = showErrors
@@ -203,6 +220,8 @@ function ProfileForm({
         ownerName: details.ownerName.trim(),
         phoneNumber: details.phoneNumber.trim(),
         whatsapp: details.whatsapp.trim(),
+        facebook: socialLink("facebook", details.facebook) ?? "",
+        instagram: socialLink("instagram", details.instagram) ?? "",
         addresses: TABS.filter(
           ({ slot }) => isEdited(slot) || becomesDefault(slot),
         ).map(({ slot }) => ({
@@ -276,6 +295,22 @@ function ProfileForm({
               value={details.whatsapp}
               error={shownDetailErrors.whatsapp}
               onChange={(value) => setDetail("whatsapp", value)}
+            />
+            <TextField
+              id="profile-facebook"
+              label="Facebook"
+              placeholder="Link or user name"
+              value={details.facebook}
+              error={shownDetailErrors.facebook}
+              onChange={(value) => setDetail("facebook", value)}
+            />
+            <TextField
+              id="profile-instagram"
+              label="Instagram"
+              placeholder="Link or user name"
+              value={details.instagram}
+              error={shownDetailErrors.instagram}
+              onChange={(value) => setDetail("instagram", value)}
             />
           </fieldset>
 

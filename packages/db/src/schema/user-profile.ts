@@ -18,6 +18,7 @@ export const userProfile = pgTable("user_profile", {
     address: text("address"),
     // Social Links
     facebook: text("facebook"),
+    instagram: text("instagram"),
     whatsapp: text("whatsapp"),
     // Timestamps
     createdAt: timestamp("created_at").defaultNow().notNull(),

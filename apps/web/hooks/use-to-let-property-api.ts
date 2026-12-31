@@ -29,7 +29,7 @@ export function useToLetPropertyNavigation() {
     href: needsRegistration
       ? "/account/to-let/properties/new"
       : "/account/to-let/properties",
-    label: needsRegistration ? "Property Registration" : "My Properties",
+    label: needsRegistration ? "Property Registration" : "My Property",
     description: needsRegistration
       ? "Register your property to start using To-Let"
       : "View your properties and manage To-Let spaces",

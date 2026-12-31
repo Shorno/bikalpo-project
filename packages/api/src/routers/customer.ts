@@ -118,6 +118,7 @@ import {
   reconcileOpenOrder,
   SELECTION_WINDOW_SECONDS,
 } from "../services/open-order-matching";
+import { consumerNumber } from "../services/consumer-number";
 import { estimateReference } from "../services/estimate-reference";
 import { nextOrderNumber } from "../services/order-id";
 import {
@@ -1037,6 +1038,22 @@ const myProfileSchema = z.object({
     .string()
     .trim()
     .regex(/^\+?[\d\s()-]{10,20}$/, "Enter a valid WhatsApp number"),
+  /** Full addresses; an empty one removes what was saved. */
+  facebook: z
+    .string()
+    .trim()
+    .max(300)
+    .regex(/^(https:\/\/www\.facebook\.com\/\S+)?$/, "Enter a Facebook address")
+    .optional(),
+  instagram: z
+    .string()
+    .trim()
+    .max(300)
+    .regex(
+      /^(https:\/\/www\.instagram\.com\/\S+)?$/,
+      "Enter an Instagram address",
+    )
+    .optional(),
   /** Only the tabs that were changed. */
   addresses: z.array(profileAddressSchema).max(2),
 });
@@ -3446,6 +3463,8 @@ const queries = {
           name: user.name,
           email: user.email,
           phoneNumber: user.phoneNumber,
+          image: user.image,
+          createdAt: user.createdAt,
         })
         .from(user)
         .where(eq(user.id, userId))
@@ -3471,14 +3490,18 @@ const queries = {
       return {
         profile: {
           id: userData.id,
+          consumerNumber: consumerNumber(userData.id),
           name: userData.name,
           email: userData.email,
+          image: userData.image,
+          joinedAt: userData.createdAt,
           businessName: profileData?.businessName || null,
           ownerName: profileData?.ownerName || userData.name || null,
           phoneNumber: profileData?.phoneNumber || userData.phoneNumber || null,
           vatNumber: profileData?.vatNumber || null,
           address: profileData?.address || null,
           facebook: profileData?.facebook || null,
+          instagram: profileData?.instagram || null,
           whatsapp: profileData?.whatsapp || userData.phoneNumber || null,
           passwordChangedAt: passwordAccount?.password
             ? passwordAccount.updatedAt
@@ -6939,6 +6962,13 @@ const mutations = {
           ownerName: input.ownerName,
           phoneNumber: input.phoneNumber,
           whatsapp: input.whatsapp,
+          // Left out by a page opened before these fields existed.
+          ...(input.facebook === undefined
+            ? {}
+            : { facebook: input.facebook || null }),
+          ...(input.instagram === undefined
+            ? {}
+            : { instagram: input.instagram || null }),
         };
         await tx
           .insert(userProfile)

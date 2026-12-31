@@ -1,45 +1,13 @@
 "use client";
 
-import {
-  CircleCheckIcon,
-  CircleXIcon,
-  type LucideIcon,
-  PackageCheckIcon,
-  ShoppingBagIcon,
-  StoreIcon,
-  TagIcon,
-  TruckIcon,
-  Undo2Icon,
-} from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   NotificationMessage,
   NotificationPopover,
-  NotificationRow,
 } from "@/components/shared/notification-popover";
 import { useBuyerNotifications } from "@/hooks/use-buyer-notifications";
 import { authClient } from "@/lib/auth-client";
-import {
-  type BuyerNotification,
-  buyerNotificationHref,
-  buyerNotificationTitle,
-} from "@/lib/buyer-notifications";
-
-const icons: Record<BuyerNotification["type"], [LucideIcon, string]> = {
-  order_placed: [ShoppingBagIcon, "text-primary"],
-  order_accepted: [CircleCheckIcon, "text-emerald-700"],
-  order_changed: [CircleCheckIcon, "text-amber-700"],
-  order_rejected: [CircleXIcon, "text-destructive"],
-  order_cancelled: [CircleXIcon, "text-destructive"],
-  ready_for_pickup: [StoreIcon, "text-foreground"],
-  out_for_delivery: [TruckIcon, "text-foreground"],
-  order_delivered: [PackageCheckIcon, "text-emerald-700"],
-  order_returned: [Undo2Icon, "text-amber-700"],
-  open_order_sent: [ShoppingBagIcon, "text-primary"],
-  offer_received: [TagIcon, "text-emerald-700"],
-  no_offers: [CircleXIcon, "text-destructive"],
-  offers_expired: [CircleXIcon, "text-destructive"],
-};
+import { BuyerNotificationRow } from "./buyer-notification-row";
 
 /** The header's bell, for a signed-in consumer only. */
 export function BuyerNotificationBell() {
@@ -63,28 +31,16 @@ function Bell() {
   };
 
   return (
-    <NotificationPopover
-      onOpenChange={changeOpen}
-      open={open}
-      unread={unread}
-    >
+    <NotificationPopover onOpenChange={changeOpen} open={open} unread={unread}>
       {items.length > 0 ? (
         <ul className="divide-y">
-          {items.map((item) => {
-            const [icon, iconClassName] = icons[item.type];
-            return (
-              <NotificationRow
-                at={item.at}
-                href={buyerNotificationHref(item)}
-                icon={icon}
-                iconClassName={iconClassName}
-                isNew={!item.isRead}
-                key={item.id}
-                onOpen={() => changeOpen(false)}
-                title={buyerNotificationTitle(item)}
-              />
-            );
-          })}
+          {items.map((item) => (
+            <BuyerNotificationRow
+              item={item}
+              key={item.id}
+              onOpen={() => changeOpen(false)}
+            />
+          ))}
         </ul>
       ) : (
         <NotificationMessage>

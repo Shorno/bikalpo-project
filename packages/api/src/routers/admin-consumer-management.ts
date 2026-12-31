@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { db } from "@bikalpo-project/db";
 import {
   address,
@@ -15,6 +14,7 @@ import { ORPCError } from "@orpc/server";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adminProcedure } from "../index";
+import { consumerNumber } from "../services/consumer-number";
 
 const filtersSchema = z.object({
   search: z.string().default(""),
@@ -36,10 +36,6 @@ const accessSchema = consumerIdSchema.extend({
 function rows<T>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[];
   return (result as { rows?: T[] }).rows ?? [];
-}
-
-function consumerNumber(id: string) {
-  return `CON-${createHash("md5").update(id).digest("hex").slice(0, 12).toUpperCase()}`;
 }
 
 // A default saved address takes precedence over the last order's delivery area.

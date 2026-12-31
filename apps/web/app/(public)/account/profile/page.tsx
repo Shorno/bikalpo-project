@@ -1,7 +1,7 @@
 import { ConsumerProfileClient } from "@/components/account/consumer-profile-client";
 
 export const metadata = {
-  title: "Personal Profile",
+  title: "My Profile",
 };
 
 export default function ProfilePage() {

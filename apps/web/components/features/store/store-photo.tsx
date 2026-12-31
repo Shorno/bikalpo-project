@@ -1,12 +1,8 @@
 "use client";
 
 import { Camera, Loader2 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
-import { toast } from "sonner";
-import { fileToDataUrl } from "@/lib/cloudinary";
-import { orpc } from "@/utils/orpc";
-
-const MAX_MB = 10;
+import { type ReactNode, useRef } from "react";
+import { usePhotoUpload } from "@/hooks/use-photo-upload";
 
 /**
  * The store picture on My Store with a camera button to add or change it
@@ -26,30 +22,11 @@ export function StorePhoto({
   onSave: (imageUrl: string) => Promise<unknown>;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [saving, setSaving] = useState(false);
-
-  const upload = async (file: File) => {
-    if (file.size > MAX_MB * 1024 * 1024) {
-      toast.error(`Choose a picture smaller than ${MAX_MB} MB`);
-      return;
-    }
-    setSaving(true);
-    try {
-      const result = await orpc.cloudinary.upload.call({
-        file: await fileToDataUrl(file),
-        folder: "store-photos",
-      });
-      if (!result.success) throw new Error(result.error);
-      await onSave(result.url);
-      toast.success("Store picture updated");
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Picture could not be saved",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
+  const { saving, inputProps } = usePhotoUpload({
+    folder: "store-photos",
+    savedMessage: "Store picture updated",
+    onSave,
+  });
 
   return (
     <div className="relative shrink-0">
@@ -74,19 +51,7 @@ export function StorePhoto({
           <Camera className="size-4" />
         )}
       </button>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        className="hidden"
-        aria-hidden
-        tabIndex={-1}
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file) void upload(file);
-        }}
-      />
+      <input ref={inputRef} {...inputProps} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import { AccountOverviewClient } from "@/components/shop/account-overview-client";
+import { ConsumerDashboard } from "@/components/account/consumer-dashboard";
 
-export default function AccountOverviewPage() {
-  return <AccountOverviewClient audience="consumer" />;
+export default function AccountDashboardPage() {
+  return <ConsumerDashboard />;
 }

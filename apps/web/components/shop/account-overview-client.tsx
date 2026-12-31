@@ -3,7 +3,6 @@
 import { formatDistanceToNow } from "date-fns";
 import {
   ArrowRight,
-  Building2,
   FileQuestion,
   FileText,
   MapPin,
@@ -12,7 +11,6 @@ import {
   User,
 } from "lucide-react";
 import Link from "next/link";
-import type { AccountAudience } from "@/components/account/account-navigation";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -20,15 +18,11 @@ import {
   useMyOrders,
   useProfile,
 } from "@/hooks/use-customer-api";
-import { useToLetPropertyNavigation } from "@/hooks/use-to-let-property-api";
 import { getConsumerOrderPresentation } from "@/lib/consumer-order-presentation";
 import { formatPrice } from "@/utils/currency";
 
-export function AccountOverviewClient({
-  audience,
-}: {
-  audience: AccountAudience;
-}) {
+/** The retailer's account page; consumers have ConsumerDashboard. */
+export function AccountOverviewClient() {
   const {
     data: ordersData,
     isLoading: ordersLoading,
@@ -44,7 +38,6 @@ export function AccountOverviewClient({
     isLoading: addressesLoading,
     isError: addressesError,
   } = useMyAddresses();
-  const propertyNavigation = useToLetPropertyNavigation();
   type CustomerOrder = NonNullable<typeof ordersData>["orders"][number];
 
   if (ordersLoading || profileLoading || addressesLoading) {
@@ -67,8 +60,7 @@ export function AccountOverviewClient({
   const addresses = addressesData?.addresses ?? [];
   const defaultAddress =
     addresses.find((address) => address.isDefault) ?? addresses[0];
-  const isConsumer = audience === "consumer";
-  const addressesHref = isConsumer ? "/account/profile" : "/account/addresses";
+  const addressesHref = "/account/addresses";
   const userName =
     profile?.ownerName || profile?.name || profile?.businessName || "User";
   const recentOrders = orders.slice(0, 4);
@@ -89,32 +81,18 @@ export function AccountOverviewClient({
       href: "/account/open-orders",
       icon: ReceiptText,
     },
-    ...(audience === "shop"
-      ? [
-          {
-            label: "Estimates",
-            description: "Accept or reject estimates from wholesalers",
-            href: "/dashboard/estimates",
-            icon: FileText,
-          },
-          {
-            label: "Requested Items",
-            description: "Follow items you asked Bikalpo to source",
-            href: "/account/requests",
-            icon: FileQuestion,
-          },
-        ]
-      : []),
-    ...(propertyNavigation.isConsumer
-      ? [
-          {
-            label: propertyNavigation.label,
-            description: propertyNavigation.description,
-            href: propertyNavigation.href,
-            icon: Building2,
-          },
-        ]
-      : []),
+    {
+      label: "Estimates",
+      description: "Accept or reject estimates from wholesalers",
+      href: "/dashboard/estimates",
+      icon: FileText,
+    },
+    {
+      label: "Requested Items",
+      description: "Follow items you asked Bikalpo to source",
+      href: "/account/requests",
+      icon: FileQuestion,
+    },
   ];
 
   return (
@@ -179,7 +157,7 @@ export function AccountOverviewClient({
                   id="address-book-heading"
                   className="font-semibold text-zinc-950"
                 >
-                  {isConsumer ? "My Addresses" : "Address Book"}
+                  Address Book
                 </h2>
                 <p className="mt-0.5 text-xs text-zinc-500">
                   {addresses.length} saved{" "}
