@@ -226,11 +226,6 @@ export default function IncomingOrderDetailPage({
             ) : null}
           </>
         }
-        noInvoices={
-          order.status === "pending"
-            ? "No invoice yet. Accept the order first."
-            : "No invoice yet. One invoice covers the whole order."
-        }
       />
 
       <AlertDialog

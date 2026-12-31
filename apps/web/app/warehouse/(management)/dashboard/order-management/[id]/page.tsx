@@ -170,7 +170,6 @@ export default function OrderManagementDetailPage() {
           </Button>
         ) : null
       }
-      noInvoices="No invoices yet. Accept the order, then prepare it for invoicing."
     />
   );
 }

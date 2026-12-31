@@ -138,7 +138,7 @@ type Fact = { label: string; value: ReactNode };
  * wholesaler and a consumer's order to the retailer (client 2026-12-23), like
  * the Purchase Order detail (client review 2026-12-12): Order Information,
  * the items with the totals and the note, the Payment Summary, actions, then
- * the invoice list. While a wholesaler's order is pending the seller types
+ * the invoice list once an invoice exists. While a wholesaler's order is pending the seller types
  * the approved quantities and the charges, then accepts or rejects it. A
  * consumer's order to a retailer is accepted or rejected as placed.
  */
@@ -157,7 +157,6 @@ export function OwnerOrderDetail({
   besidePayment,
   actions,
   moreActions,
-  noInvoices,
 }: {
   listHref: string;
   order: OwnerOrder;
@@ -181,8 +180,6 @@ export function OwnerOrderDetail({
   /** The next step, before Invoice and Call. */
   actions?: ReactNode;
   moreActions?: ReactNode;
-  /** Said while the order has no invoice. */
-  noInvoices: string;
 }) {
   const isMobile = useIsMobile();
   // Only what the seller typed; an empty cell shows the blurred stock hint.
@@ -696,14 +693,8 @@ export function OwnerOrderDetail({
         {moreActions}
       </section>
 
-      <Panel title="Order Invoice List" flush id="order-invoices">
-        {purchase.invoices.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">
-            {order.status === "cancelled"
-              ? "No invoices. This order was cancelled."
-              : noInvoices}
-          </p>
-        ) : (
+      {purchase.invoices.length > 0 ? (
+        <Panel title="Order Invoice List" flush id="order-invoices">
           <Table className={isMobile ? "text-xs" : undefined}>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -754,8 +745,8 @@ export function OwnerOrderDetail({
               ))}
             </TableBody>
           </Table>
-        )}
-      </Panel>
+        </Panel>
+      ) : null}
 
       <InvoicePreviewDialog
         invoiceId={viewInvoiceId}
