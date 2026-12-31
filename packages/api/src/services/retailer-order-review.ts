@@ -1,13 +1,6 @@
-import {
-  order,
-  orderItem,
-  retailerOfferApplication,
-} from "@bikalpo-project/db/schema";
+import { order, retailerOfferApplication } from "@bikalpo-project/db/schema";
 import { ORPCError } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
-import type { OrderChargeEntries } from "../lib/order-charges";
-import { buildOrderPricingSummary } from "../routers/helpers/order-pricing-summary";
-import { withApprovedDelivery } from "./product-delivery-rates";
 import {
   createRetailerOrderStockWriter,
   RetailerOrderStockError,
@@ -20,10 +13,7 @@ export type RetailerOrderReview = {
   shopId: string;
   orderId: number;
   decision: "accept" | "reject";
-  /** Approved quantity per line; a line left out is approved in full. */
-  items?: Array<{ itemId: number; approvedQty: number }>;
   note?: string;
-  charges?: OrderChargeEntries;
 };
 
 type ReviewLine = {
@@ -88,9 +78,9 @@ export function splitDiscount(
 }
 
 /**
- * The retailer accepts a consumer's order, whole or with smaller quantities,
- * or rejects it, as a wholesaler reviews a retailer's order (client
- * 2026-12-23). An accepted order waits for its one invoice.
+ * The retailer accepts a consumer's order as placed, or rejects it. Quantities
+ * and charges stay as the consumer ordered. An accepted order waits for its
+ * one invoice.
  */
 export async function reviewRetailerOrder(tx: any, input: RetailerOrderReview) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${input.orderId})`);
@@ -154,102 +144,21 @@ export async function reviewRetailerOrder(tx: any, input: RetailerOrderReview) {
     };
   }
 
-  const approvedById = new Map(
-    (input.items ?? []).map((item) => [item.itemId, item.approvedQty]),
-  );
-  const reviewed = (existing.items as Array<typeof orderItem.$inferSelect>).map(
-    (item) => ({
-      item,
-      line: approveOrderLine(item, approvedById.get(item.id) ?? item.quantity),
-    }),
-  );
-  if (reviewed.every(({ line }) => line.values.modifiedQty === 0)) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: "At least one item quantity must be approved",
-    });
-  }
-  const modified = reviewed.some(({ line }) => line.values.modifiedQty != null);
-
-  // Delivery follows the approved quantities unless the retailer set it.
-  const priced = input.charges
-    ? existing
-    : await withApprovedDelivery(
-        existing,
-        reviewed.map(({ item, line }) => ({
-          variantId: item.variantId,
-          quantity: item.quantity,
-          approvedQty: line.values.modifiedQty ?? item.quantity,
-        })),
-        tx,
-      );
-  const pricing = buildOrderPricingSummary({
-    orderData: priced,
-    approvedSubtotal: reviewed.reduce(
-      (sum, { line }) => sum + Number(line.values.totalPrice),
-      0,
-    ),
-    charges: input.charges,
-  });
-  for (const { line } of reviewed) {
-    await tx
-      .update(orderItem)
-      .set(line.values)
-      .where(eq(orderItem.id, line.id));
-  }
-  await release(
-    reviewed
-      .filter(({ line }) => line.releaseQty > 0)
-      .map(({ item, line }) => ({
-        productId: item.productId,
-        variantId: item.variantId,
-        productName: item.productName,
-        quantity: item.quantity,
-        inventoryQty: line.releaseQty.toFixed(2),
-      })),
-  );
   await tx
     .update(order)
     .set({
       status: "ready_for_dispatch",
-      subtotal: pricing.approvedSubtotal,
-      discount: pricing.discountAmount,
-      ...splitDiscount(existing, Number(pricing.discountAmount)),
-      taxAmount: pricing.taxAmount,
-      otherCharge: pricing.otherCharge,
-      chargeRates: pricing.chargeRates,
-      // A delivery charge the retailer set replaces checkout's fees.
-      ...(input.charges
-        ? {
-            shippingCost: pricing.shippingCost,
-            deliveryFee: pricing.shippingCost,
-            shippingFee: "0.00",
-          }
-        : {
-            shippingCost: priced.shippingCost,
-            deliveryFee: priced.deliveryFee,
-          }),
-      total: pricing.finalTotal,
-      dueAmount: Math.max(
-        0,
-        Number(pricing.finalTotal) - Number(existing.paidAmount),
-      ).toFixed(2),
-      confirmedSubtotal: pricing.approvedSubtotal,
-      confirmedTotal: pricing.finalTotal,
+      confirmedSubtotal: existing.subtotal,
+      confirmedTotal: existing.total,
       confirmedAt: now,
       readyAt: existing.readyAt ?? now,
-      // Recorded so the order reads "(Edited)"; nobody approves it again.
-      modifiedByWarehouseAt: modified ? now : null,
-      modificationAcceptedAt: modified ? now : null,
-      modificationRejectedAt: null,
       adminNote,
     })
     .where(eq(order.id, existing.id));
 
   return {
     success: true,
-    modified,
-    message: modified
-      ? `Order ${existing.orderNumber} accepted with quantity changes`
-      : `Order ${existing.orderNumber} accepted`,
+    modified: false,
+    message: `Order ${existing.orderNumber} accepted`,
   };
 }

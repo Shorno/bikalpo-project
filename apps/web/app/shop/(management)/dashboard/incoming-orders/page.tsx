@@ -41,7 +41,7 @@ const amount = (value: unknown) => Number(value || 0).toLocaleString("en-IN");
  * The retailer's one Orders page (client 2026-12-23): Order ID · Customer ·
  * Items · Amount · View, with the Purchase Orders filters. The status is a
  * filter and shows on the order. View, or the row, opens the order, where it
- * is accepted, changed or rejected and its invoice is made.
+ * is accepted or rejected as placed and its invoice is made.
  */
 export default function IncomingOrdersPage() {
   const router = useRouter();

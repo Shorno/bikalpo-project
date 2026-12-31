@@ -429,13 +429,11 @@ async function consumerOrders() {
     await onTheWay(stock, [[B, "12", 1, "exchange"], ["RFL Hose Clamp", "Standard", 2]], by);
   });
   await step("Consumer: invoiced, waiting for a rider", () => invoiced(stock, [["TotalGaz LPG Cylinder", "33", 1, "exchange"]]));
-  await step("Consumer: accepted with less than ordered", async () => {
+  await step("Consumer: accepted with a note", async () => {
     const placed = await consumerOrder(stock, [[O, "35", 3, "exchange"], ["RFL Gas Hose Pipe", "10 FT", 1]]);
-    const items = await db.query.orderItem.findMany({ where: eq(orderItem.orderId, placed.id) });
     await shop.acceptIncomingOrder({
       orderId: placed.id,
-      items: items.map((item) => ({ itemId: item.id, approvedQty: item.quantity === 3 ? 2 : item.quantity })),
-      approvalNote: "Only 2 left, the rest next week",
+      approvalNote: "Ready for invoicing",
     });
   });
   await step("Consumer: accepted", async () => {

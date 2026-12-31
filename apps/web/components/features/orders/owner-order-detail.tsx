@@ -138,8 +138,9 @@ type Fact = { label: string; value: ReactNode };
  * wholesaler and a consumer's order to the retailer (client 2026-12-23), like
  * the Purchase Order detail (client review 2026-12-12): Order Information,
  * the items with the totals and the note, the Payment Summary, actions, then
- * the invoice list. While the order is pending the seller types the approved
- * quantities and the charges, then accepts or rejects it.
+ * the invoice list. While a wholesaler's order is pending the seller types
+ * the approved quantities and the charges, then accepts or rejects it. A
+ * consumer's order to a retailer is accepted or rejected as placed.
  */
 export function OwnerOrderDetail({
   listHref,
@@ -150,6 +151,7 @@ export function OwnerOrderDetail({
   reviewing = false,
   onAccept,
   onReject,
+  allowReviewEdits = true,
   waiveDelivery = false,
   beforePayment,
   besidePayment,
@@ -167,6 +169,11 @@ export function OwnerOrderDetail({
   /** Left out when the person may not accept; the order is then read-only. */
   onAccept?: (acceptance: OrderAcceptance) => void;
   onReject?: (approvalNote?: string) => void;
+  /**
+   * Wholesalers may change quantities and charges while reviewing. A
+   * consumer's order to a retailer stays as placed: accept or reject only.
+   */
+  allowReviewEdits?: boolean;
   /** The invoice being made is a self pickup: no delivery charge. */
   waiveDelivery?: boolean;
   beforePayment?: ReactNode;
@@ -197,7 +204,8 @@ export function OwnerOrderDetail({
   }, [serverChargeEntries]);
 
   const isPending = order.status === "pending";
-  const canEdit = isPending && !!onAccept;
+  const canReview = isPending && !!onAccept;
+  const canEdit = canReview && allowReviewEdits;
 
   /** The quantity a line is approved for: typed, saved, else requested. */
   const approvedFor = (item: Item) =>
@@ -582,7 +590,11 @@ export function OwnerOrderDetail({
                 onChange={(event) => setApprovalNote(event.target.value)}
                 disabled={reviewing}
                 aria-label="Your note to the customer"
-                placeholder="Your note to the customer, e.g. why a quantity changed"
+                placeholder={
+                  allowReviewEdits
+                    ? "Your note to the customer, e.g. why a quantity changed"
+                    : "Your note to the customer"
+                }
                 className="min-h-20 w-full rounded-md border bg-background p-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
               />
             ) : order.adminNote?.trim() ? (
@@ -618,7 +630,7 @@ export function OwnerOrderDetail({
         aria-label="Actions"
         className="flex flex-wrap gap-2 [&>*]:min-w-0"
       >
-        {canEdit ? (
+        {canReview ? (
           <Button
             className={cn(
               ACTION_BUTTON,

@@ -862,7 +862,7 @@ export function useConfirmIncomingOrder() {
   );
 }
 
-/** Accept, whole or with smaller quantities, as the wholesaler does. */
+/** Accept a consumer order as placed. */
 export function useAcceptIncomingOrder() {
   const queryClient = useQueryClient();
   return useMutation(

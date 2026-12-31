@@ -49,11 +49,10 @@ const LIST_HREF = "/dashboard/incoming-orders";
 const WIDE_ACTION = cn(ACTION_BUTTON, "max-sm:basis-full");
 
 /**
- * A consumer's order to the shop, the same screen and steps as the
- * wholesaler's order (client 2026-12-23): accept it, whole or with smaller
- * quantities, or reject it, then make its one invoice here. There is no
- * separate invoicing page (client 2026-12-21); the invoice is delivered from
- * the Delivery page.
+ * A consumer's order to the shop: accept or reject it as placed, then make
+ * its one invoice here. Quantities and charges stay as the consumer ordered.
+ * There is no separate invoicing page (client 2026-12-21); the invoice is
+ * delivered from the Delivery page.
  */
 export default function IncomingOrderDetailPage({
   params,
@@ -150,11 +149,12 @@ export default function IncomingOrderDetailPage({
           },
         ]}
         reviewing={reviewing}
+        allowReviewEdits={false}
         onAccept={
           can("shop_incoming_orders", "approve")
             ? (acceptance) =>
                 accept.mutate(
-                  { orderId, ...acceptance },
+                  { orderId, approvalNote: acceptance.approvalNote },
                   {
                     onSuccess: (result) => toast.success(result.message),
                     onError: failed,

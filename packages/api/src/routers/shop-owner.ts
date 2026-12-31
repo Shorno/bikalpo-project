@@ -205,10 +205,7 @@ import {
   purchaseOverview,
   stageCondition,
 } from "./helpers/purchase-order-board";
-import {
-  buildOrderPricingSummary,
-  orderChargeEntriesSchema,
-} from "./helpers/order-pricing-summary";
+import { buildOrderPricingSummary } from "./helpers/order-pricing-summary";
 import {
   proofSchema,
   purchaseOrderNotesInput,
@@ -7444,8 +7441,6 @@ const incomingOrderQueries = {
           variantSize: orderLineSize({ productSize: item.productSize, variant }),
           approvedQty: item.modifiedQty ?? item.quantity,
           stock: {
-            // This order's own units are set aside already, so while it
-            // waits they count as stock it can be given.
             availableQty:
               (item.variantId
                 ? (stockByVariant.get(item.variantId) ?? 0)
@@ -7454,7 +7449,6 @@ const incomingOrderQueries = {
                 ? Number(item.inventoryQty ?? item.quantity)
                 : 0),
           },
-          /** Lets the accept form move delivery with the quantity. */
           deliveryRate: deliveryRates.get(item.variantId ?? 0) ?? null,
         };
       });
@@ -7483,28 +7477,18 @@ const incomingOrderQueries = {
       };
     }),
 
-  /** Accept a consumer's order, whole or with smaller quantities. */
+  /** Accept a consumer's order as placed. */
   acceptIncomingOrder: permission("shop_incoming_orders", "approve")
     .route({
       method: "POST",
       path: "/shop-owner/incoming-orders/{orderId}/accept",
       tags: ["Shop Owner"],
-      summary: "Accept an incoming B2C consumer order, with approved quantities",
+      summary: "Accept an incoming B2C consumer order as placed",
     })
     .input(
       z.object({
         orderId: z.number(),
-        items: z
-          .array(
-            z.object({
-              itemId: z.number(),
-              approvedQty: z.number().int().min(0),
-            }),
-          )
-          .optional(),
         approvalNote: z.string().trim().max(1000).optional(),
-        /** Discount, VAT, Delivery and Other Charge, each as % or amount. */
-        charges: orderChargeEntriesSchema.optional(),
       }),
     )
     .handler(({ context, input }) =>
@@ -7513,9 +7497,7 @@ const incomingOrderQueries = {
           shopId: shopTenantId(context.session.user),
           orderId: input.orderId,
           decision: "accept",
-          items: input.items,
           note: input.approvalNote,
-          charges: input.charges,
         }),
       ),
     ),
