@@ -53,7 +53,7 @@ export function PublicHeader() {
 
           <PageLinks
             previewMode={previewMode}
-            className="hidden flex-1 justify-center gap-2 md:flex lg:gap-10"
+            className="hidden flex-1 md:grid md:grid-cols-3"
           />
 
           <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
