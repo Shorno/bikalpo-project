@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   consumerLineDetails,
+  consumerLineSummary,
   getConsumerOrderPresentation,
   getConsumerTrackingSteps,
   mainOrderLine,
@@ -59,15 +60,35 @@ test("a cancelled order's tracking stops at the cancellation", () => {
   );
 });
 
+test("a waiting order reads To Confirm, not Pending", () => {
+  assert.equal(
+    getConsumerOrderPresentation({}, journey("placed", 0)).label,
+    "To Confirm",
+  );
+});
+
+test("tracking follows Order placed, Store confirmed, Ready, Delivered", () => {
+  const steps = getConsumerTrackingSteps({}, journey("preparing", 2));
+  assert.deepEqual(
+    steps.map((step) => step.label),
+    ["Order placed", "Store confirmed", "Ready", "Delivered"],
+  );
+  assert.equal(steps[2]?.completed, false);
+});
+
 test("every step of a delivered order is done", () => {
   const steps = getConsumerTrackingSteps({}, journey("delivered", 4));
   assert.ok(steps.every((step) => step.completed));
+  assert.deepEqual(
+    steps.map((step) => step.label),
+    ["Order placed", "Store confirmed", "Ready", "Delivered"],
+  );
 });
 
-test("a failed delivery marks the delivery step", () => {
+test("a failed delivery marks the Ready step", () => {
   const steps = getConsumerTrackingSteps({}, journey("delivery_issue", 3));
-  assert.equal(steps[3]?.tone, "warning");
-  assert.equal(steps[4]?.completed, false);
+  assert.equal(steps[2]?.tone, "warning");
+  assert.equal(steps[3]?.completed, false);
 });
 
 test("a cylinder says New or Exchange, other products say neither", () => {
@@ -75,6 +96,14 @@ test("a cylinder says New or Exchange, other products say neither", () => {
   assert.equal(
     details({ cylinderSaleMode: "exchange", exchangeCreditAmount: "1500.00" }),
     "12 KG cylinder · Exchange",
+  );
+  assert.equal(
+    consumerLineSummary({
+      ...line,
+      cylinderSaleMode: "exchange",
+      exchangeCreditAmount: "1500.00",
+    }),
+    "12 KG cylinder · Exchange × 1",
   );
   assert.equal(
     details({ cylinderSaleMode: "new", exchangeCreditAmount: "1500.00" }),

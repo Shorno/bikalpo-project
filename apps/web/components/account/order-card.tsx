@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import {
+  consumerLineSummary,
   getConsumerOrderPresentation,
   mainOrderLine,
   orderProductCount,
@@ -85,33 +86,30 @@ export function OrderRow({
           </p>
         </div>
 
-        <div className="mt-2 flex items-end justify-between gap-3">
-          <p className="min-w-0 text-xs text-muted-foreground tabular-nums">
-            {/* A phone shows the number without "ORD-", like the shop's lists. */}
-            <span className="block whitespace-nowrap sm:inline">
-              <span className="max-sm:hidden">ORD-</span>
-              {order.orderNumber.replace(/^ORD-/, "")}
-            </span>
-            <span className="hidden sm:inline"> · </span>
-            <span className="block sm:inline">
-              {format(new Date(order.createdAt), "d MMM yyyy")}
-            </span>
+        {main ? (
+          <p className="mt-0.5 truncate text-xs text-muted-foreground sm:text-sm">
+            {consumerLineSummary(main)}
+            {productCount > 1 ? `, +${productCount - 1} more` : ""}
           </p>
-          <div className="flex shrink-0 items-center gap-2">
-            {canReorder ? (
-              <ReorderButton
-                shopId={order.shopId}
-                items={order.items}
-                className="relative z-10 h-7 px-2.5 text-xs"
-              />
-            ) : null}
-            <Badge
-              variant="outline"
-              className={cn("rounded-md", status.badgeClassName)}
-            >
-              {status.label}
-            </Badge>
-          </div>
+        ) : null}
+
+        <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+          {order.orderNumber} · {format(new Date(order.createdAt), "d MMM yyyy")}
+        </p>
+        <div className="mt-2 flex items-center gap-2">
+          {canReorder ? (
+            <ReorderButton
+              shopId={order.shopId}
+              items={order.items}
+              className="relative z-10 h-7 px-2.5 text-xs"
+            />
+          ) : null}
+          <Badge
+            variant="outline"
+            className={cn("rounded-md", status.badgeClassName)}
+          >
+            {status.label}
+          </Badge>
         </div>
       </div>
     </li>

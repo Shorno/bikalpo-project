@@ -6,22 +6,13 @@ import {
   IconBrandWhatsapp,
 } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { format } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
 import {
+  ArrowRight,
   Building2,
   ChevronRight,
-  CircleCheck,
-  CircleX,
-  Clock,
-  Eye,
   Loader2,
-  type LucideIcon,
   MapPin,
-  Package,
-  Store,
-  TriangleAlert,
-  Truck,
-  Undo2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -36,25 +27,15 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { useBuyerNotifications } from "@/hooks/use-buyer-notifications";
 import {
   useMyAddresses,
   useMyOrders,
   useProfile,
 } from "@/hooks/use-customer-api";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { usePhotoUpload } from "@/hooks/use-photo-upload";
 import { authClient } from "@/lib/auth-client";
 import {
-  type ConsumerPhase,
   getConsumerOrderPresentation,
   isTerminalConsumerPhase,
 } from "@/lib/consumer-order-presentation";
@@ -65,7 +46,7 @@ import { formatPrice } from "@/utils/currency";
 import { orpc } from "@/utils/orpc";
 
 const PROFILE_HREF = "/account/profile";
-const RECENT_ORDERS = 3;
+const RECENT_ORDERS = 4;
 const RECENT_NOTIFICATIONS = 3;
 
 type Profile = NonNullable<
@@ -128,7 +109,7 @@ export function ConsumerDashboard() {
       />
       <ContactButtons profile={profile} />
       <QuickOverview orders={orders} />
-      <RecentOrders orders={orders.slice(0, RECENT_ORDERS)} />
+      <RecentOrders orders={orders} />
       <Notifications />
     </div>
   );
@@ -355,129 +336,75 @@ function QuickOverview({ orders }: { orders: Order[] }) {
   );
 }
 
-const PHASE_ICONS: Record<ConsumerPhase, LucideIcon> = {
-  placed: Clock,
-  confirmed: Store,
-  preparing: Package,
-  out_for_delivery: Truck,
-  delivered: CircleCheck,
-  cancelled: CircleX,
-  delivery_issue: TriangleAlert,
-  returned: Undo2,
-};
-
 function RecentOrders({ orders }: { orders: Order[] }) {
-  const isMobile = useIsMobile();
+  const recent = orders.slice(0, RECENT_ORDERS);
+  const active = orders.filter(
+    (order) => !isTerminalConsumerPhase(order.journey.phase),
+  ).length;
   return (
-    <Section title="Recent Orders">
-      {orders.length === 0 ? (
+    <Section
+      title="Recent Orders"
+      aside={
+        <Link
+          href="/account/orders"
+          className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+        >
+          View all orders
+          <ArrowRight className="size-4" aria-hidden="true" />
+        </Link>
+      }
+    >
+      <p className="border-b px-4 py-2 text-xs text-muted-foreground sm:px-5">
+        <span className="tabular-nums">{active}</span> active ·{" "}
+        <span className="tabular-nums">{orders.length}</span> total
+      </p>
+      {recent.length === 0 ? (
         <p className="p-8 text-center text-sm text-muted-foreground">
           You have not ordered anything yet.
         </p>
       ) : (
-        <Table
-          className={cn(
-            "[&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4",
-            isMobile && "text-xs [&_td]:px-1.5 [&_th]:px-1.5",
-          )}
-        >
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead>Order ID</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
-              <TableHead className={isMobile ? "text-center" : "pl-8"}>
-                Status
-              </TableHead>
-              <TableHead className="text-right">
-                {isMobile ? <span className="sr-only">Action</span> : "Action"}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {orders.map((order) => (
-              <RecentOrderRow
-                key={order.id}
-                order={order}
-                isMobile={isMobile}
-              />
-            ))}
-          </TableBody>
-        </Table>
+        <div className="divide-y">
+          {recent.map((order) => (
+            <RecentOrderRow key={order.id} order={order} />
+          ))}
+        </div>
       )}
-      <div className="border-t p-3 text-center">
-        <Button asChild size="sm" variant="outline">
-          <Link href="/account/orders">View All Orders</Link>
-        </Button>
-      </div>
     </Section>
   );
 }
 
-function RecentOrderRow({
-  order,
-  isMobile,
-}: {
-  order: Order;
-  isMobile: boolean;
-}) {
+function RecentOrderRow({ order }: { order: Order }) {
   const status = getConsumerOrderPresentation(order, order.journey);
-  const StatusIcon =
-    PHASE_ICONS[order.journey.phase as ConsumerPhase] ?? PHASE_ICONS.placed;
   return (
-    <TableRow>
-      <TableCell className="tabular-nums">
-        {isMobile ? order.orderNumber.replace(/^ORD-/, "") : order.orderNumber}
-      </TableCell>
-      <TableCell className="tabular-nums">
-        {format(new Date(order.createdAt), "d MMM")}
-      </TableCell>
-      <TableCell className="text-right font-medium tabular-nums">
-        {isMobile
-          ? Math.round(Number(order.total)).toLocaleString("en-IN")
-          : formatPrice(Number(order.total))}
-      </TableCell>
-      <TableCell className={isMobile ? "text-center" : "pl-8"}>
-        {isMobile ? (
-          <span
-            title={status.label}
-            className={cn(
-              "inline-flex size-7 items-center justify-center rounded-md border",
-              status.badgeClassName,
-            )}
-          >
-            <StatusIcon className="size-3.5" aria-hidden="true" />
-            <span className="sr-only">{status.label}</span>
-          </span>
-        ) : (
+    <Link
+      href={`/account/orders/${order.orderNumber}`}
+      className="group grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-4 outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:px-5"
+    >
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate font-mono text-sm font-semibold tabular-nums">
+            {order.orderNumber}
+          </p>
           <Badge
             variant="outline"
-            className={cn("rounded-md", status.badgeClassName)}
+            className={cn("rounded-md text-xs", status.badgeClassName)}
           >
             {status.label}
           </Badge>
-        )}
-      </TableCell>
-      <TableCell className="text-right">
-        <Button
-          asChild
-          size={isMobile ? "icon" : "sm"}
-          variant="outline"
-          className={cn(isMobile && "size-7")}
-        >
-          <Link
-            href={`/account/orders/${order.orderNumber}`}
-            aria-label={`View ${order.orderNumber}`}
-          >
-            {isMobile ? (
-              <Eye className="size-3.5" aria-hidden="true" />
-            ) : (
-              "View"
-            )}
-          </Link>
-        </Button>
-      </TableCell>
-    </TableRow>
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {order.items.length} {order.items.length === 1 ? "item" : "items"} ·{" "}
+          {formatDistanceToNow(new Date(order.createdAt), { addSuffix: true })}
+        </p>
+      </div>
+      <p className="text-right text-sm font-semibold tabular-nums">
+        {formatPrice(Number(order.total))}
+      </p>
+      <ArrowRight
+        className="hidden size-4 text-muted-foreground group-hover:text-primary sm:block"
+        aria-hidden="true"
+      />
+    </Link>
   );
 }
 

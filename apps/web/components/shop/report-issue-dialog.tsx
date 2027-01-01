@@ -22,15 +22,20 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { client } from "@/utils/orpc";
 
 /** The "Report an issue" button of an order page, with its form. */
 export function ReportIssueDialog({
   orderId,
   orderNumber,
+  className,
+  label = "Report an issue",
 }: {
   orderId: number;
   orderNumber: string;
+  className?: string;
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -73,9 +78,9 @@ export function ReportIssueDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="h-11 w-full gap-2">
+        <Button variant="outline" className={cn("h-11 w-full gap-2", className)}>
           <AlertTriangle className="h-4 w-4" />
-          Report an issue
+          {label}
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[480px]">

@@ -271,12 +271,13 @@ export function AddressPicker({
         [handleLocationPick],
     );
 
-    /** A place chosen from the search already has its address. */
-    const handlePlacePick = (place: BarikoiPlace) => {
+    /** A searched place is reverse-geocoded so the form gets thana and district. */
+    const handlePlacePick = async (place: BarikoiPlace) => {
+        if (disabled) return;
         pickRef.current += 1;
+        const pick = pickRef.current;
         refusedRef.current = false;
         setNote(null);
-        setIsResolving(false);
         setIsLocating(false);
         setSearchText("");
         clearSuggestions();
@@ -284,16 +285,35 @@ export function AddressPicker({
         setFlyTarget([place.latitude, place.longitude]);
         setAddressLabel(place.address);
         onLocationChange(place.latitude.toFixed(6), place.longitude.toFixed(6));
-        onAddressResolved?.({
+
+        setIsResolving(true);
+        const resolved = await findPinAddress(place.latitude, place.longitude);
+        if (pickRef.current !== pick || closedRef.current) return;
+        setIsResolving(false);
+
+        const found: ResolvedAddress = resolved ?? {
             fullAddress: place.address,
             displayName: place.address,
             road: "",
             area: place.area,
+            thana: place.sub_district,
             city: place.city,
             postalCode: place.postCode ? String(place.postCode) : "",
             district: "",
             state: "",
-        });
+        };
+        if (!found.area) found.area = place.area;
+        if (!found.thana) found.thana = place.sub_district;
+        if (!found.city) found.city = place.city;
+        if (!found.fullAddress) found.fullAddress = place.address;
+        setAddressLabel(
+            found.fullAddress ||
+                found.road ||
+                found.area ||
+                found.displayName ||
+                place.address,
+        );
+        onAddressResolved?.(found);
     };
 
     // The current location is picked on opening; the pin can then be moved

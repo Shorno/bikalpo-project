@@ -312,6 +312,7 @@ async function loadConsumerOrderJourney(orderData: typeof order.$inferSelect) {
           name: true,
           phoneNumber: true,
           shopAddress: true,
+          shopSlug: true,
         },
       })
     : null;
@@ -335,6 +336,7 @@ async function loadConsumerOrderJourney(orderData: typeof order.$inferSelect) {
       ? {
           name: shopProfile.shopName || shopProfile.name,
           phone: shopProfile.phoneNumber,
+          slug: shopProfile.shopSlug,
         }
       : null,
   };

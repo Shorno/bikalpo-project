@@ -17,7 +17,7 @@ describe("open order steps", () => {
       "Order placed ✓",
       "Shop offers",
       "Choose a shop",
-      "Preparing",
+      "Ready",
       "Delivered",
     ]);
     expect(view("selecting_offer")[1]).toBe("Shop offers ✓");

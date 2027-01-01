@@ -158,8 +158,12 @@ function ProfileForm({
   });
   const [defaultSlot, setDefaultSlot] = useState(start.defaultSlot);
   const [showErrors, setShowErrors] = useState(false);
-  // The pin fills the address until the buyer types their own.
-  const pinned = useRef<Partial<Record<ProfileAddressSlot, string>>>({});
+  // The pin fills the address until the buyer types their own. A saved
+  // address counts as the last pin text, so a new place replaces it.
+  const pinned = useRef<Partial<Record<ProfileAddressSlot, string>>>({
+    home: start.home.address.trim(),
+    delivery: start.delivery.address.trim(),
+  });
 
   const draft = drafts[tab];
   const change = (

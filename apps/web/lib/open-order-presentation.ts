@@ -98,7 +98,7 @@ export function getOpenOrderSteps({
         completed: false,
         date: null,
       },
-      { key: "preparing", label: "Preparing", completed: false, date: null },
+      { key: "ready", label: "Ready", completed: false, date: null },
       { key: "delivered", label: "Delivered", completed: false, date: null },
     ];
   }

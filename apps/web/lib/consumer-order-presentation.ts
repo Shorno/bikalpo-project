@@ -10,14 +10,9 @@ export const consumerJourneySteps = [
     description: "The store accepted your order.",
   },
   {
-    key: "preparing",
-    label: "Preparing",
-    description: "Your invoice and delivery are being prepared.",
-  },
-  {
-    key: "out_for_delivery",
-    label: "Out for delivery",
-    description: "Your rider is bringing the order to you.",
+    key: "ready",
+    label: "Ready",
+    description: "The store is getting your order ready.",
   },
   {
     key: "delivered",
@@ -32,8 +27,6 @@ export function getConsumerJourneySteps(
   mode: ConsumerFulfillmentMode | null | undefined,
 ) {
   if (mode !== "self_pickup") return consumerJourneySteps;
-  // A pickup has no step between Preparing and Picked up (client's drawing);
-  // the order's status says "Ready for pickup" meanwhile.
   return consumerJourneySteps.map((step) => {
     if (step.key === "delivered") {
       return {
@@ -47,7 +40,12 @@ export function getConsumerJourneySteps(
 }
 
 export type ConsumerPhase =
-  | (typeof consumerJourneySteps)[number]["key"]
+  | "placed"
+  | "confirmed"
+  | "preparing"
+  | "out_for_delivery"
+  | "ready"
+  | "delivered"
   | "cancelled"
   | "delivery_issue"
   | "returned";
@@ -61,7 +59,7 @@ export const consumerPhasePresentation: Record<
   }
 > = {
   placed: {
-    label: "Order placed",
+    label: "To Confirm",
     description: "Your order is waiting for the store to confirm it.",
     badgeClassName: "border-zinc-200 bg-zinc-50 text-zinc-700",
   },
@@ -71,14 +69,19 @@ export const consumerPhasePresentation: Record<
     badgeClassName: "border-blue-200 bg-blue-50 text-blue-800",
   },
   preparing: {
-    label: "Preparing",
+    label: "Ready",
     description: "The store is getting your order ready.",
     badgeClassName: "border-violet-200 bg-violet-50 text-violet-700",
   },
   out_for_delivery: {
-    label: "Out for delivery",
-    description: "Your rider is on the way. Keep your delivery code ready.",
+    label: "Ready",
+    description: "Your order is ready. Keep your delivery code ready.",
     badgeClassName: "border-amber-200 bg-amber-50 text-amber-800",
+  },
+  ready: {
+    label: "Ready",
+    description: "The store is getting your order ready.",
+    badgeClassName: "border-violet-200 bg-violet-50 text-violet-700",
   },
   delivered: {
     label: "Delivered",
@@ -116,10 +119,14 @@ export function getConsumerPhasePresentationForMode(
     consumerPhasePresentation[phase as ConsumerPhase] ??
     consumerPhasePresentation.placed;
   if (mode !== "self_pickup") return base;
-  if (phase === "out_for_delivery") {
+  if (
+    phase === "out_for_delivery" ||
+    phase === "preparing" ||
+    phase === "ready"
+  ) {
     return {
       ...base,
-      label: "Ready for pickup",
+      label: "Ready",
       description: "Your order is ready at the retailer's shop.",
     };
   }
@@ -131,6 +138,11 @@ export function getConsumerPhasePresentationForMode(
     };
   }
   return base;
+}
+
+/** Orders the buyer can still cancel: the shop has not invoiced them. */
+export function canCancelConsumerOrder(status: string) {
+  return ["pending", "confirmed", "ready_for_dispatch"].includes(status);
 }
 
 type PresentedOrder = {
@@ -172,7 +184,34 @@ export function getConsumerTrackingSteps(
 ) {
   const copy = getConsumerJourneySteps(journey.fulfillmentMode);
   const ended = ["cancelled", "returned"].includes(journey.phase);
-  const steps = journey.steps
+  const byKey = Object.fromEntries(
+    journey.steps.map((step) => [step.key, step]),
+  );
+  const readyReached = ["preparing", "out_for_delivery"].some(
+    (key) => byKey[key] && byKey[key].state !== "upcoming",
+  );
+  const readyCurrent =
+    journey.phase === "preparing" ||
+    journey.phase === "out_for_delivery" ||
+    journey.phase === "delivery_issue";
+  const display = [
+    byKey.placed,
+    byKey.confirmed,
+    {
+      key: "ready",
+      state: readyCurrent
+        ? "current"
+        : readyReached || journey.phase === "delivered"
+          ? "complete"
+          : "upcoming",
+      completedAt:
+        byKey.out_for_delivery?.completedAt ??
+        byKey.preparing?.completedAt ??
+        null,
+    },
+    byKey.delivered,
+  ].filter((step): step is NonNullable<typeof step> => Boolean(step));
+  const steps = display
     .filter((step) => !ended || step.state !== "upcoming")
     .map((step) => {
       const failed =
@@ -223,6 +262,22 @@ export function consumerLineDetails(
         ? "New"
         : null;
   return [line.productSize, saleType].filter(Boolean).join(" · ");
+}
+
+/** "12 KG cylinder · Exchange × 1": the list line under the product name. */
+export function consumerLineSummary(
+  line: Pick<
+    OrderLine,
+    | "productSize"
+    | "cylinderSaleMode"
+    | "exchangeCreditAmount"
+    | "quantity"
+    | "modifiedQty"
+  >,
+) {
+  const details = consumerLineDetails(line);
+  const quantity = line.modifiedQty ?? line.quantity;
+  return details ? `${details} × ${quantity}` : `× ${quantity}`;
 }
 
 /** The product that names an order in the list: its largest amount. */

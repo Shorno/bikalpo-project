@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { ArrowLeft, MapPin } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { ReorderButton } from "@/components/account/reorder-button";
 import {
@@ -16,12 +17,14 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { useOrderByNumber } from "@/hooks/use-customer-api";
 import {
+  canCancelConsumerOrder,
   consumerLineDetails,
   isTerminalConsumerPhase,
 } from "@/lib/consumer-order-presentation";
 import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { cn } from "@/lib/utils";
 import { formatPrice } from "@/utils/currency";
+import { CancelOrderButton } from "./cancel-order-button";
 import { ReportIssueDialog } from "./report-issue-dialog";
 
 const StaticMap = dynamic(() => import("@/components/shared/static-map"), {
@@ -75,6 +78,7 @@ export function OrderDetailView({
       "delivery_issue",
       "returned",
     ].includes(journey.phase);
+  const canCancel = canCancelConsumerOrder(order.status);
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 pb-12">
@@ -223,7 +227,17 @@ export function OrderDetailView({
               </InfoRow>
               {journey?.store ? (
                 <InfoRow label="Shop" phone={journey.store.phone}>
-                  {journey.store.name}
+                  <span className="flex flex-wrap items-center gap-2">
+                    {journey.store.name}
+                    {journey.store.slug ? (
+                      <Link
+                        href={`/stores/${encodeURIComponent(journey.store.slug)}`}
+                        className="font-normal text-primary hover:underline"
+                      >
+                        Link
+                      </Link>
+                    ) : null}
+                  </span>
                 </InfoRow>
               ) : null}
               {isPickup && journey?.pickupLocation ? (
@@ -231,18 +245,12 @@ export function OrderDetailView({
                   {journey.pickupLocation.address}
                 </InfoRow>
               ) : (
-                <>
-                  <InfoRow label="Deliver to" phone={order.shippingPhone}>
-                    {order.shippingName}
-                    <span className="block font-normal text-muted-foreground">
-                      {deliveryAddress(order)}
-                    </span>
-                  </InfoRow>
-                  <DeliveryMap
-                    lat={order.locationLat}
-                    lng={order.locationLng}
-                  />
-                </>
+                <InfoRow label="Deliver to" phone={order.shippingPhone}>
+                  {order.shippingName}
+                  <span className="block font-normal text-muted-foreground">
+                    {deliveryAddress(order)}
+                  </span>
+                </InfoRow>
               )}
               {journey?.delivery.riderName ? (
                 <InfoRow label="Rider" phone={journey.delivery.riderPhone}>
@@ -253,14 +261,24 @@ export function OrderDetailView({
               {order.customerNote ? (
                 <InfoRow label="Your note">{order.customerNote}</InfoRow>
               ) : null}
+              {!isPickup ? (
+                <DeliveryMap lat={order.locationLat} lng={order.locationLng} />
+              ) : null}
             </dl>
           </OrderPanel>
 
-          {canReport ? (
-            <ReportIssueDialog
-              orderId={order.id}
-              orderNumber={order.orderNumber}
-            />
+          {canCancel || canReport ? (
+            <div className="flex gap-2">
+              {canCancel ? <CancelOrderButton orderId={order.id} /> : null}
+              {canReport ? (
+                <ReportIssueDialog
+                  orderId={order.id}
+                  orderNumber={order.orderNumber}
+                  className="flex-1"
+                  label="Report"
+                />
+              ) : null}
+            </div>
           ) : null}
           {actions}
         </div>

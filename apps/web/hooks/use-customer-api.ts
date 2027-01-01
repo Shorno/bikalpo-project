@@ -264,6 +264,7 @@ export function useCancelOrder() {
       toast.success("Order cancelled");
       qc.invalidateQueries({ queryKey: orpc.customer.getMyOrders.key() });
       qc.invalidateQueries({ queryKey: orpc.customer.getActiveOrder.key() });
+      qc.invalidateQueries({ queryKey: orpc.customer.getOrderByNumber.key() });
     },
     onError: (err) => toast.error(err.message),
   });
