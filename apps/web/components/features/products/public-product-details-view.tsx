@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { ProductActions } from "@/components/features/products/product-actions";
+import { SaveItemButton } from "@/components/features/products/save-item-button";
 import { StarRating } from "@/components/features/reviews/star-rating";
 import { WarehouseProductDetailActions } from "@/components/features/warehouse/warehouse-product-detail-actions";
 import { BackLink } from "@/components/navigation/back-link";
@@ -139,6 +140,9 @@ export function StorefrontProductDetailsView({
   const [activeTab, setActiveTab] = useState<DetailTab>("description");
   const [warehouseExchangeAllowed, setWarehouseExchangeAllowed] =
     useState(false);
+  const [saveQuantity, setSaveQuantity] = useState(
+    Number(initialSelection.selectedVariant?.orderMin) || 1,
+  );
   const isLpg = product.category.slug === "lpg";
   const hasEmptyPackReturn = supportsEmptyPackReturn(variants);
   const selection = useMemo(
@@ -173,8 +177,7 @@ export function StorefrontProductDetailsView({
   if (!selectedVariant) return null;
 
   // The 13-digit Product ID of the chosen size and Type (user 2026-12-30).
-  const productCode =
-    selectedVariant.productCodes?.[effectiveSaleMode] ?? null;
+  const productCode = selectedVariant.productCodes?.[effectiveSaleMode] ?? null;
   const selectedLabel = formatVariantLabel(selectedVariant, product.name);
   const productActionsPurchase = resolveProductActionsPurchase(purchaseContext);
   const cylinderSale = selectedVariant.cylinderSale;
@@ -244,6 +247,7 @@ export function StorefrontProductDetailsView({
   const selectVariant = (variant: DetailVariant) => {
     setSelectedVariantId(variant.id);
     setSaleMode(variant.cylinderSale?.defaultMode ?? "new");
+    setSaveQuantity(Number(variant.orderMin) || 1);
     if (purchaseContext.kind === "warehouse") {
       setWarehouseExchangeAllowed(false);
     }
@@ -432,7 +436,10 @@ export function StorefrontProductDetailsView({
                           checked={effectiveSaleMode === "exchange"}
                           className="size-4 accent-blue-700"
                           name="cylinder-type"
-                          onChange={() => setSaleMode("exchange")}
+                          onChange={() => {
+                            setSaleMode("exchange");
+                            setSaveQuantity(Number(selectedVariant.orderMin) || 1);
+                          }}
                           type="radio"
                           value="exchange"
                         />
@@ -444,7 +451,10 @@ export function StorefrontProductDetailsView({
                         checked={effectiveSaleMode === "new"}
                         className="size-4 accent-blue-700"
                         name="cylinder-type"
-                        onChange={() => setSaleMode("new")}
+                        onChange={() => {
+                          setSaleMode("new");
+                          setSaveQuantity(Number(selectedVariant.orderMin) || 1);
+                        }}
                         type="radio"
                         value="new"
                       />
@@ -477,6 +487,7 @@ export function StorefrontProductDetailsView({
                       hasEmptyPackReturn ? effectiveSaleMode : undefined
                     }
                     key={`${selectedVariant.id}-${effectiveSaleMode}`}
+                    onQuantityChange={setSaveQuantity}
                     orderIncrement={Number(selectedVariant.orderIncrement) || 1}
                     orderMax={
                       selectedVariant.orderMax
@@ -509,6 +520,17 @@ export function StorefrontProductDetailsView({
                         : null,
                     }}
                     purchaseMode={productActionsPurchase?.purchaseMode}
+                    secondaryAction={
+                      <SaveItemButton
+                        cylinderSaleMode={
+                          hasEmptyPackReturn ? effectiveSaleMode : undefined
+                        }
+                        productId={product.id}
+                        quantity={saveQuantity}
+                        shopId={productActionsPurchase?.shopId}
+                        variantId={selectedVariant.id}
+                      />
+                    }
                     shopId={productActionsPurchase?.shopId}
                     variantId={selectedVariant.id}
                   />

@@ -8,6 +8,7 @@ import {
   FileQuestion,
   FileText,
   Headphones,
+  Heart,
   Home,
   Lock,
   MapPin,
@@ -109,8 +110,8 @@ const shopSections: AccountNavigationSection[] = [
 
 /**
  * The menu of the client's CONSUMER document, without the pages that do not
- * exist yet (Saved Items, Reward & Wallet, Notifications, Emergency). The
- * profile also holds the addresses and the password (client 2026-12-27).
+ * exist yet (Reward & Wallet, Notifications, Emergency). The profile also
+ * holds the addresses and the password (client 2026-12-27).
  */
 const consumerSections: AccountNavigationSection[] = [
   {
@@ -129,6 +130,11 @@ const consumerSections: AccountNavigationSection[] = [
         href: "/account/profile",
         icon: User,
         quick: true,
+      },
+      {
+        label: "Saved Items",
+        href: "/account/saved",
+        icon: Heart,
       },
     ],
   },

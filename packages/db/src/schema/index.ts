@@ -67,6 +67,7 @@ export * from "./retailer-offer";
 export * from "./review";
 export * from "./reward";
 export * from "./sales-model";
+export * from "./saved-item";
 export * from "./salesman-area-assignment";
 export * from "./seller-application";
 export * from "./shop-category-assignment";

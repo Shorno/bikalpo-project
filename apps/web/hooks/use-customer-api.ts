@@ -169,6 +169,33 @@ export function useCartQuery(enabled = true) {
   );
 }
 
+/** Saved items – consumer only */
+export function useSavedItems(enabled = true) {
+  return useQuery(
+    orpc.customer.getSavedItems.queryOptions({
+      enabled,
+    }),
+  );
+}
+
+/** Saved product sizes, for the Save button on a product page */
+export function useSavedItemKeys(enabled = true) {
+  return useQuery(
+    orpc.customer.getSavedItemKeys.queryOptions({
+      enabled,
+    }),
+  );
+}
+
+/** Stores the consumer follows */
+export function useFollowedStores(enabled = true) {
+  return useQuery(
+    orpc.customer.getFollowedStores.queryOptions({
+      enabled,
+    }),
+  );
+}
+
 /** Customer profile */
 export function useProfile(enabled = true) {
   return useQuery(orpc.customer.getProfile.queryOptions({ enabled }));
@@ -649,6 +676,65 @@ export function useAcceptOpenOrderOffer() {
       qc.invalidateQueries({
         queryKey: orpc.customer.getOpenOrderHistory.key(),
       });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+}
+
+function invalidateSavedItems(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: orpc.customer.getSavedItems.key() });
+  qc.invalidateQueries({ queryKey: orpc.customer.getSavedItemKeys.key() });
+}
+
+/** Save a product size for later */
+export function useSaveItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    ...orpc.customer.saveItem.mutationOptions(),
+    onSuccess: () => {
+      toast.success("Saved for later");
+      invalidateSavedItems(qc);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+}
+
+/** Change the quantity of a saved item */
+export function useUpdateSavedItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    ...orpc.customer.updateSavedItem.mutationOptions(),
+    onSuccess: () => {
+      invalidateSavedItems(qc);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+}
+
+/** Remove a saved item */
+export function useRemoveSavedItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    ...orpc.customer.removeSavedItem.mutationOptions(),
+    onSuccess: () => {
+      toast.success("Removed from saved items");
+      invalidateSavedItems(qc);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+}
+
+/** Follow or unfollow a store from the followed-stores list */
+export function useSetShopFollow() {
+  const qc = useQueryClient();
+  return useMutation({
+    ...orpc.customer.setShopFollow.mutationOptions(),
+    onSuccess: (_, variables) => {
+      toast.success(variables.follow ? "Store followed" : "Store unfollowed");
+      qc.invalidateQueries({
+        queryKey: orpc.customer.getFollowedStores.key(),
+      });
+      qc.invalidateQueries({ queryKey: orpc.customer.getShopBySlug.key() });
     },
     onError: (error) => toast.error(error.message),
   });
