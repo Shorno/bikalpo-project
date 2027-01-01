@@ -59,7 +59,7 @@ export const consumerPhasePresentation: Record<
   }
 > = {
   placed: {
-    label: "To Confirm",
+    label: "Pending",
     description: "Your order is waiting for the store to confirm it.",
     badgeClassName: "border-zinc-200 bg-zinc-50 text-zinc-700",
   },

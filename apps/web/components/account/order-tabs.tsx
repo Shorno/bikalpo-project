@@ -23,7 +23,7 @@ const inPhases =
 
 const TABS: OrderTab<ConsumerOrder>[] = [
   { key: "all", label: "All" },
-  { key: "to-confirm", label: "To Confirm", has: inPhases("placed") },
+  { key: "pending", label: "Pending", has: inPhases("placed") },
   {
     key: "active",
     label: "Active",

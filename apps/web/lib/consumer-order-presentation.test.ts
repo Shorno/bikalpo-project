@@ -60,10 +60,10 @@ test("a cancelled order's tracking stops at the cancellation", () => {
   );
 });
 
-test("a waiting order reads To Confirm, not Pending", () => {
+test("a waiting order reads Pending while the store has not confirmed it", () => {
   assert.equal(
     getConsumerOrderPresentation({}, journey("placed", 0)).label,
-    "To Confirm",
+    "Pending",
   );
 });
 
