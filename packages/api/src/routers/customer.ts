@@ -4972,7 +4972,8 @@ const queries = {
 
       const shopData = shop[0];
 
-      const [followerCountResult, viewerFollow] = await Promise.all([
+      const [codes, followerCountResult, viewerFollow] = await Promise.all([
+        sellerCodes([shopData.id]),
         db
           .select({ count: count() })
           .from(shopFollower)
@@ -5160,7 +5161,11 @@ const queries = {
       });
 
       return {
-        shop: shopData,
+        shop: {
+          ...shopData,
+          /** What a buyer types at checkout to order from this shop. */
+          sellerId: codes.get(shopData.id) ?? shopData.shopSlug,
+        },
         products: pageProducts.map((product) => {
           const reviewStats = reviewStatsMap[product.id];
           const variants = (

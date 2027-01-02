@@ -4,7 +4,6 @@ import { Eye } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useIsMobile } from "@/hooks/use-mobile";
 import {
   isCustomerStorefrontPreview,
   withCustomerStorefrontPreview,
@@ -22,7 +21,6 @@ import { UserDropdown } from "./user-dropdown";
  * 2026-12-27). It has no search: each page that needs one has its own.
  */
 export function PublicHeader() {
-  const isMobile = useIsMobile();
   const searchParams = useSearchParams();
   const previewMode = isCustomerStorefrontPreview(searchParams.get("preview"));
 
@@ -68,7 +66,10 @@ export function PublicHeader() {
               ) : (
                 <>
                   <BuyerNotificationBell />
-                  <CartButton iconOnly={isMobile} />
+                  {/* On a phone the cart floats once it holds a product. */}
+                  <div className="max-md:hidden">
+                    <CartButton />
+                  </div>
                 </>
               )}
             </div>

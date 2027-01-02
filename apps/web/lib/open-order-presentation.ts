@@ -55,6 +55,7 @@ type TrackingStep = {
   completed: boolean;
   date: Date | string | null;
   tone?: "default" | "warning" | "danger";
+  skipOnPhone?: boolean;
 };
 
 const offersStep = (completed: boolean, date: string | null): TrackingStep => ({
@@ -62,6 +63,8 @@ const offersStep = (completed: boolean, date: string | null): TrackingStep => ({
   label: "Shop offers",
   completed,
   date: completed ? date : null,
+  // A phone shows four steps; the offers themselves come right below.
+  skipOnPhone: true,
 });
 
 /** The normal order's steps, with the shops' offers after "Order placed". */

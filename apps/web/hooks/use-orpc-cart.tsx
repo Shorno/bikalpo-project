@@ -267,7 +267,8 @@ export function OrpcCartProvider({ children }: { children: ReactNode }) {
         preview,
       },
     ]);
-    if (!added) return;
+    // On a phone the floating cart shows it instead (client 2027-01-02).
+    if (!added || window.matchMedia("(max-width: 767px)").matches) return;
     toast.success(
       purchaseMode === "open_order"
         ? "Added to open order"

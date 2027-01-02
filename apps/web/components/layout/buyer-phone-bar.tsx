@@ -17,6 +17,7 @@ import { authClient } from "@/lib/auth-client";
 import { isCustomerStorefrontPreview } from "@/lib/customer-storefront-preview";
 import { getPortalHomeUrl } from "@/lib/portal-redirect";
 import { cn } from "@/lib/utils";
+import { BuyerFloatingButtons } from "./buyer-floating-buttons";
 
 const itemStyle =
   "flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-primary";
@@ -32,7 +33,8 @@ export function BuyerPhoneBarFrame({ children }: { children: ReactNode }) {
   const previewMode = isCustomerStorefrontPreview(
     useSearchParams().get("preview"),
   );
-  const hasBar = !previewMode && !pathname.startsWith("/checkout");
+  const isCheckout = pathname.startsWith("/checkout");
+  const hasBar = !previewMode && !isCheckout;
 
   return (
     <div
@@ -40,6 +42,7 @@ export function BuyerPhoneBarFrame({ children }: { children: ReactNode }) {
       className={cn(hasBar && "max-md:[--phone-bar:3.5rem]")}
     >
       {children}
+      {!previewMode && <BuyerFloatingButtons cart={!isCheckout} />}
       {hasBar && <BuyerPhoneBar pathname={pathname} />}
     </div>
   );

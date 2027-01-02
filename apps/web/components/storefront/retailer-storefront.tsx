@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
+import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +49,8 @@ interface StoreHeaderProps {
     id: string;
     name: string;
     shopName: string | null;
+    shopSlug: string | null;
+    sellerId: string | null;
     shopLogo: string | null;
     shopAddress: string | null;
     shopOpeningTime: string | null;
@@ -101,42 +104,53 @@ export function StoreHeader({
     <header id="store-information" className="scroll-mt-28 border-b bg-white">
       {/* Desktop: details | actions, metrics beneath. Mobile: details, metrics, then actions. */}
       <div className="site-container grid gap-y-4 px-3 py-6 sm:px-6 md:py-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-x-6 lg:gap-y-6 lg:px-8">
-        <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-          <div className="flex min-w-0 items-center gap-3">
-            {shop.shopLogo && (
-              <Image
-                src={shop.shopLogo}
-                alt=""
-                width={48}
-                height={48}
-                className="size-12 shrink-0 rounded-lg border bg-white object-cover"
-              />
+        <div className="flex min-w-0 items-start justify-between gap-4 lg:col-start-1 lg:row-start-1">
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-3">
+              {shop.shopLogo && (
+                <Image
+                  src={shop.shopLogo}
+                  alt=""
+                  width={48}
+                  height={48}
+                  className="size-12 shrink-0 rounded-lg border bg-white object-cover"
+                />
+              )}
+              <h1 className="truncate text-2xl font-bold tracking-tight text-slate-950 md:text-3xl">
+                {displayName}
+              </h1>
+            </div>
+            {shop.shopAddress && (
+              <p className="mt-2 flex max-w-3xl items-start gap-1.5 text-sm leading-5 text-slate-600">
+                <MapPin
+                  className="mt-0.5 size-4 shrink-0 text-slate-400"
+                  aria-hidden="true"
+                />
+                <span>{shop.shopAddress}</span>
+              </p>
             )}
-            <h1 className="truncate text-2xl font-bold tracking-tight text-slate-950 md:text-3xl">
-              {displayName}
-            </h1>
+            {shop.shopOpeningTime && shop.shopClosingTime && (
+              <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-600">
+                <Clock3
+                  className="size-4 shrink-0 text-slate-400"
+                  aria-hidden="true"
+                />
+                <span>
+                  Open {formatStoreTime(shop.shopOpeningTime)}–
+                  {formatStoreTime(shop.shopClosingTime)}
+                </span>
+              </p>
+            )}
+            {shop.sellerId ? (
+              <p className="mt-2 text-sm text-slate-600">
+                Seller ID{" "}
+                <span className="font-medium break-words text-slate-950">
+                  {shop.sellerId}
+                </span>
+              </p>
+            ) : null}
           </div>
-          {shop.shopAddress && (
-            <p className="mt-2 flex max-w-3xl items-start gap-1.5 text-sm leading-5 text-slate-600">
-              <MapPin
-                className="mt-0.5 size-4 shrink-0 text-slate-400"
-                aria-hidden="true"
-              />
-              <span>{shop.shopAddress}</span>
-            </p>
-          )}
-          {shop.shopOpeningTime && shop.shopClosingTime && (
-            <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-600">
-              <Clock3
-                className="size-4 shrink-0 text-slate-400"
-                aria-hidden="true"
-              />
-              <span>
-                Open {formatStoreTime(shop.shopOpeningTime)}–
-                {formatStoreTime(shop.shopClosingTime)}
-              </span>
-            </p>
-          )}
+          {shop.shopSlug ? <StoreQrCode slug={shop.shopSlug} /> : null}
         </div>
 
         <div className="order-3 flex items-center gap-2 lg:order-none lg:col-start-2 lg:row-start-1 lg:flex-wrap lg:justify-end">
@@ -207,6 +221,24 @@ export function StoreHeader({
         </div>
       </div>
     </header>
+  );
+}
+
+/**
+ * The store's link. The scanner at checkout picks this seller from it; any
+ * phone camera opens the store.
+ */
+function StoreQrCode({ slug }: { slug: string }) {
+  if (typeof window === "undefined") return null;
+  return (
+    <div className="shrink-0 rounded-lg border bg-white p-2">
+      <QRCodeSVG
+        value={`${window.location.origin}/stores/${encodeURIComponent(slug)}`}
+        title="Seller QR code"
+        className="size-20 sm:size-24"
+        level="M"
+      />
+    </div>
   );
 }
 

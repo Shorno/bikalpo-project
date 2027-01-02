@@ -121,27 +121,6 @@ export function OrderDetailView({
         ) : null}
       </header>
 
-      {journey?.delivery.otp ? (
-        <section
-          className="flex items-center justify-between gap-4 rounded-lg bg-blue-700 p-4 text-white sm:p-5"
-          aria-labelledby="otp-heading"
-        >
-          <div>
-            <h2 id="otp-heading" className="font-semibold">
-              {isPickup ? "Pickup code" : "Delivery code"}
-            </h2>
-            <p className="mt-0.5 text-sm text-blue-100">
-              {isPickup
-                ? "Tell the shop this code only after you have your order."
-                : "Tell the shop or the delivery man this code only after you have your order."}
-            </p>
-          </div>
-          <p className="shrink-0 font-mono text-3xl font-bold tracking-widest">
-            {journey.delivery.otp}
-          </p>
-        </section>
-      ) : null}
-
       <OrderPanel
         title="Order tracking"
         action={
@@ -168,10 +147,31 @@ export function OrderDetailView({
             steps={steps}
             variant="inline"
             showTime
-            splitOnMobile
+            rowOnMobile
           />
         </div>
       </OrderPanel>
+
+      {journey?.delivery.otp ? (
+        <section
+          className="flex items-center justify-between gap-4 rounded-lg bg-blue-700 p-4 text-white sm:p-5"
+          aria-labelledby="otp-heading"
+        >
+          <div>
+            <h2 id="otp-heading" className="font-semibold">
+              {isPickup ? "Pickup code" : "Delivery code"}
+            </h2>
+            <p className="mt-0.5 text-sm text-blue-100">
+              {isPickup
+                ? "Tell the shop this code only after you have your order."
+                : "Tell the shop or the delivery man this code only after you have your order."}
+            </p>
+          </div>
+          <p className="shrink-0 font-mono text-3xl font-bold tracking-widest">
+            {journey.delivery.otp}
+          </p>
+        </section>
+      ) : null}
 
       {/* On the right: items, payment, map (client 2027-01-02). On a phone the
           two columns become one list, offers and items first. */}

@@ -9,17 +9,22 @@ import { useBuyerNotifications } from "@/hooks/use-buyer-notifications";
 import { authClient } from "@/lib/auth-client";
 import { BuyerNotificationRow } from "./buyer-notification-row";
 
-/** The header's bell, for a signed-in consumer only. */
-export function BuyerNotificationBell() {
+/**
+ * The bell, for a signed-in consumer only. `onlyNew` is the floating one:
+ * there only while something is unread.
+ */
+export function BuyerNotificationBell({ onlyNew }: { onlyNew?: boolean }) {
   const { data: session } = authClient.useSession();
   // Known in the browser only, so the first render matches the server's.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  return mounted && session?.user.role === "consumer" ? <Bell /> : null;
+  return mounted && session?.user.role === "consumer" ? (
+    <Bell onlyNew={onlyNew} />
+  ) : null;
 }
 
-function Bell() {
+function Bell({ onlyNew }: { onlyNew?: boolean }) {
   const [open, setOpen] = useState(false);
   const { query, markRead } = useBuyerNotifications();
   const { items = [], unread = 0 } = query.data ?? {};
@@ -30,6 +35,7 @@ function Bell() {
     if (!next && unread > 0 && items[0]) markRead(items[0].id);
   };
 
+  if (onlyNew && unread === 0 && !open) return null;
   return (
     <NotificationPopover onOpenChange={changeOpen} open={open} unread={unread}>
       {items.length > 0 ? (

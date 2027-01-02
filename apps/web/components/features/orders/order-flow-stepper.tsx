@@ -9,6 +9,8 @@ export type OrderFlowStep = {
   completed: boolean;
   date: string | Date | null;
   tone?: "default" | "warning" | "danger";
+  /** Left out of the one-row phone layout. */
+  skipOnPhone?: boolean;
 };
 
 type OrderFlowStepperProps = {
@@ -19,6 +21,9 @@ type OrderFlowStepperProps = {
   /** Phone layout: the step on the left and its date on the right, on one
    * line (purchase order tracking, client 2026-12-09). */
   splitOnMobile?: boolean;
+  /** Phone layout: all steps side by side, each with its time above it
+   * (consumer's order, client 2027-01-02). */
+  rowOnMobile?: boolean;
 };
 
 function formatShortDate(value?: string | Date | null) {
@@ -32,12 +37,14 @@ function formatShortDate(value?: string | Date | null) {
 
 function formatStepDate(value: string | Date, showTime?: boolean) {
   if (!showTime) return formatShortDate(value);
-  const date = new Date(value);
-  const time = date.toLocaleTimeString("en-BD", {
+  return `${formatShortDate(value)}, ${formatTime(value)}`;
+}
+
+function formatTime(value: string | Date) {
+  return new Date(value).toLocaleTimeString("en-BD", {
     hour: "numeric",
     minute: "2-digit",
   });
-  return `${formatShortDate(date)}, ${time}`;
 }
 
 function getCurrentIndex(steps: OrderFlowStep[]) {
@@ -121,7 +128,9 @@ function InlineStepper({
   steps,
   showTime,
   splitOnMobile,
+  desktopOnly,
 }: {
+  desktopOnly?: boolean;
   steps: OrderFlowStep[];
   showTime?: boolean;
   splitOnMobile?: boolean;
@@ -176,7 +185,10 @@ function InlineStepper({
         })}
       </ol>
 
-      <ol className="space-y-0 md:hidden" aria-label="Order progress">
+      <ol
+        className={cn("space-y-0 md:hidden", desktopOnly && "hidden")}
+        aria-label="Order progress"
+      >
         {steps.map((step, index) => {
           const current = index === currentIndex;
           const last = index === steps.length - 1;
@@ -256,16 +268,77 @@ function InlineStepper({
   );
 }
 
+/** The phone's one row of steps. */
+function PhoneStepRow({ steps }: { steps: OrderFlowStep[] }) {
+  const shown = steps.filter((step) => !step.skipOnPhone);
+  const currentIndex = getCurrentIndex(shown);
+  return (
+    <ol className="flex md:hidden" aria-label="Order progress">
+      {shown.map((step, index) => (
+        <li
+          key={step.key}
+          className="relative flex min-w-0 flex-1 flex-col items-center px-0.5 text-center"
+          aria-current={index === currentIndex ? "step" : undefined}
+        >
+          <time className="mb-1.5 flex h-7 flex-col justify-end text-[10px] leading-3.5 tabular-nums text-muted-foreground">
+            {step.date ? (
+              <>
+                <span>{formatShortDate(step.date)}</span>
+                <span>{formatTime(step.date)}</span>
+              </>
+            ) : null}
+          </time>
+          {index > 0 ? (
+            <span
+              className={cn(
+                "absolute top-12 right-1/2 mr-4 w-[calc(100%-2rem)]",
+                shown[index - 1]?.completed
+                  ? "h-0.5 bg-emerald-400"
+                  : "border-t-2 border-dashed border-zinc-200",
+              )}
+              aria-hidden="true"
+            />
+          ) : null}
+          <StepNode
+            completed={step.completed}
+            current={index === currentIndex}
+            tone={step.tone}
+          />
+          <span
+            className={cn(
+              "mt-1.5 text-[11px] font-medium leading-tight",
+              step.tone === "danger"
+                ? "text-red-700"
+                : step.tone === "warning"
+                  ? "text-amber-700"
+                  : step.completed
+                    ? "text-foreground"
+                    : index === currentIndex
+                      ? "text-blue-700"
+                      : "text-muted-foreground",
+            )}
+          >
+            {step.label}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function OrderFlowStepper({
   steps,
   variant = "card",
   showTime,
   splitOnMobile,
+  rowOnMobile,
 }: OrderFlowStepperProps) {
   if (variant === "inline") {
     return (
       <div className="py-1">
+        {rowOnMobile ? <PhoneStepRow steps={steps} /> : null}
         <InlineStepper
+          desktopOnly={rowOnMobile}
           steps={steps}
           showTime={showTime}
           splitOnMobile={splitOnMobile}
