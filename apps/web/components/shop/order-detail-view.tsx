@@ -7,6 +7,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ReorderButton } from "@/components/account/reorder-button";
+import { DELIVERY_BY_SHOP } from "@/components/checkout/sale-cart";
 import {
   type OrderFlowStep,
   OrderFlowStepper,
@@ -256,49 +257,40 @@ export function OrderDetailView({
                   <OrderLine key={item.id} item={item} isOver={isOver} />
                 ))}
               </ul>
-              {journey ? (
-                <dl className="space-y-2 border-t bg-muted/40 p-4 text-sm">
-                  {/* Every row always shows, in the client's order (2026-12-27). */}
-                  <PriceRow
-                    label="Subtotal"
-                    value={formatPrice(order.subtotal)}
-                  />
-                  <PriceRow
-                    label="Discount"
-                    value={
-                      Number(order.discount) > 0
-                        ? `−${formatPrice(order.discount)}`
-                        : formatPrice(0)
-                    }
-                  />
-                  <PriceRow label="VAT" value={formatPrice(order.taxAmount)} />
-                  <PriceRow
-                    label={isPickup ? "Pickup charge" : "Delivery"}
-                    value={
-                      Number(order.shippingCost) === 0
+              <dl className="space-y-2 border-t bg-muted/40 p-4 text-sm">
+                {/* Every row always shows, in the client's order (2026-12-27). */}
+                <PriceRow
+                  label="Subtotal"
+                  value={formatPrice(order.subtotal)}
+                />
+                <PriceRow
+                  label="Discount"
+                  value={
+                    Number(order.discount) > 0
+                      ? `−${formatPrice(order.discount)}`
+                      : formatPrice(0)
+                  }
+                />
+                <PriceRow label="VAT" value={formatPrice(order.taxAmount)} />
+                <PriceRow
+                  label={isPickup ? "Pickup charge" : "Delivery"}
+                  value={
+                    !journey
+                      ? DELIVERY_BY_SHOP
+                      : Number(order.shippingCost) === 0
                         ? "Free"
                         : formatPrice(order.shippingCost)
-                    }
-                  />
-                  <PriceRow
-                    label="Other charge"
-                    value={formatPrice(order.otherCharge)}
-                  />
-                  <div className="flex justify-between border-t pt-2 text-base font-semibold">
-                    <dt>Grand Total</dt>
-                    <dd className="tabular-nums">{formatPrice(order.total)}</dd>
-                  </div>
-                </dl>
-              ) : (
-                <dl className="border-t bg-muted/40 p-4 text-sm">
-                  <div className="flex justify-between text-base font-semibold">
-                    <dt>Estimated price</dt>
-                    <dd className="tabular-nums">
-                      {formatPrice(order.subtotal)}
-                    </dd>
-                  </div>
-                </dl>
-              )}
+                  }
+                />
+                <PriceRow
+                  label="Other charge"
+                  value={formatPrice(order.otherCharge)}
+                />
+                <div className="flex justify-between border-t pt-2 text-base font-semibold">
+                  <dt>Grand Total</dt>
+                  <dd className="tabular-nums">{formatPrice(order.total)}</dd>
+                </div>
+              </dl>
             </OrderPanel>
           </div>
           {/* Nothing is paid before a shop is chosen. */}
@@ -446,20 +438,20 @@ function InfoRow({
 function DeliveryMap({ lat, lng }: { lat: string; lng: string }) {
   // isolate: the map's own layers stay below the page header.
   return (
-      <div className="relative isolate">
-        <StaticMap lat={lat} lng={lng} zoom={15} height="10rem" />
-        <a
-          href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="absolute inset-0 z-[1000] flex items-end rounded-lg p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium">
-            <MapPin className="size-3.5" aria-hidden="true" />
-            Open in Google Maps
-          </span>
-        </a>
-      </div>
+    <div className="relative isolate">
+      <StaticMap lat={lat} lng={lng} zoom={15} height="10rem" />
+      <a
+        href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="absolute inset-0 z-[1000] flex items-end rounded-lg p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium">
+          <MapPin className="size-3.5" aria-hidden="true" />
+          Open in Google Maps
+        </span>
+      </a>
+    </div>
   );
 }
 

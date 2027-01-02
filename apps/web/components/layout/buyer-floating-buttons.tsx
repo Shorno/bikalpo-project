@@ -5,12 +5,14 @@ import { useCart } from "@/hooks/use-orpc-cart";
 import { BuyerNotificationBell } from "./buyer-notification-bell";
 import { CartButton } from "./cart-button";
 
+/** `data-hide` marks the small cross on the bell, which has its own size. */
 const BUTTON =
-  "[&_button]:size-12 [&_button]:rounded-full [&_button]:border [&_button]:bg-background [&_button]:text-primary [&_button]:shadow-lg";
+  "[&_button:not([data-hide])]:size-12 [&_button]:rounded-full [&_button]:border [&_button]:bg-background [&_button:not([data-hide])]:text-primary [&_button]:shadow-lg";
 
 /**
  * Float above the page (client 2027-01-02): the bell on any screen while
- * there is a new notification, the cart on a phone once it holds a product.
+ * there is a new notification and the buyer has not hidden it, the cart on a
+ * phone once it holds a product.
  */
 export function BuyerFloatingButtons({ cart }: { cart: boolean }) {
   const isMobile = useIsMobile();

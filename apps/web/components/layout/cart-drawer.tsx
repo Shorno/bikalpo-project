@@ -4,7 +4,6 @@ import { ArrowRight, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useDeliveryChoice } from "@/components/checkout/checkout-form-state";
 import {
-  formatTaka,
   SaleHeader,
   SaleLines,
   SaleTotals,
@@ -115,24 +114,19 @@ function CartDrawerBody({
             <SaleLines lines={lines} actions={actions} />
           </div>
           <footer className="border-t pb-[env(safe-area-inset-bottom)]">
-            {isDirect ? (
-              <SaleTotals
-                totals={totals}
-                delivery={{
-                  on: delivery,
-                  onChange: setDelivery,
-                  canSwitch: !modes || (modes.selfPickup && modes.courier),
-                }}
-                updating={updating}
-              />
-            ) : (
-              <div className="flex items-center justify-between bg-muted/40 px-4 py-3 text-sm font-semibold">
-                <span>Subtotal</span>
-                <span className="tabular-nums">
-                  {formatTaka(cart.totalPrice)}
-                </span>
-              </div>
-            )}
+            <SaleTotals
+              totals={totals}
+              delivery={
+                isDirect
+                  ? {
+                      on: delivery,
+                      onChange: setDelivery,
+                      canSwitch: !modes || (modes.selfPickup && modes.courier),
+                    }
+                  : undefined
+              }
+              updating={isDirect && updating}
+            />
             {quoteQuery.error ? (
               <p className="px-4 pt-3 text-sm text-destructive" role="alert">
                 {quoteQuery.error.message}

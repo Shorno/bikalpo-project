@@ -11,7 +11,6 @@ import type {
 } from "@/components/checkout/checkout-form-state";
 import { PaymentChannelFields } from "@/components/checkout/payment-channel-fields";
 import {
-  formatTaka,
   SaleHeader,
   type SaleLine,
   type SaleLineActions,
@@ -171,7 +170,9 @@ export function CheckoutView({
             <h2 className="text-sm font-semibold">
               {delivered ? "Delivery address and contact" : "Contact"}
             </h2>
-            {delivered && savedAddresses && savedAddresses.options.length > 1 ? (
+            {delivered &&
+            savedAddresses &&
+            savedAddresses.options.length > 1 ? (
               <div className="space-y-1.5">
                 <Label htmlFor="checkout-saved-address">Deliver to</Label>
                 <Select
@@ -341,28 +342,19 @@ export function CheckoutView({
             />
           </div>
           <SaleLines lines={lines} actions={actions} />
-          {delivery ? (
-            <SaleTotals
-              totals={totals}
-              delivery={delivery}
-              // A retailer's checkout has no Paid or Due (client 2027-01-02).
-              paid={
-                payee === "wholesaler"
-                  ? form.plan === "pay_now"
-                    ? totals.total
-                    : 0
-                  : undefined
-              }
-              updating={updating}
-            />
-          ) : (
-            <div className="flex items-center justify-between bg-muted/40 px-4 py-3 text-sm font-semibold">
-              <span>Subtotal</span>
-              <span className="tabular-nums">
-                {formatTaka(totals.subtotal)}
-              </span>
-            </div>
-          )}
+          <SaleTotals
+            totals={totals}
+            delivery={delivery}
+            // A retailer's checkout has no Paid or Due (client 2027-01-02).
+            paid={
+              payee === "wholesaler"
+                ? form.plan === "pay_now"
+                  ? totals.total
+                  : 0
+                : undefined
+            }
+            updating={updating}
+          />
           <div className="space-y-2 p-4">
             {quoteError ? (
               <p className="text-sm text-destructive" role="alert">

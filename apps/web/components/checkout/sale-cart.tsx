@@ -57,6 +57,9 @@ export type SaleTotalsValue = {
   total: number;
 };
 
+/** The delivery charge of an open order until a shop is chosen. */
+export const DELIVERY_BY_SHOP = "Set by the shop";
+
 export function formatTaka(value: number) {
   return `৳${value.toLocaleString("en-BD", {
     minimumFractionDigits: 2,
@@ -269,7 +272,8 @@ function TotalRow({
   className,
 }: {
   label: ReactNode;
-  value: number;
+  /** An amount, or words while there is none yet. */
+  value: number | string;
   strong?: boolean;
   className?: string;
 }) {
@@ -282,7 +286,9 @@ function TotalRow({
       )}
     >
       <span className="min-w-0">{label}</span>
-      <span className="shrink-0 tabular-nums">{formatTaka(value)}</span>
+      <span className="shrink-0 tabular-nums">
+        {typeof value === "number" ? formatTaka(value) : value}
+      </span>
     </div>
   );
 }
@@ -295,8 +301,11 @@ export function SaleTotals({
   className,
 }: {
   totals: SaleTotalsValue;
-  /** Off means the buyer collects from the store, at no charge. */
-  delivery: {
+  /**
+   * Off means the buyer collects from the store, at no charge. Left out for
+   * an open order: the shop's offer sets the charge.
+   */
+  delivery?: {
     on: boolean;
     onChange: (on: boolean) => void;
     canSwitch: boolean;
@@ -324,20 +333,24 @@ export function SaleTotals({
         </p>
       ) : null}
       <TotalRow label="VAT" value={totals.vat} />
-      <TotalRow
-        label={
-          <label className="inline-flex items-center gap-2">
-            Delivery
-            <Switch
-              checked={delivery.on}
-              onCheckedChange={delivery.onChange}
-              disabled={!delivery.canSwitch}
-              aria-label="Delivery"
-            />
-          </label>
-        }
-        value={totals.delivery}
-      />
+      {delivery ? (
+        <TotalRow
+          label={
+            <label className="inline-flex items-center gap-2">
+              Delivery
+              <Switch
+                checked={delivery.on}
+                onCheckedChange={delivery.onChange}
+                disabled={!delivery.canSwitch}
+                aria-label="Delivery"
+              />
+            </label>
+          }
+          value={totals.delivery}
+        />
+      ) : (
+        <TotalRow label="Delivery" value={DELIVERY_BY_SHOP} />
+      )}
       <TotalRow
         label="Grand Total"
         value={totals.total}
