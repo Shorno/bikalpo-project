@@ -1,6 +1,5 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  AlertTriangle,
   Bell,
   Building2,
   CalendarCheck,
@@ -8,13 +7,13 @@ import {
   FileQuestion,
   FileText,
   Headphones,
-  Heart,
   Home,
   Lock,
   MapPin,
   Megaphone,
   Package,
   ReceiptText,
+  ShoppingCart,
   Store,
   Truck,
   User,
@@ -38,6 +37,7 @@ export type AccountNavigationSection = {
   id:
     | "account"
     | "orders"
+    | "saved"
     | "activity"
     | "to-let"
     | "seller"
@@ -109,9 +109,9 @@ const shopSections: AccountNavigationSection[] = [
 ];
 
 /**
- * The menu of the client's CONSUMER document, without the pages that do not
- * exist yet (Reward & Wallet, Notifications, Emergency). The profile also
- * holds the addresses and the password (client 2026-12-27).
+ * The consumer account menu. Pages that do not exist yet are left out:
+ * Review, Reward Wallet, Notifications, and Emergency. My Cart is the
+ * saved-items list. The profile also holds the addresses and the password.
  */
 const consumerSections: AccountNavigationSection[] = [
   {
@@ -131,11 +131,6 @@ const consumerSections: AccountNavigationSection[] = [
         icon: User,
         quick: true,
       },
-      {
-        label: "Saved Items",
-        href: "/account/saved",
-        icon: Heart,
-      },
     ],
   },
   {
@@ -149,6 +144,22 @@ const consumerSections: AccountNavigationSection[] = [
         quick: true,
       },
       { label: "Open Order", href: "/account/open-orders", icon: ReceiptText },
+    ],
+  },
+  {
+    id: "saved",
+    label: "Saved Items",
+    items: [
+      {
+        label: "My Cart",
+        href: "/account/saved",
+        icon: ShoppingCart,
+      },
+      {
+        label: "Followed Stores",
+        href: "/account/followed-stores",
+        icon: Store,
+      },
     ],
   },
   {
@@ -177,11 +188,6 @@ const consumerSections: AccountNavigationSection[] = [
     label: "Support",
     items: [
       { label: "Support Ticket", href: "/account/support", icon: Headphones },
-      {
-        label: "Complaints",
-        href: "/account/complaints",
-        icon: AlertTriangle,
-      },
       { label: "Track Order", href: "/account/track", icon: Truck },
       { label: "Help", href: "/help-center", icon: CircleHelp },
     ],

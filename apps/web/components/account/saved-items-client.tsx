@@ -4,7 +4,6 @@ import { format } from "date-fns";
 import { Heart, Minus, Plus, Store, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +14,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   useFollowedStores,
   useRemoveSavedItem,
@@ -31,43 +29,22 @@ import { formatPrice } from "@/utils/currency";
 const SAVED_LINE_COLUMNS =
   "grid grid-cols-[minmax(0,1fr)_6.5rem_5.75rem] gap-2";
 
-type SavedTab = "saved" | "followed";
-
-function tabFromSearch(value: string | null): SavedTab {
-  return value === "followed" ? "followed" : "saved";
-}
-
-/** Saved products and followed stores, as two tabs of one page. */
+/** Saved products, listed from the account menu as My Cart. */
 export function SavedItemsClient() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const tab = tabFromSearch(searchParams.get("tab"));
-
-  const setTab = (next: string) => {
-    const href =
-      next === "followed" ? "/account/saved?tab=followed" : "/account/saved";
-    router.replace(href, { scroll: false });
-  };
-
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold tracking-tight">Saved Items</h1>
-      <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        <TabsList className="h-10 w-full justify-start sm:w-fit">
-          <TabsTrigger value="saved" className="px-4">
-            Saved Items
-          </TabsTrigger>
-          <TabsTrigger value="followed" className="px-4">
-            Followed Stores
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="saved">
-          <SavedItemsList />
-        </TabsContent>
-        <TabsContent value="followed">
-          <FollowedStoresList />
-        </TabsContent>
-      </Tabs>
+      <h1 className="text-xl font-semibold tracking-tight">My Cart</h1>
+      <SavedItemsList />
+    </div>
+  );
+}
+
+/** Stores the consumer follows, on their own account page. */
+export function FollowedStoresClient() {
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold tracking-tight">Followed Stores</h1>
+      <FollowedStoresList />
     </div>
   );
 }
