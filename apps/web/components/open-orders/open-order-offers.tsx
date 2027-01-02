@@ -196,6 +196,12 @@ function OfferDialog({
               }
             />
             <PriceRow label="Delivery" value={deliveryPrice(offer)} />
+            {offer.otherCharge > 0 ? (
+              <PriceRow
+                label="Other charge"
+                value={formatPrice(offer.otherCharge)}
+              />
+            ) : null}
             <div className="flex justify-between border-t pt-2 text-base font-semibold">
               <dt>Total</dt>
               <dd className="tabular-nums">{formatPrice(offer.finalTotal)}</dd>

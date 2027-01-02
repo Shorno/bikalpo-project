@@ -85,6 +85,11 @@ export const openOrderBid = pgTable(
         /** Seller's delivery charge */
         deliveryCharge: decimal("delivery_charge", { precision: 10, scale: 2 }),
 
+        /** Any other cost the seller adds to the offer */
+        otherCharge: decimal("other_charge", { precision: 10, scale: 2 })
+            .default("0")
+            .notNull(),
+
         /** Sum of retailer inventory prices before discount or delivery */
         itemSubtotal: decimal("item_subtotal", { precision: 10, scale: 2 }),
 
@@ -96,7 +101,7 @@ export const openOrderBid = pgTable(
         /** Validated monetary discount snapshot */
         discountAmount: decimal("discount_amount", { precision: 10, scale: 2 }),
 
-        /** Total bid amount: sum(sellerPrice × qty) + deliveryCharge */
+        /** Total bid amount: sum(sellerPrice × qty) - discount + deliveryCharge + otherCharge */
         totalBid: decimal("total_bid", { precision: 10, scale: 2 }),
 
         /** Prices cannot change after the shared offer window closes */

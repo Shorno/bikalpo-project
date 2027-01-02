@@ -3,6 +3,7 @@ import { PhoneBottomBar } from "@/components/dashboard/phone-bottom-bar";
 import { ShopOwnerSidebar } from "@/components/dashboard/shop-owner-sidebar";
 import { ShopPermissionGuard } from "@/components/dashboard/shop-permission-guard";
 import { SiteHeader } from "@/components/dashboard/site-header";
+import { SellerOfferHost } from "@/components/open-orders/seller-offer-host";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 
 export function ShopDashboardShell({
@@ -32,6 +33,7 @@ export function ShopDashboardShell({
         </div>
       </SidebarInset>
       <PhoneBottomBar portal="retailer" />
+      <SellerOfferHost />
     </SidebarProvider>
   );
 }

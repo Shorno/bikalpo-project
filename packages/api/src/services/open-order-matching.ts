@@ -362,6 +362,7 @@ export async function submitRetailerOffer(input: {
   discountType: OfferDiscountType;
   discountValue: number;
   deliveryCharge: number;
+  otherCharge: number;
   now?: Date;
 }) {
   const now = input.now ?? new Date();
@@ -407,6 +408,7 @@ export async function submitRetailerOffer(input: {
       discountType: input.discountType,
       discountValue: input.discountValue,
       deliveryCharge: input.deliveryCharge,
+      otherCharge: input.otherCharge,
     });
 
     let shouldReserve = false;
@@ -472,6 +474,7 @@ export async function submitRetailerOffer(input: {
         discountValue: input.discountValue.toFixed(2),
         discountAmount: totals.discountAmount.toFixed(2),
         deliveryCharge: totals.deliveryCharge.toFixed(2),
+        otherCharge: totals.otherCharge.toFixed(2),
         totalBid: totals.finalTotal.toFixed(2),
         reservationHeld: true,
         reservationState: "held",
@@ -514,10 +517,13 @@ export async function withdrawRetailerOffer(input: {
     const request = await tx.query.order.findFirst({
       where: eq(order.id, bid.subOrderId),
     });
-    if (!request?.broadcastExpiresAt || now >= request.broadcastExpiresAt) {
-      throw new Error("The offer window has closed.");
-    }
-    if (!inArrayValue(bid.status, ["available", "submitted"])) {
+    // A sent offer can be taken back until the buyer chooses, also after the
+    // time to send offers is over (client 2027-01-02).
+    if (
+      !request ||
+      !inArrayValue(request.status, ["matching_shop", "negotiating"]) ||
+      !inArrayValue(bid.status, ["available", "submitted"])
+    ) {
       throw new Error("This offer can no longer be withdrawn.");
     }
     await releaseOfferHold(tx, bid, now);
@@ -551,6 +557,7 @@ async function recalculateOffer(database: DatabaseClient, bid: any) {
     discountType: bid.discountType ?? "fixed",
     discountValue: Number(bid.discountValue ?? 0),
     deliveryCharge: Number(bid.deliveryCharge ?? 0),
+    otherCharge: Number(bid.otherCharge ?? 0),
   });
   for (const [index, line] of lines.entries()) {
     const cylinderSale = resolvedLines[index]!;
@@ -871,6 +878,7 @@ export async function acceptOpenOrderOffer(input: {
         subtotal: selected.itemSubtotal!,
         shippingCost: selected.deliveryCharge!,
         discount: selected.discountAmount!,
+        otherCharge: selected.otherCharge,
         total: selected.totalBid!,
         previousTotal: request.subtotal,
         confirmedSubtotal: selected.itemSubtotal!,

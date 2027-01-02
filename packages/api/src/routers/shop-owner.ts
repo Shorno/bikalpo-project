@@ -281,6 +281,7 @@ import {
   orderLineSaleType,
   orderLineSize,
   orderLineVariantLabel,
+  PRODUCT_CODE_RELATIONS,
 } from "./helpers/product-codes";
 
 const purchaseOrderStatusValues = [
@@ -9557,6 +9558,196 @@ const warehouseOrderQueries = {
 // Open Order Endpoints (Shop Owner bidding)
 // ────────────────────────────────────────────────────────────────
 
+/** A shop's open-order offers in full, without who the customer is. */
+async function loadShopOpenOrderOffers(shopId: string, where: SQL | undefined) {
+  const offers = await db
+    .select({
+      bidId: openOrderBid.id,
+      orderId: openOrderBid.subOrderId,
+      status: openOrderBid.status,
+      distanceKm: openOrderBid.distanceKm,
+      itemSubtotal: openOrderBid.itemSubtotal,
+      discountType: openOrderBid.discountType,
+      discountValue: openOrderBid.discountValue,
+      discountAmount: openOrderBid.discountAmount,
+      deliveryCharge: openOrderBid.deliveryCharge,
+      otherCharge: openOrderBid.otherCharge,
+      reservationHeld: openOrderBid.reservationHeld,
+      finalTotal: openOrderBid.totalBid,
+      priceFrozenAt: openOrderBid.priceFrozenAt,
+      reservationState: openOrderBid.reservationState,
+      submittedAt: openOrderBid.submittedAt,
+      createdAt: openOrderBid.createdAt,
+      orderNumber: order.orderNumber,
+      offerDeadline: order.broadcastExpiresAt,
+      selectionDeadline: order.selectionExpiresAt,
+      shippingCity: order.shippingCity,
+      shippingArea: order.shippingArea,
+    })
+    .from(openOrderBid)
+    .innerJoin(order, eq(order.id, openOrderBid.subOrderId))
+    .where(
+      and(eq(openOrderBid.shopId, shopId), where),
+    )
+    .orderBy(asc(order.broadcastExpiresAt), asc(openOrderBid.createdAt));
+
+  return Promise.all(
+    offers.map(async (offer) => {
+      const items = await db
+        .select({
+          id: orderItem.id,
+          productName: orderItem.productName,
+          productImage: orderItem.productImage,
+          productSize: orderItem.productSize,
+          quantity: orderItem.quantity,
+          cylinderSaleMode: orderItem.cylinderSaleMode,
+          referencePrice: openOrderBidItem.platformPrice,
+          currentStorePrice: inventory.retailPrice,
+          offerUnitPrice: openOrderBidItem.sellerPrice,
+          offerNewUnitPrice: openOrderBidItem.sellerNewPrice,
+          offerExchangeCreditAmount: openOrderBidItem.exchangeCreditAmount,
+          exchangeEnabled: productVariant.exchangeEnabled,
+          currentExchangeCreditAmount: productVariant.exchangeCreditAmount,
+          inventoryId: inventory.id,
+          availableQty: inventory.availableQty,
+        })
+        .from(openOrderBidItem)
+        .innerJoin(
+          orderItem,
+          eq(orderItem.id, openOrderBidItem.orderItemId),
+        )
+        .innerJoin(
+          inventory,
+          eq(inventory.id, openOrderBidItem.inventoryId),
+        )
+        .innerJoin(
+          productVariant,
+          eq(productVariant.id, inventory.variantId),
+        )
+        .where(eq(openOrderBidItem.bidId, offer.bidId))
+        .orderBy(asc(orderItem.id));
+      const stockRows = items.length
+        ? await db.query.inventory.findMany({
+            where: inArray(
+              inventory.id,
+              items.map((item) => item.inventoryId),
+            ),
+            columns: { id: true },
+            with: {
+              variant: {
+                columns: {
+                  brandId: true,
+                  exchangeEnabled: true,
+                  sourceVariantOptionId: true,
+                },
+                with: {
+                  sourceVariantOption: {
+                    columns: {
+                      skuCode: true,
+                      name: true,
+                      definition: true,
+                    },
+                  },
+                  product: {
+                    columns: { id: true },
+                    with: PRODUCT_CODE_RELATIONS,
+                  },
+                },
+              },
+            },
+          })
+        : [];
+      const variantByInventory = new Map(
+        stockRows.map((row) => [row.id, row.variant]),
+      );
+      return {
+        ...offer,
+        distanceKm: Number(offer.distanceKm ?? 0),
+        itemSubtotal:
+          offer.itemSubtotal == null ? null : Number(offer.itemSubtotal),
+        discountValue: Number(offer.discountValue ?? 0),
+        discountAmount: Number(offer.discountAmount ?? 0),
+        deliveryCharge: Number(offer.deliveryCharge ?? 0),
+        otherCharge: Number(offer.otherCharge),
+        finalTotal:
+          offer.finalTotal == null ? null : Number(offer.finalTotal),
+        offerDeadline: offer.offerDeadline?.toISOString() ?? null,
+        selectionDeadline: offer.selectionDeadline?.toISOString() ?? null,
+        priceFrozenAt: offer.priceFrozenAt?.toISOString() ?? null,
+        submittedAt: offer.submittedAt?.toISOString() ?? null,
+        customerArea: offer.shippingArea ?? offer.shippingCity,
+        items: items.map((item) => {
+          const currentStorePrice = Number(item.currentStorePrice ?? 0);
+          const offerUnitPrice =
+            item.offerUnitPrice == null
+              ? null
+              : Number(item.offerUnitPrice);
+          let selectionValid = true;
+          let liveCylinderSale: ReturnType<
+            typeof resolveRetailerCylinderSale
+          >;
+          try {
+            liveCylinderSale = resolveRetailerCylinderSale({
+              newUnitPrice: currentStorePrice,
+              exchangeEnabled: Boolean(item.exchangeEnabled),
+              exchangeCreditAmount: item.currentExchangeCreditAmount ?? "0",
+              requestedMode: item.cylinderSaleMode,
+              quantity: item.quantity,
+            });
+          } catch {
+            selectionValid = false;
+            liveCylinderSale = resolveRetailerCylinderSale({
+              newUnitPrice: currentStorePrice,
+              exchangeEnabled: false,
+              exchangeCreditAmount: "0",
+              requestedMode: "new",
+              quantity: item.quantity,
+            });
+          }
+          const resolvedPrice = resolveRetailerOfferLinePrice({
+            currentStorePrice: Number(liveCylinderSale.effectiveUnitPrice),
+            offerUnitPrice,
+            offerDeadline: offer.offerDeadline ?? new Date(0),
+            priceFrozenAt: offer.priceFrozenAt,
+          });
+          return {
+            ...item,
+            productCode: orderLineProductCode({
+              cylinderSaleMode: item.cylinderSaleMode,
+              variant: variantByInventory.get(item.inventoryId),
+              product: variantByInventory.get(item.inventoryId)?.product,
+            }),
+            /** What the shop has, with what this offer itself holds. */
+            stock:
+              Number(item.availableQty) +
+              (offer.reservationHeld ? item.quantity : 0),
+            referencePrice: Number(item.referencePrice),
+            currentStorePrice,
+            currentEffectivePrice: Number(
+              liveCylinderSale.effectiveUnitPrice,
+            ),
+            currentExchangeCreditAmount: Number(
+              liveCylinderSale.exchangeCreditAmount,
+            ),
+            offerNewUnitPrice:
+              item.offerNewUnitPrice == null
+                ? null
+                : Number(item.offerNewUnitPrice),
+            offerExchangeCreditAmount: Number(
+              item.offerExchangeCreditAmount ?? 0,
+            ),
+            offerUnitPrice,
+            retailerPrice: resolvedPrice.displayPrice,
+            priceSource: resolvedPrice.source,
+            selectionValid,
+            pricingUrl: `/shop/dashboard/pricing?inventoryId=${item.inventoryId}`,
+          };
+        }),
+      };
+    }),
+  );
+}
+
 const openOrderEndpoints = {
   /** Active requests and submitted offers, with no customer PII before acceptance. */
   getOpenOrderPool: permission("shop_open_orders", "view")
@@ -9584,151 +9775,34 @@ const openOrderEndpoints = {
         await reconcileOpenOrder(orderId);
       }
 
-      const offers = await db
-        .select({
-          bidId: openOrderBid.id,
-          orderId: openOrderBid.subOrderId,
-          status: openOrderBid.status,
-          distanceKm: openOrderBid.distanceKm,
-          itemSubtotal: openOrderBid.itemSubtotal,
-          discountType: openOrderBid.discountType,
-          discountValue: openOrderBid.discountValue,
-          discountAmount: openOrderBid.discountAmount,
-          deliveryCharge: openOrderBid.deliveryCharge,
-          finalTotal: openOrderBid.totalBid,
-          priceFrozenAt: openOrderBid.priceFrozenAt,
-          reservationState: openOrderBid.reservationState,
-          submittedAt: openOrderBid.submittedAt,
-          createdAt: openOrderBid.createdAt,
-          orderNumber: order.orderNumber,
-          referenceSubtotal: order.subtotal,
-          offerDeadline: order.broadcastExpiresAt,
-          selectionDeadline: order.selectionExpiresAt,
-          shippingCity: order.shippingCity,
-          shippingArea: order.shippingArea,
-        })
-        .from(openOrderBid)
-        .innerJoin(order, eq(order.id, openOrderBid.subOrderId))
-        .where(
-          and(
-            eq(openOrderBid.shopId, shopId),
-            inArray(openOrderBid.status, ["available", "submitted"]),
-            inArray(order.status, ["matching_shop", "negotiating"]),
-          ),
-        )
-        .orderBy(asc(order.broadcastExpiresAt), asc(openOrderBid.createdAt));
-
-      const pool = await Promise.all(
-        offers.map(async (offer) => {
-          const items = await db
-            .select({
-              id: orderItem.id,
-              productName: orderItem.productName,
-              productImage: orderItem.productImage,
-              productSize: orderItem.productSize,
-              quantity: orderItem.quantity,
-              cylinderSaleMode: orderItem.cylinderSaleMode,
-              referencePrice: openOrderBidItem.platformPrice,
-              currentStorePrice: inventory.retailPrice,
-              offerUnitPrice: openOrderBidItem.sellerPrice,
-              offerNewUnitPrice: openOrderBidItem.sellerNewPrice,
-              offerExchangeCreditAmount: openOrderBidItem.exchangeCreditAmount,
-              exchangeEnabled: productVariant.exchangeEnabled,
-              currentExchangeCreditAmount: productVariant.exchangeCreditAmount,
-              inventoryId: inventory.id,
-            })
-            .from(openOrderBidItem)
-            .innerJoin(
-              orderItem,
-              eq(orderItem.id, openOrderBidItem.orderItemId),
-            )
-            .innerJoin(
-              inventory,
-              eq(inventory.id, openOrderBidItem.inventoryId),
-            )
-            .innerJoin(
-              productVariant,
-              eq(productVariant.id, inventory.variantId),
-            )
-            .where(eq(openOrderBidItem.bidId, offer.bidId));
-          return {
-            ...offer,
-            distanceKm: Number(offer.distanceKm ?? 0),
-            referenceSubtotal: Number(offer.referenceSubtotal),
-            itemSubtotal:
-              offer.itemSubtotal == null ? null : Number(offer.itemSubtotal),
-            discountValue: Number(offer.discountValue ?? 0),
-            discountAmount: Number(offer.discountAmount ?? 0),
-            deliveryCharge: Number(offer.deliveryCharge ?? 0),
-            finalTotal:
-              offer.finalTotal == null ? null : Number(offer.finalTotal),
-            offerDeadline: offer.offerDeadline?.toISOString() ?? null,
-            selectionDeadline: offer.selectionDeadline?.toISOString() ?? null,
-            priceFrozenAt: offer.priceFrozenAt?.toISOString() ?? null,
-            submittedAt: offer.submittedAt?.toISOString() ?? null,
-            customerArea: offer.shippingArea ?? offer.shippingCity,
-            items: items.map((item) => {
-              const currentStorePrice = Number(item.currentStorePrice ?? 0);
-              const offerUnitPrice =
-                item.offerUnitPrice == null
-                  ? null
-                  : Number(item.offerUnitPrice);
-              let selectionValid = true;
-              let liveCylinderSale: ReturnType<
-                typeof resolveRetailerCylinderSale
-              >;
-              try {
-                liveCylinderSale = resolveRetailerCylinderSale({
-                  newUnitPrice: currentStorePrice,
-                  exchangeEnabled: Boolean(item.exchangeEnabled),
-                  exchangeCreditAmount: item.currentExchangeCreditAmount ?? "0",
-                  requestedMode: item.cylinderSaleMode,
-                  quantity: item.quantity,
-                });
-              } catch {
-                selectionValid = false;
-                liveCylinderSale = resolveRetailerCylinderSale({
-                  newUnitPrice: currentStorePrice,
-                  exchangeEnabled: false,
-                  exchangeCreditAmount: "0",
-                  requestedMode: "new",
-                  quantity: item.quantity,
-                });
-              }
-              const resolvedPrice = resolveRetailerOfferLinePrice({
-                currentStorePrice: Number(liveCylinderSale.effectiveUnitPrice),
-                offerUnitPrice,
-                offerDeadline: offer.offerDeadline ?? new Date(0),
-                priceFrozenAt: offer.priceFrozenAt,
-              });
-              return {
-                ...item,
-                referencePrice: Number(item.referencePrice),
-                currentStorePrice,
-                currentEffectivePrice: Number(
-                  liveCylinderSale.effectiveUnitPrice,
-                ),
-                currentExchangeCreditAmount: Number(
-                  liveCylinderSale.exchangeCreditAmount,
-                ),
-                offerNewUnitPrice:
-                  item.offerNewUnitPrice == null
-                    ? null
-                    : Number(item.offerNewUnitPrice),
-                offerExchangeCreditAmount: Number(
-                  item.offerExchangeCreditAmount ?? 0,
-                ),
-                offerUnitPrice,
-                retailerPrice: resolvedPrice.displayPrice,
-                priceSource: resolvedPrice.source,
-                selectionValid,
-                pricingUrl: `/shop/dashboard/pricing?inventoryId=${item.inventoryId}`,
-              };
-            }),
-          };
-        }),
+      const pool = await loadShopOpenOrderOffers(
+        shopId,
+        and(
+          inArray(openOrderBid.status, ["available", "submitted"]),
+          inArray(order.status, ["matching_shop", "negotiating"]),
+        ),
       );
       return { pool, activeCount: pool.length };
+    }),
+
+  /** One offer that left the active list, opened from the history. */
+  getOpenOrderOffer: permission("shop_open_orders", "view")
+    .route({
+      method: "GET",
+      path: "/shop-owner/open-orders/offers/{bidId}",
+      tags: ["Shop Owner", "Open Order"],
+      summary: "Get one open-order offer of the shop",
+    })
+    .input(z.object({ bidId: z.number().int().positive() }))
+    .handler(async ({ context, input }) => {
+      const [offer] = await loadShopOpenOrderOffers(
+        shopTenantId(context.session.user),
+        eq(openOrderBid.id, input.bidId),
+      );
+      if (!offer) {
+        throw new ORPCError("NOT_FOUND", { message: "Offer not found." });
+      }
+      return offer;
     }),
 
   getOpenOrderHistory: permission("shop_open_orders", "view")
@@ -9770,17 +9844,17 @@ const openOrderEndpoints = {
           finalTotal:
             entry.finalTotal == null ? null : Number(entry.finalTotal),
           outcome: entry.isWinner
-            ? "accepted"
+            ? ("accepted" as const)
             : entry.status === "released"
-              ? "withdrawn"
+              ? ("withdrawn" as const)
               : entry.status === "expired"
-                ? "expired"
-                : "not_selected",
+                ? ("expired" as const)
+                : ("not_selected" as const),
         })),
       };
     }),
 
-  /** Submit or revise discount and delivery; line prices always come from inventory. */
+  /** Submit or revise the discount and charges; line prices always come from inventory. */
   submitOffer: permission("shop_open_orders", "create")
     .route({
       method: "POST",
@@ -9794,6 +9868,8 @@ const openOrderEndpoints = {
         discountType: z.enum(["fixed", "percentage"]),
         discountValue: z.coerce.number().min(0),
         deliveryCharge: z.coerce.number().min(0),
+        /** Left out by pages opened before other charges existed. */
+        otherCharge: z.coerce.number().min(0).default(0),
       }),
     )
     .handler(async ({ context, input }) => {
@@ -9820,6 +9896,7 @@ const openOrderEndpoints = {
             itemSubtotal: Number(offer.itemSubtotal),
             discountAmount: Number(offer.discountAmount),
             deliveryCharge: Number(offer.deliveryCharge),
+            otherCharge: Number(offer.otherCharge),
             finalTotal: Number(offer.totalBid),
             submittedAt: offer.submittedAt?.toISOString() ?? null,
           },
@@ -9839,7 +9916,7 @@ const openOrderEndpoints = {
       method: "POST",
       path: "/shop-owner/open-orders/withdraw",
       tags: ["Shop Owner", "Open Order"],
-      summary: "Withdraw an open-order offer before the deadline",
+      summary: "Withdraw an open-order offer before the customer chooses",
     })
     .input(z.object({ bidId: z.number() }))
     .handler(async ({ context, input }) => {

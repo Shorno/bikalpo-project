@@ -1,0 +1,1 @@
+ALTER TABLE "open_order_bid" ADD COLUMN "other_charge" numeric(10, 2) DEFAULT '0' NOT NULL;

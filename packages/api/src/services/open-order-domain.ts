@@ -24,12 +24,14 @@ export interface CalculateOfferTotalsInput {
   discountType: OfferDiscountType;
   discountValue: number;
   deliveryCharge: number;
+  otherCharge: number;
 }
 
 export interface OfferTotals {
   itemSubtotal: number;
   discountAmount: number;
   deliveryCharge: number;
+  otherCharge: number;
   finalTotal: number;
 }
 
@@ -128,6 +130,9 @@ export function calculateOfferTotals(
   if (!Number.isFinite(input.deliveryCharge) || input.deliveryCharge < 0) {
     throw new Error("Delivery charge cannot be negative.");
   }
+  if (!Number.isFinite(input.otherCharge) || input.otherCharge < 0) {
+    throw new Error("Other charge cannot be negative.");
+  }
 
   const itemSubtotal = money(
     input.lines.reduce(
@@ -146,12 +151,16 @@ export function calculateOfferTotals(
     Math.min(itemSubtotal, Math.max(0, requestedDiscount)),
   );
   const deliveryCharge = money(input.deliveryCharge);
+  const otherCharge = money(input.otherCharge);
 
   return {
     itemSubtotal,
     discountAmount,
     deliveryCharge,
-    finalTotal: money(itemSubtotal - discountAmount + deliveryCharge),
+    otherCharge,
+    finalTotal: money(
+      itemSubtotal - discountAmount + deliveryCharge + otherCharge,
+    ),
   };
 }
 

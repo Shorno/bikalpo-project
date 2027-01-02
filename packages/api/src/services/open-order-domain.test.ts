@@ -103,11 +103,13 @@ test("fixed offer discounts produce a complete comparable total", () => {
       discountType: "fixed",
       discountValue: 30,
       deliveryCharge: 20,
+      otherCharge: 0,
     }),
     {
       itemSubtotal: 330,
       discountAmount: 30,
       deliveryCharge: 20,
+      otherCharge: 0,
       finalTotal: 320,
     },
   );
@@ -120,11 +122,13 @@ test("percentage discounts are rounded to currency precision", () => {
       discountType: "percentage",
       discountValue: 12.5,
       deliveryCharge: 15,
+      otherCharge: 0,
     }),
     {
       itemSubtotal: 299.97,
       discountAmount: 37.5,
       deliveryCharge: 15,
+      otherCharge: 0,
       finalTotal: 277.47,
     },
   );
@@ -138,6 +142,7 @@ test("offer totals reject invalid prices, discounts, and delivery charges", () =
         discountType: "fixed",
         discountValue: 0,
         deliveryCharge: 0,
+        otherCharge: 0,
       }),
     /positive retailer price/i,
   );
@@ -148,6 +153,7 @@ test("offer totals reject invalid prices, discounts, and delivery charges", () =
         discountType: "percentage",
         discountValue: 101,
         deliveryCharge: 0,
+        otherCharge: 0,
       }),
     /percentage/i,
   );
@@ -158,6 +164,7 @@ test("offer totals reject invalid prices, discounts, and delivery charges", () =
         discountType: "fixed",
         discountValue: 0,
         deliveryCharge: -1,
+        otherCharge: 0,
       }),
     /delivery/i,
   );
@@ -168,8 +175,26 @@ test("offer totals reject invalid prices, discounts, and delivery charges", () =
         discountType: "fixed",
         discountValue: 101,
         deliveryCharge: 0,
+        otherCharge: 0,
       }),
     /subtotal/i,
+  );
+});
+
+test("other charges are added to the offer total", () => {
+  const offer = {
+    lines: [{ quantity: 2, unitPrice: 100 }],
+    discountType: "fixed" as const,
+    discountValue: 20,
+    deliveryCharge: 30,
+  };
+  assert.equal(
+    calculateOfferTotals({ ...offer, otherCharge: 15.5 }).finalTotal,
+    225.5,
+  );
+  assert.throws(
+    () => calculateOfferTotals({ ...offer, otherCharge: -1 }),
+    /other charge/i,
   );
 });
 

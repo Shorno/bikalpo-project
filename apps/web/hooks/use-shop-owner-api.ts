@@ -1135,6 +1135,16 @@ export function useOpenOrderHistory() {
   );
 }
 
+/** One past offer, opened from the history. */
+export function useOpenOrderOffer(bidId: number | null) {
+  return useQuery(
+    orpc.shopOwner.getOpenOrderOffer.queryOptions({
+      input: { bidId: bidId ?? 0 },
+      enabled: bidId !== null,
+    }),
+  );
+}
+
 /** Submit a bid offer */
 export function useSubmitOffer() {
   const qc = useQueryClient();
@@ -1148,7 +1158,7 @@ export function useSubmitOffer() {
   });
 }
 
-/** Withdraw an offer before the shared deadline. */
+/** Withdraw an offer until the customer chooses. */
 export function useWithdrawOpenOrder() {
   const qc = useQueryClient();
   return useMutation({
