@@ -127,7 +127,7 @@ export function OrderDetailView({
             <p className="mt-0.5 text-sm text-blue-100">
               {isPickup
                 ? "Tell the shop this code only after you have your order."
-                : "Tell the rider this code only after you have your order."}
+                : "Tell the shop or the delivery man this code only after you have your order."}
             </p>
           </div>
           <p className="shrink-0 font-mono text-3xl font-bold tracking-widest">

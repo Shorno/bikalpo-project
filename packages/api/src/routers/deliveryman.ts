@@ -20,6 +20,7 @@ import { adminProcedure, deliverymanProcedure, fulfillmentManagerProcedure, prot
 import { recordHandoverPayment } from "../services/handover-payment";
 import { bookPaymentTakenBySeller } from "../services/order-purchase-accounting";
 import { bookOrderPayment } from "../services/order-sale-accounting";
+import { hideHandoverCodes } from "./helpers/handover-code";
 import { markOrderCartonsDispatched } from "./helpers/b2b-inventory-movement";
 import {
     fulfillmentGroupOwnerCondition,
@@ -304,7 +305,7 @@ export const deliverymanRouter = {
                 });
 
                 return {
-                    groups: groups.map((group) => ({
+                    groups: hideHandoverCodes(groups).map((group) => ({
                         ...group,
                         invoices: group.invoices.map((entry) => ({
                             ...entry,
@@ -507,7 +508,7 @@ export const deliverymanRouter = {
             return {
                 group: {
                     ...group,
-                    invoices: group.invoices.map((entry) => ({
+                    invoices: hideHandoverCodes(group.invoices).map((entry) => ({
                         ...entry,
                         invoice: {
                             ...entry.invoice,
@@ -571,14 +572,15 @@ export const deliverymanRouter = {
                 const orderIdsToUpdate = new Set<number>();
 
                 for (const groupInv of group.invoices) {
-                    await tx.update(deliveryGroupInvoice).set({ deliveryOtp: generateOtp() }).where(eq(deliveryGroupInvoice.id, groupInv.id));
                     await tx.update(invoice).set({ deliveryStatus: "out_for_delivery" }).where(eq(invoice.id, groupInv.invoiceId));
 
                     // Resolve orderId from the invoice
                     const inv = await tx.query.invoice.findFirst({
                         where: eq(invoice.id, groupInv.invoiceId),
-                        columns: { orderId: true },
+                        columns: { orderId: true, completionOtp: true },
                     });
+                    // A retailer's customer has had the code since the invoice.
+                    await tx.update(deliveryGroupInvoice).set({ deliveryOtp: inv?.completionOtp ?? generateOtp() }).where(eq(deliveryGroupInvoice.id, groupInv.id));
                     if (inv?.orderId) orderIdsToUpdate.add(inv.orderId);
                 }
 
@@ -1149,7 +1151,7 @@ export const deliverymanRouter = {
                 orderBy: [desc(invoice.createdAt)],
             });
 
-            return { invoices };
+            return { invoices: hideHandoverCodes(invoices) };
         }),
 
     /**
@@ -1593,7 +1595,7 @@ export const deliverymanRouter = {
                 orderBy: [desc(deliveryGroup.createdAt)],
             });
 
-            return { groups };
+            return { groups: hideHandoverCodes(groups) };
         }),
 
     // ==================== ADMIN PROCEDURES ====================
@@ -1656,7 +1658,7 @@ export const deliverymanRouter = {
                 orderBy: [desc(deliveryGroup.createdAt)],
             });
 
-            return { groups };
+            return { groups: hideHandoverCodes(groups) };
         }),
 
     /**
@@ -1716,7 +1718,7 @@ export const deliverymanRouter = {
                 });
             }
 
-            return { group };
+            return { group: hideHandoverCodes(group) };
         }),
 
     /**

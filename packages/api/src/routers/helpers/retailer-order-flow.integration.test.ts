@@ -77,6 +77,11 @@ test(
     } = stockModule;
 
     const suffix = randomUUID();
+    /** The code on the customer's order page. */
+    const codeOf = async (invoiceId: number) =>
+      (
+        await db.query.invoice.findFirst({ where: eq(invoice.id, invoiceId) })
+      )?.completionOtp;
     const consumerId = `retailer-flow-consumer-${suffix}`;
         const secondConsumerId = `retailer-flow-consumer-2-${suffix}`;
     const pickupConsumerId = `retailer-flow-pickup-consumer-${suffix}`;
@@ -494,6 +499,7 @@ test(
             assert.equal(activeLinks.length, 2);
             const activeLink = activeLinks[0];
       assert.ok(activeLink?.deliveryOtp);
+      assert.equal(activeLink.deliveryOtp, await codeOf(activeLink.invoiceId));
       await assert.rejects(
         invokeProcedure(deliverymanRouter.markDelivered, riderContext, {
           deliveryInvoiceId: activeLink.id,
@@ -580,8 +586,10 @@ test(
       });
       assert.equal(pickupInvoice.invoice.fulfillmentMode, "self_pickup");
       assert.equal(pickupInvoice.invoice.deliveryCharge, "0.00");
-      assert.equal(pickupInvoice.completionOtp?.length, 4);
-      const pickupOtp = pickupInvoice.completionOtp;
+      // The shop is never told the code; the customer has it.
+      assert.equal(pickupInvoice.completionOtp, null);
+      const pickupOtp = await codeOf(pickupInvoice.invoice.id);
+      assert.equal(pickupOtp?.length, 4);
       assert.ok(pickupOtp);
       assert.equal(
         (
@@ -697,7 +705,7 @@ test(
         shopContext,
         {
           invoiceId: exchangeInvoice.invoice.id,
-          otp: exchangeInvoice.completionOtp,
+          otp: await codeOf(exchangeInvoice.invoice.id),
           acceptedReturns: [
             { orderItemId: exchangeOrderItem!.id, quantity: 1 },
           ],
@@ -764,7 +772,7 @@ test(
         shopContext,
         {
           invoiceId: unpaidEmptyInvoice.invoice.id,
-          otp: unpaidEmptyInvoice.completionOtp,
+          otp: await codeOf(unpaidEmptyInvoice.invoice.id),
           acceptedReturns: [
             { orderItemId: unpaidEmptyOrder!.items[0]!.id, quantity: 0 },
           ],

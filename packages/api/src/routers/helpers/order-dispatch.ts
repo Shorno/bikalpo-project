@@ -359,8 +359,11 @@ export async function applyFulfillmentMode(
 	}
 
 	const persistedMode = input.persistedMode ?? input.fulfillmentMode;
-	const completionOtp =
-		input.fulfillmentMode === "self_pickup"
+	// A retailer's own delivery is finished with the customer's code too
+	// (client 2027-01-02); only a shop's invoice is an "internal_delivery".
+	const needsCode =
+		persistedMode === "self_pickup" || persistedMode === "internal_delivery";
+	const completionOtp = needsCode
 			? input.existingFulfillmentMode === persistedMode &&
 				input.existingCompletionOtp
 				? input.existingCompletionOtp
@@ -372,8 +375,7 @@ export async function applyFulfillmentMode(
 		.set({
 			fulfillmentMode: persistedMode,
 			completionOtp,
-			completionOtpGeneratedAt:
-				input.fulfillmentMode === "self_pickup" ? new Date() : null,
+			completionOtpGeneratedAt: needsCode ? new Date() : null,
 			completionOtpVerifiedAt: null,
 			deliveryStatus:
 				input.fulfillmentMode === "self_pickup" ? "pending" : "not_assigned",

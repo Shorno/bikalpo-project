@@ -85,12 +85,13 @@ export function Notice({
 
 /**
  * An invoice still out, with Order Complete and Cancel Invoice (client
- * 2026-12-18). A self pickup takes the customer's code first.
+ * 2026-12-18). A self pickup, and any invoice of a retailer (client
+ * 2027-01-02), takes the customer's code first.
  */
 export function InvoiceHandoverRow({
   invoiceNumber,
   detail,
-  pickup,
+  needsCode,
   code,
   onCodeChange,
   completing,
@@ -103,7 +104,7 @@ export function InvoiceHandoverRow({
 }: {
   invoiceNumber: string;
   detail: ReactNode;
-  pickup: boolean;
+  needsCode: boolean;
   code: string;
   onCodeChange: (code: string) => void;
   completing: boolean;
@@ -130,7 +131,7 @@ export function InvoiceHandoverRow({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {children}
-        {pickup ? (
+        {needsCode ? (
           <input
             inputMode="numeric"
             autoComplete="off"
@@ -140,14 +141,14 @@ export function InvoiceHandoverRow({
               onCodeChange(event.target.value.replace(/\D/g, "").slice(0, 4))
             }
             placeholder="0000"
-            aria-label={`Pickup code of ${invoiceNumber}`}
+            aria-label={`Customer's code for ${invoiceNumber}`}
             className="h-9 w-24 rounded-lg border bg-background px-2 text-center font-mono tracking-widest outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         ) : null}
         <Button
           size="sm"
           className="gap-1.5 bg-emerald-600 hover:bg-emerald-700"
-          disabled={disabled || !!waitsFor || (pickup && code.length !== 4)}
+          disabled={disabled || !!waitsFor || (needsCode && code.length !== 4)}
           title={waitsFor}
           onClick={onComplete}
         >

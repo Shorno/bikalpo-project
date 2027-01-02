@@ -115,11 +115,14 @@ async function closeDeliveryLink(
 
 /**
  * Order Complete for an internal-delivery invoice: delivered, as the rider
- * would mark it. A self-pickup invoice still needs the customer's code.
+ * would mark it. A retailer types the code the customer tells it (client
+ * 2027-01-02). A self-pickup invoice has its own check.
  */
 export type CompleteInvoiceInput = {
   owner: InvoiceOwner;
   invoiceId: number;
+  /** Retailer only: the customer's delivery code. */
+  otp?: string;
   /** Retailer only: the Exchange empties taken back at the handoff. */
   handoff?: RetailerCylinderHandoffInput;
 };
@@ -147,6 +150,12 @@ export async function completeInvoiceByOwnerTx(
     }
 
     const retailer = input.owner.kind === "shop";
+    // No code: the invoice was made while the version with codes went live.
+    if (retailer && row.completionOtp && row.completionOtp !== input.otp) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "The code does not match. Ask the customer for it again.",
+      });
+    }
     // A consumer handoff settles Exchange empties and consumes the shop's
     // reserved stock, as the rider's delivery and the pickup do.
     if (retailer) {
@@ -163,6 +172,7 @@ export async function completeInvoiceByOwnerTx(
       .set({
         deliveryStatus: "delivered",
         deliveredAt: new Date(),
+        ...(retailer ? { completionOtpVerifiedAt: new Date() } : {}),
       })
       .where(eq(invoice.id, row.id));
     const sync = await syncOrderFromDeliveredInvoice(tx, row.id, {

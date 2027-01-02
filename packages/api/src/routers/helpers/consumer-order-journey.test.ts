@@ -473,3 +473,23 @@ test("a pickup chosen at checkout is a pickup before its invoice", () => {
   assert.equal(journey.phase, "placed");
   assert.deepEqual(stepKeys(journey), WITHOUT_TRIP);
 });
+
+test("a shop's own delivery shows its code until the order is over", () => {
+  const codeWhen = (status: string, deliveryStatus: string) =>
+    buildConsumerOrderJourney({
+      order: { status, createdAt: placedAt },
+      invoices: [
+        {
+          id: 11,
+          invoiceNumber: "INV-2026-0011",
+          createdAt: placedAt,
+          deliveryStatus,
+          fulfillmentMode: "internal_delivery",
+          completionOtp: "4821",
+        },
+      ],
+    }).delivery.otp;
+  assert.equal(codeWhen("invoiced", "not_assigned"), "4821");
+  assert.equal(codeWhen("delivered", "delivered"), null);
+  assert.equal(codeWhen("returned", "returned"), null);
+});

@@ -156,7 +156,9 @@ export function OwnerOrderDetail({
   beforePayment,
   besidePayment,
   actions,
+  invoiceAction,
   moreActions,
+  summaries = true,
 }: {
   listHref: string;
   order: OwnerOrder;
@@ -179,7 +181,15 @@ export function OwnerOrderDetail({
   besidePayment?: ReactNode;
   /** The next step, before Invoice and Call. */
   actions?: ReactNode;
+  /** Takes the place of the Invoice button; null leaves it out. */
+  invoiceAction?: ReactNode;
+  /** After Call. */
   moreActions?: ReactNode;
+  /**
+   * The Payment Summary and the Order Invoice List. A retailer's order page
+   * has neither (client 2027-01-02).
+   */
+  summaries?: boolean;
 }) {
   const isMobile = useIsMobile();
   // Only what the seller typed; an empty cell shows the blurred stock hint.
@@ -607,21 +617,27 @@ export function OwnerOrderDetail({
       {beforePayment}
 
       {/* Payment Summary under the totals column. */}
-      <div className={cn("grid gap-4", summaryGrid)}>
-        {besidePayment ?? <div aria-hidden="true" className="max-md:hidden" />}
-        <Panel title="Payment Summary">
-          <dl className="space-y-1 text-sm">
-            <Amount label="Total Value" value={payment.total} />
-            <Amount label="Paid Amount" value={payment.paid} />
-            <Amount
-              label="Due Amount"
-              value={payment.due}
-              emphasis={payment.due > 0}
-            />
-            <Amount label="Return Amount" value={payment.returned} total />
-          </dl>
-        </Panel>
-      </div>
+      {summaries ? (
+        <div className={cn("grid gap-4", summaryGrid)}>
+          {besidePayment ?? (
+            <div aria-hidden="true" className="max-md:hidden" />
+          )}
+          <Panel title="Payment Summary">
+            <dl className="space-y-1 text-sm">
+              <Amount label="Total Value" value={payment.total} />
+              <Amount label="Paid Amount" value={payment.paid} />
+              <Amount
+                label="Due Amount"
+                value={payment.due}
+                emphasis={payment.due > 0}
+              />
+              <Amount label="Return Amount" value={payment.returned} total />
+            </dl>
+          </Panel>
+        </div>
+      ) : (
+        besidePayment
+      )}
 
       <section
         aria-label="Actions"
@@ -665,23 +681,27 @@ export function OwnerOrderDetail({
           </Button>
         ) : null}
         {actions}
-        <Button
-          variant="outline"
-          className={ACTION_BUTTON}
-          disabled={purchase.invoices.length === 0}
-          onClick={() => {
-            if (purchase.invoices.length === 1) {
-              setViewInvoiceId(purchase.invoices[0].id);
-              return;
-            }
-            document
-              .getElementById("order-invoices")
-              ?.scrollIntoView({ behavior: "smooth", block: "start" });
-          }}
-        >
-          <FileText className="size-4" />
-          Invoice
-        </Button>
+        {invoiceAction === undefined ? (
+          <Button
+            variant="outline"
+            className={ACTION_BUTTON}
+            disabled={purchase.invoices.length === 0}
+            onClick={() => {
+              if (purchase.invoices.length === 1) {
+                setViewInvoiceId(purchase.invoices[0].id);
+                return;
+              }
+              document
+                .getElementById("order-invoices")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          >
+            <FileText className="size-4" />
+            Invoice
+          </Button>
+        ) : (
+          invoiceAction
+        )}
         {order.customerPhone ? (
           <Button asChild variant="outline" className={ACTION_BUTTON}>
             <a href={`tel:${order.customerPhone}`}>
@@ -693,7 +713,7 @@ export function OwnerOrderDetail({
         {moreActions}
       </section>
 
-      {purchase.invoices.length > 0 ? (
+      {summaries && purchase.invoices.length > 0 ? (
         <Panel title="Order Invoice List" flush id="order-invoices">
           <Table className={isMobile ? "text-xs" : undefined}>
             <TableHeader>

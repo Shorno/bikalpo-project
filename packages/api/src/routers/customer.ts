@@ -7801,8 +7801,10 @@ type OpenOrderToReorder = Pick<
  * had made its own goes back to the catalog's product.
  */
 async function loadOpenOrderReorders(requests: OpenOrderToReorder[]) {
+  // Refused, or cancelled by the shop after it had accepted.
   const isRejected = (request: OpenOrderToReorder) =>
-    request.status === "cancelled" && request.cancelKind === "rejected";
+    request.status === "cancelled" &&
+    ["rejected", "cancel_order"].includes(request.cancelKind ?? "");
   const again = requests.filter(
     (request) =>
       request.status === "delivered" ||

@@ -155,7 +155,7 @@ function DeliveryDetail({ delivery }: { delivery: DeliveryOrder }) {
           outcome(`${invoice.invoiceNumber} is picked up`),
         )
       : complete.mutate(
-          { invoiceId: invoice.id, ...handoff },
+          { invoiceId: invoice.id, otp: code, ...handoff },
           outcome(`${invoice.invoiceNumber} is delivered`),
         );
 
@@ -368,12 +368,12 @@ function DeliveryDetail({ delivery }: { delivery: DeliveryOrder }) {
               invoiceNumber={invoice.invoiceNumber}
               detail={`${
                 pickup
-                  ? "Self Pickup: ask the customer for the pickup code"
+                  ? "Self Pickup"
                   : deliveryman
                     ? `${deliveryman.name} · Internal Delivery`
                     : deliveryModeLabel(invoice.fulfillmentMode)
-              } · ${money(invoice.charges.grandTotal)}`}
-              pickup={pickup}
+              } · ${money(invoice.charges.grandTotal)} · Ask the customer for the code`}
+              needsCode
               code={code}
               onCodeChange={setCode}
               completing={completing}
@@ -386,7 +386,7 @@ function DeliveryDetail({ delivery }: { delivery: DeliveryOrder }) {
               onView={() => setViewing(true)}
               onComplete={() =>
                 // A code is confirmation enough, unless empties come back.
-                pickup && delivery.empties.length === 0
+                delivery.empties.length === 0
                   ? handOver({ acceptedReturns: [], handoffBalancePaid: false })
                   : setDialog("complete")
               }

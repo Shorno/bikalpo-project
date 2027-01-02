@@ -887,7 +887,7 @@ export function InvoicingDetail({ orderId }: { orderId: number }) {
                         ? "Internal Delivery"
                         : "No delivery mode yet"
                   } · ${formatMoney(Number(openInvoice.grandTotal))}`}
-                  pickup={pickup}
+                  needsCode={pickup}
                   code={otp}
                   onCodeChange={(code) =>
                     setOtps((current) => ({

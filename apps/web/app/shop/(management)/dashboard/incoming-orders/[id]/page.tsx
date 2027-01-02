@@ -5,7 +5,7 @@ import {
   type ShopPermissionAction,
   type ShopPermissionResource,
 } from "@bikalpo-project/auth/shop-permissions";
-import { FileText, Loader2, Truck } from "lucide-react";
+import { CheckCircle2, FileText, Loader2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { toast } from "sonner";
@@ -35,24 +35,31 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   useAcceptIncomingOrder,
+  useCancelIncomingOrder,
+  useCompleteIncomingInvoice,
   useCreateIncomingOrderInvoice,
+  useDeliveryOrder,
   useIncomingOrderDetail,
   useRejectIncomingOrder,
+  useVerifyIncomingSelfPickup,
 } from "@/hooks/use-shop-owner-api";
 import { useShopMyAccess } from "@/hooks/use-shop-staff-api";
 import { cn } from "@/lib/utils";
+import {
+  CompleteDeliveryDialog,
+  type DeliveryHandoff,
+} from "../../delivery/_components/complete-delivery-dialog";
 
 const LIST_HREF = "/dashboard/incoming-orders";
-/** On a phone the main step takes a row. */
-const WIDE_ACTION = cn(ACTION_BUTTON, "max-sm:basis-full");
 
 /**
- * A consumer's order to the shop: accept or reject it as placed, then make
- * its one invoice here. Quantities and charges stay as the consumer ordered.
- * There is no separate invoicing page (client 2026-12-21); the invoice is
- * delivered from the Delivery page.
+ * A consumer's order to the shop, one step at a time (client 2027-01-02):
+ * Accept or Reject, then Invoicing or Cancel, then the customer's code, which
+ * turns Invoice into Submit and completes the order. Quantities and charges
+ * stay as the consumer ordered. A delivery man is sent from the Delivery page.
  */
 export default function IncomingOrderDetailPage({
   params,
@@ -65,9 +72,22 @@ export default function IncomingOrderDetailPage({
   const access = useShopMyAccess();
   const accept = useAcceptIncomingOrder();
   const reject = useRejectIncomingOrder();
+  const cancel = useCancelIncomingOrder();
   const createInvoice = useCreateIncomingOrderInvoice();
-  // The note typed beside the order, kept while Reject asks to confirm.
-  const [rejecting, setRejecting] = useState<{ note?: string } | null>(null);
+  const complete = useCompleteIncomingInvoice();
+  const verifyPickup = useVerifyIncomingSelfPickup();
+  // What the handover needs: the empties an Exchange order brings back.
+  const delivery = useDeliveryOrder(
+    orderId,
+    (query.data?.order.invoices.length ?? 0) > 0,
+  );
+  // The note typed beside the order is kept while Reject asks to confirm.
+  const [ending, setEnding] = useState<{
+    kind: "reject" | "cancel";
+    note?: string;
+  } | null>(null);
+  const [code, setCode] = useState("");
+  const [countingEmpties, setCountingEmpties] = useState(false);
   // Until the retailer picks one, what the consumer chose at checkout.
   const [pickedMode, setPickedMode] = useState<DeliveryOption | null>(null);
   const [note, setNote] = useState("");
@@ -103,6 +123,15 @@ export default function IncomingOrderDetailPage({
     pickedMode ??
     (wantsPickup && pickupAvailable ? "self_pickup" : "internal_delivery");
   const reviewing = accept.isPending || reject.isPending;
+  // The customer's code ends the order, whoever brings it.
+  const handover =
+    invoice &&
+    !finished &&
+    invoice.fulfillmentMode &&
+    can("shop_delivery_management", "update")
+      ? delivery.data
+      : undefined;
+  const completing = complete.isPending || verifyPickup.isPending;
   const receivesBy = invoice?.fulfillmentMode
     ? invoice.fulfillmentMode === "self_pickup"
     : wantsPickup;
@@ -125,6 +154,31 @@ export default function IncomingOrderDetailPage({
       },
     );
 
+  const handOver = (handoff: DeliveryHandoff) => {
+    if (!invoice) return;
+    const input = { invoiceId: invoice.id, otp: code, ...handoff };
+    const outcome = {
+      onSuccess: () => {
+        setCountingEmpties(false);
+        setCode("");
+        toast.success(`Order ${order.orderNumber} is complete`);
+      },
+      onError: failed,
+    };
+    if (invoice.fulfillmentMode === "self_pickup") {
+      verifyPickup.mutate(input, outcome);
+    } else {
+      complete.mutate(input, outcome);
+    }
+  };
+  const submitCode = () => {
+    if (handover && handover.empties.length > 0) {
+      setCountingEmpties(true);
+    } else {
+      handOver({ acceptedReturns: [], handoffBalancePaid: false });
+    }
+  };
+
   return (
     <>
       <OwnerOrderDetail
@@ -138,7 +192,19 @@ export default function IncomingOrderDetailPage({
         facts={[
           {
             label: "Receives By",
-            value: receivesBy ? "Self Pickup" : "Delivery",
+            value:
+              invoice && can("shop_delivery_management", "view") ? (
+                <Link
+                  href={`/dashboard/delivery/${order.id}`}
+                  className="text-primary underline-offset-4 hover:underline"
+                >
+                  {receivesBy ? "Self Pickup" : "Delivery"}
+                </Link>
+              ) : receivesBy ? (
+                "Self Pickup"
+              ) : (
+                "Delivery"
+              ),
           },
           {
             label: "Address",
@@ -164,7 +230,7 @@ export default function IncomingOrderDetailPage({
         }
         onReject={
           can("shop_incoming_orders", "update")
-            ? (approvalNote) => setRejecting({ note: approvalNote })
+            ? (note) => setEnding({ kind: "reject", note })
             : undefined
         }
         waiveDelivery={invoicing && mode === "self_pickup"}
@@ -196,11 +262,12 @@ export default function IncomingOrderDetailPage({
             />
           ) : undefined
         }
+        summaries={false}
         actions={
-          <>
-            {invoicing ? (
+          invoicing ? (
+            <>
               <Button
-                className={WIDE_ACTION}
+                className={ACTION_BUTTON}
                 disabled={createInvoice.isPending || uploading}
                 onClick={generateInvoice}
               >
@@ -209,32 +276,64 @@ export default function IncomingOrderDetailPage({
                 ) : (
                   <FileText className="size-4" />
                 )}
-                Generate Invoice
+                Invoicing
               </Button>
-            ) : null}
-            {invoice && can("shop_delivery_management", "view") ? (
               <Button
-                asChild
-                variant={finished ? "outline" : "default"}
-                className={finished ? ACTION_BUTTON : WIDE_ACTION}
+                variant="outline"
+                className={cn(ACTION_BUTTON, "text-red-700 hover:text-red-800")}
+                disabled={createInvoice.isPending || cancel.isPending}
+                onClick={() => setEnding({ kind: "cancel" })}
               >
-                <Link href={`/dashboard/delivery/${order.id}`}>
-                  <Truck className="size-4" />
-                  Delivery
-                </Link>
+                <XCircle className="size-4" />
+                Cancel
               </Button>
-            ) : null}
-          </>
+            </>
+          ) : null
+        }
+        invoiceAction={
+          !invoice ? null : handover && code ? (
+            <Button
+              className={ACTION_BUTTON}
+              disabled={code.length !== 4 || completing}
+              onClick={submitCode}
+            >
+              {completing ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="size-4" />
+              )}
+              Submit
+            </Button>
+          ) : undefined
+        }
+        moreActions={
+          handover ? (
+            <Input
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={4}
+              value={code}
+              disabled={completing}
+              onChange={(event) =>
+                setCode(event.target.value.replace(/\D/g, "").slice(0, 4))
+              }
+              placeholder="OTP"
+              aria-label="Customer's OTP"
+              className="h-9 w-24 text-center tabular-nums max-sm:flex-1"
+            />
+          ) : null
         }
       />
 
       <AlertDialog
-        open={rejecting !== null}
-        onOpenChange={(open) => !open && setRejecting(null)}
+        open={ending !== null}
+        onOpenChange={(open) => !open && setEnding(null)}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Reject this order?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {ending?.kind === "cancel" ? "Cancel" : "Reject"} this order?
+            </AlertDialogTitle>
             <AlertDialogDescription>
               The products set aside for it go back to your stock. This cannot
               be undone.
@@ -243,21 +342,41 @@ export default function IncomingOrderDetailPage({
           <AlertDialogFooter>
             <AlertDialogCancel>Keep order</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() =>
+              onClick={() => {
+                if (ending?.kind === "cancel") {
+                  cancel.mutate(
+                    { orderId },
+                    {
+                      onSuccess: () =>
+                        toast.success(`Order ${order.orderNumber} cancelled`),
+                      onError: failed,
+                    },
+                  );
+                  return;
+                }
                 reject.mutate(
-                  { orderId, approvalNote: rejecting?.note },
+                  { orderId, approvalNote: ending?.note },
                   {
                     onSuccess: (result) => toast.success(result.message),
                     onError: failed,
                   },
-                )
-              }
+                );
+              }}
             >
-              Reject order
+              {ending?.kind === "cancel" ? "Cancel" : "Reject"} order
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {countingEmpties && handover ? (
+        <CompleteDeliveryDialog
+          delivery={handover}
+          pending={completing}
+          onClose={() => setCountingEmpties(false)}
+          onConfirm={handOver}
+        />
+      ) : null}
     </>
   );
 }

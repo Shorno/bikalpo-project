@@ -881,6 +881,16 @@ export function useRejectIncomingOrder() {
   );
 }
 
+/** The shop calls off an order it accepted but has not invoiced. */
+export function useCancelIncomingOrder() {
+  const queryClient = useQueryClient();
+  return useMutation(
+    orpc.shopOwner.cancelIncomingOrder.mutationOptions({
+      onSuccess: () => invalidateIncomingOrderQueries(queryClient),
+    }),
+  );
+}
+
 export function useCreateIncomingOrderInvoice() {
   const queryClient = useQueryClient();
   return useMutation(
@@ -986,11 +996,11 @@ export function useDeliveryOrders(
   );
 }
 
-export function useDeliveryOrder(orderId: number) {
+export function useDeliveryOrder(orderId: number, enabled = true) {
   return useQuery(
     orpc.shopOwner.getDeliveryOrder.queryOptions({
       input: { orderId },
-      enabled: Number.isFinite(orderId),
+      enabled: enabled && Number.isFinite(orderId),
       staleTime: 1000 * 15,
     }),
   );

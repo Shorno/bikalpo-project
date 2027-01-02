@@ -463,7 +463,7 @@ async function consumerOrders({ shopId, consumerId }: Ids) {
     await shop.shopOwner.createIncomingOrderInvoice({ orderId: placed.id, fulfillmentMode: "delivery" });
     if (index % 4 === 2) continue;
     const bill = await db.query.invoice.findFirst({ where: eq(invoice.orderId, placed.id) });
-    await shop.shopOwner.completeIncomingInvoice({ invoiceId: bill!.id, handoffBalancePaid: true, handoffPaymentMethod: "cash" });
+    await shop.shopOwner.completeIncomingInvoice({ invoiceId: bill!.id, otp: bill!.completionOtp!, handoffBalancePaid: true, handoffPaymentMethod: "cash" });
   }
   step("8 consumer orders: pending, accepted, invoiced, delivered");
 }

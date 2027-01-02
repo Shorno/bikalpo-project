@@ -233,6 +233,7 @@ import {
   getRetailerHandoffOtps,
   getRetailerOrderDisplayStatus,
 } from "./helpers/retailer-delivery-handoff";
+import { hideHandoverCodes } from "./helpers/handover-code";
 import { createRetailerDispatchInvoiceForOrder } from "./helpers/retailer-dispatch";
 import {
   createRetailerOrderStockWriter,
@@ -7473,7 +7474,7 @@ const incomingOrderQueries = {
             orderData: detail,
             approvedSubtotal: Number(detail.subtotal),
           }).chargeEntries,
-          invoices: orderInvoices,
+          invoices: hideHandoverCodes(orderInvoices),
         },
       };
     }),
@@ -7605,9 +7606,18 @@ const incomingOrderQueries = {
           throw error;
         }
 
+        // The offer it used is free again, as when the order is rejected.
+        await tx
+          .delete(retailerOfferApplication)
+          .where(eq(retailerOfferApplication.orderId, existingOrder.id));
         const cancelled = await tx
           .update(order)
-          .set({ status: "cancelled", cancelledAt: new Date() })
+          .set({
+            status: "cancelled",
+            cancelledAt: new Date(),
+            cancelKind: "cancel_order",
+            dueAmount: "0.00",
+          })
           .where(
             and(
               eq(order.id, input.orderId),
@@ -7645,13 +7655,15 @@ const incomingOrderQueries = {
       }),
     )
     .handler(async ({ context, input }) => {
-      return createRetailerDispatchInvoiceForOrder({
+      const result = await createRetailerDispatchInvoiceForOrder({
         shopId: shopTenantId(context.session.user),
         orderId: input.orderId,
         fulfillmentMode: input.fulfillmentMode,
         note: input.note,
         proofs: input.proofs,
       });
+      // The customer gets the code, never the shop.
+      return hideHandoverCodes(result);
     }),
 
   configureIncomingOrderFulfillment: permission(
@@ -7681,7 +7693,6 @@ const incomingOrderQueries = {
         invoiceId: result.invoice.id,
         invoiceNumber: result.invoice.invoiceNumber,
         fulfillmentMode: input.fulfillmentMode,
-        completionOtp: result.completionOtp,
         message:
           input.fulfillmentMode === "self_pickup"
             ? "Self pickup is ready. Ask the consumer for their pickup code at handover."
@@ -7691,8 +7702,9 @@ const incomingOrderQueries = {
 
   /**
    * Order Complete by the retailer, no rider (client 2026-12-18): a delivery
-   * invoice is handed over and paid, with any Exchange empties taken back.
-   * Self pickup keeps its code (verifyIncomingSelfPickup).
+   * invoice is handed over against the customer's code (client 2027-01-02),
+   * with any Exchange empties taken back. Self pickup has its own check
+   * (verifyIncomingSelfPickup).
    */
   completeIncomingInvoice: permission("shop_delivery_management", "update")
     .route({
@@ -7704,6 +7716,7 @@ const incomingOrderQueries = {
     .input(
       z.object({
         invoiceId: z.number().int().positive(),
+        otp: z.string().trim().max(4).optional(),
         acceptedReturns: z
           .array(
             z.object({
@@ -7721,6 +7734,7 @@ const incomingOrderQueries = {
       completeInvoiceByOwner({
         owner: { kind: "shop", id: shopTenantId(context.session.user) },
         invoiceId: input.invoiceId,
+        otp: input.otp,
         handoff: {
           acceptedReturns: input.acceptedReturns,
           handoffBalancePaid: input.handoffBalancePaid,
@@ -8140,7 +8154,7 @@ const incomingOrderQueries = {
           .filter((id): id is string => Boolean(id)),
       );
       return {
-        groups,
+        groups: hideHandoverCodes(groups),
         deliverymen: riders.map((entry) => ({
           ...entry,
           hasActiveGroup: busyIds.has(entry.id),

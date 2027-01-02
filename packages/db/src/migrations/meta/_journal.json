@@ -43,6 +43,13 @@
       "when": 1798854940364,
       "tag": "0005_open_order_other_charge",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798857573445,
+      "tag": "0006_retailer_delivery_code",
+      "breakpoints": true
     }
   ]
 }

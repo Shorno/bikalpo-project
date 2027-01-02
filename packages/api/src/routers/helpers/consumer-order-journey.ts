@@ -249,7 +249,14 @@ export function buildConsumerOrderJourney(input: {
           : currentLink?.groupStatus === "out_for_delivery" &&
               currentLink.invoiceStatus === "pending"
             ? (currentLink.deliveryOtp ?? null)
-            : null,
+            : // The shop may bring it without a delivery man.
+              ["cancelled", "returned", "delivered"].includes(phase)
+              ? null
+              : (invoices.find(
+                  (entry) =>
+                    entry.fulfillmentMode === "internal_delivery" &&
+                    !["delivered", "returned"].includes(entry.deliveryStatus ?? ""),
+                )?.completionOtp ?? null),
       assignedAt: currentLink?.assignedAt ?? null,
       startedAt: currentLink?.startedAt ?? null,
       deliveredAt:

@@ -396,7 +396,7 @@ async function consumerOrders() {
 
   await step("Consumer: delivered, a full new connection (5 products)", async () => {
     const bill = await invoiced(stock, [[B, "12", 1, "new"], ["Walton Double Burner Stove", "LPG", 1], ["IGT Gas Regulator", "22 MM", 1], ["RFL Gas Hose Pipe", "6 FT", 1], ["RFL Hose Clamp", "Standard", 2]]);
-    await shop.completeIncomingInvoice({ invoiceId: bill.id, handoffBalancePaid: true, handoffPaymentMethod: "cash" });
+    await shop.completeIncomingInvoice({ invoiceId: bill.id, otp: bill.completionOtp!, handoffBalancePaid: true, handoffPaymentMethod: "cash" });
   });
   await step("Consumer: picked up at the shop, refill", async () => {
     const bill = await invoiced(stock, [["Jamuna LPG Cylinder", "12", 1, "exchange"]], "self_pickup");
