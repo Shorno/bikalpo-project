@@ -167,7 +167,7 @@ function OfferDialog({
         <DialogHeader>
           <DialogTitle>{offer.shopName}</DialogTitle>
           <DialogDescription>
-            {offer.distanceKm.toFixed(1)} km away. Cash on delivery.
+            {offer.distanceKm.toFixed(1)} km away
           </DialogDescription>
         </DialogHeader>
 
