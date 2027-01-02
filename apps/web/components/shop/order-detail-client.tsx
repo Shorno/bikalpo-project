@@ -73,6 +73,7 @@ export function OrderDetailClient({
     <OrderDetailView
       order={order}
       journey={journey}
+      paymentReference={data.paymentReference}
       status={getConsumerOrderPresentation(order, journey)}
       steps={getConsumerTrackingSteps(order, journey)}
       backHref={store?.backHref ?? "/account/orders"}

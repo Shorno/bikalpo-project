@@ -689,6 +689,19 @@ export function useAcceptOpenOrderOffer() {
   });
 }
 
+/** Sends the payment of an open order its shop has accepted. */
+export function usePayOpenOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    ...orpc.customer.payOpenOrder.mutationOptions(),
+    onSuccess: (_, { orderId }) =>
+      qc.invalidateQueries({
+        queryKey: orpc.customer.getOpenOrderStatus.key({ input: { orderId } }),
+      }),
+    onError: (error) => toast.error(error.message),
+  });
+}
+
 function invalidateSavedItems(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: orpc.customer.getSavedItems.key() });
   qc.invalidateQueries({ queryKey: orpc.customer.getSavedItemKeys.key() });

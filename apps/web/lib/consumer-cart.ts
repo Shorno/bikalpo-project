@@ -260,6 +260,47 @@ export function reorderLines(
 }
 
 /**
+ * The same cart from another seller, or as an open order (null). A product
+ * without a match there is left out. Prices follow once the cart is saved.
+ */
+export function moveCartLines(
+  items: readonly CartItem[],
+  shopId: string | null,
+  productFor: (
+    item: CartItem,
+  ) => { productId: number; variantId: number } | null,
+): CartItem[] {
+  return addLines(
+    [],
+    items.flatMap((item) => {
+      const product = productFor(item);
+      if (!product) return [];
+      const sale = item.cylinderSale;
+      return [
+        {
+          ...product,
+          shopId,
+          quantity: item.quantity,
+          saleMode: sale?.mode ?? "new",
+          preview: {
+            name: item.productName || item.name,
+            image: item.image,
+            size: item.sizeLabel || item.size,
+            price: sale?.newUnitPrice ?? item.price,
+            exchange: sale
+              ? {
+                  enabled: sale.exchangeEnabled,
+                  creditAmount: sale.exchangeCreditAmount,
+                }
+              : null,
+          },
+        },
+      ];
+    }),
+  );
+}
+
+/**
  * One step up or down, in the retailer's increment and between its smallest
  * and largest order. Returns the current quantity when the step isn't allowed.
  */

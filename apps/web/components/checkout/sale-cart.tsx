@@ -35,6 +35,8 @@ export type SaleLine = {
   unitPrice: number;
   /** Why the line can't be ordered as it is. */
   problem?: string | null;
+  /** Marks the whole line: the chosen seller can't deliver it. */
+  unavailable?: boolean;
 };
 
 export type SaleLineActions = {
@@ -140,7 +142,12 @@ function SaleLineRow({
 }) {
   const { busy } = actions;
   return (
-    <div className="space-y-2 px-4 py-3">
+    <div
+      className={cn(
+        "space-y-2 px-4 py-3",
+        line.unavailable && "bg-destructive/10",
+      )}
+    >
       <div className={cn(COLUMNS, "items-start")}>
         <span className="text-sm font-medium leading-snug">{line.name}</span>
         {line.sizes.length > 1 && line.variantId != null ? (
@@ -294,7 +301,7 @@ export function SaleTotals({
     onChange: (on: boolean) => void;
     canSwitch: boolean;
   };
-  /** Shows Paid and Due on the checkout page. */
+  /** Shows Paid and Due, on the wholesaler's checkout page only. */
   paid?: number;
   updating?: boolean;
   className?: string;
@@ -332,7 +339,7 @@ export function SaleTotals({
         value={totals.delivery}
       />
       <TotalRow
-        label="Total"
+        label="Grand Total"
         value={totals.total}
         strong
         className="mt-1 border-t pt-2"

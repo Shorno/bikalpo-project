@@ -50,6 +50,8 @@ export function OrderDetailView({
   offers,
   actions,
   reorder,
+  paymentReference,
+  payment,
 }: {
   order: OrderData;
   /** Null for an open order that no shop has yet: its prices are estimates. */
@@ -61,6 +63,10 @@ export function OrderDetailView({
   /** The shops' offers on an open order. */
   offers?: ReactNode;
   actions?: ReactNode;
+  /** What the buyer typed when paying. */
+  paymentReference?: string | null;
+  /** Paying an accepted open order, under the payment method. */
+  payment?: ReactNode;
   /** What Reorder buys; left out, a delivered order is bought again as is. */
   reorder?: {
     shopId: string | null;
@@ -167,133 +173,159 @@ export function OrderDetailView({
         </div>
       </OrderPanel>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="space-y-4">
-          {/* Offers still to choose from come before the items. */}
-          {journey ? null : offers}
-          <OrderPanel
-            title="Items"
-            action={
-              <span className="text-xs text-muted-foreground">
-                {order.items.length}{" "}
-                {order.items.length === 1 ? "item" : "items"}
-              </span>
-            }
-          >
-            <ul className="divide-y">
-              {items.map((item) => (
-                <OrderLine key={item.id} item={item} isOver={isOver} />
-              ))}
-            </ul>
-            {journey ? (
-              <dl className="space-y-2 border-t bg-muted/40 p-4 text-sm">
-                {/* Every row always shows, in the client's order (2026-12-27). */}
-                <PriceRow
-                  label="Subtotal"
-                  value={formatPrice(order.subtotal)}
-                />
-                <PriceRow
-                  label="Discount"
-                  value={
-                    Number(order.discount) > 0
-                      ? `−${formatPrice(order.discount)}`
-                      : formatPrice(0)
-                  }
-                />
-                <PriceRow label="VAT" value={formatPrice(order.taxAmount)} />
-                <PriceRow
-                  label={isPickup ? "Pickup charge" : "Delivery"}
-                  value={
-                    Number(order.shippingCost) === 0
-                      ? "Free"
-                      : formatPrice(order.shippingCost)
-                  }
-                />
-                <PriceRow
-                  label="Other charge"
-                  value={formatPrice(order.otherCharge)}
-                />
-                <div className="flex justify-between border-t pt-2 text-base font-semibold">
-                  <dt>Total</dt>
-                  <dd className="tabular-nums">{formatPrice(order.total)}</dd>
-                </div>
+      {/* On the right: items, payment, map (client 2027-01-02). On a phone the
+          two columns become one list, offers and items first. */}
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start">
+        <div className="contents lg:block lg:space-y-4">
+          {offers ? <div className="max-lg:order-1">{offers}</div> : null}
+          <div className="max-lg:order-4">
+            <OrderPanel title="Order information">
+              <dl className="space-y-3 p-4 text-sm">
+                <InfoRow label="Order date">
+                  {format(new Date(order.createdAt), "d MMM yyyy, h:mm a")}
+                </InfoRow>
+                {journey?.store ? (
+                  <InfoRow label="Shop" phone={journey.store.phone}>
+                    <span className="flex flex-wrap items-center gap-2">
+                      {journey.store.name}
+                      {journey.store.slug ? (
+                        <Link
+                          href={`/stores/${encodeURIComponent(journey.store.slug)}`}
+                          className="font-normal text-primary hover:underline"
+                        >
+                          Link
+                        </Link>
+                      ) : null}
+                    </span>
+                  </InfoRow>
+                ) : null}
+                {isPickup && journey?.pickupLocation ? (
+                  <InfoRow label="Pick up at">
+                    {journey.pickupLocation.address}
+                  </InfoRow>
+                ) : (
+                  <InfoRow label="Deliver to" phone={order.shippingPhone}>
+                    {order.shippingName}
+                    <span className="block font-normal text-muted-foreground">
+                      {deliveryAddress(order)}
+                    </span>
+                  </InfoRow>
+                )}
+                {journey?.delivery.riderName ? (
+                  <InfoRow label="Rider" phone={journey.delivery.riderPhone}>
+                    {journey.delivery.riderName}
+                  </InfoRow>
+                ) : null}
+                {order.customerNote ? (
+                  <InfoRow label="Your note">{order.customerNote}</InfoRow>
+                ) : null}
               </dl>
-            ) : (
-              <dl className="border-t bg-muted/40 p-4 text-sm">
-                <div className="flex justify-between text-base font-semibold">
-                  <dt>Estimated price</dt>
-                  <dd className="tabular-nums">
-                    {formatPrice(order.subtotal)}
-                  </dd>
-                </div>
-              </dl>
-            )}
-          </OrderPanel>
-          {journey ? offers : null}
+            </OrderPanel>
+          </div>
+          <div className="space-y-4 max-lg:order-6 empty:hidden">
+            {canCancel || canReport ? (
+              <div className="flex gap-2">
+                {canCancel ? <CancelOrderButton orderId={order.id} /> : null}
+                {canReport ? (
+                  <ReportIssueDialog
+                    orderId={order.id}
+                    orderNumber={order.orderNumber}
+                    className="flex-1"
+                    label="Report"
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            {actions}
+          </div>
         </div>
 
-        <div className="space-y-4">
-          <OrderPanel title="Order information">
-            <dl className="space-y-3 p-4 text-sm">
-              <InfoRow label="Order date">
-                {format(new Date(order.createdAt), "d MMM yyyy, h:mm a")}
-              </InfoRow>
-              {journey?.store ? (
-                <InfoRow label="Shop" phone={journey.store.phone}>
-                  <span className="flex flex-wrap items-center gap-2">
-                    {journey.store.name}
-                    {journey.store.slug ? (
-                      <Link
-                        href={`/stores/${encodeURIComponent(journey.store.slug)}`}
-                        className="font-normal text-primary hover:underline"
-                      >
-                        Link
-                      </Link>
-                    ) : null}
-                  </span>
-                </InfoRow>
-              ) : null}
-              {isPickup && journey?.pickupLocation ? (
-                <InfoRow label="Pick up at">
-                  {journey.pickupLocation.address}
-                </InfoRow>
+        <div className="contents lg:block lg:space-y-4">
+          <div className="max-lg:order-2">
+            <OrderPanel
+              title="Items"
+              action={
+                <span className="text-xs text-muted-foreground">
+                  {order.items.length}{" "}
+                  {order.items.length === 1 ? "item" : "items"}
+                </span>
+              }
+            >
+              <ul className="divide-y">
+                {items.map((item) => (
+                  <OrderLine key={item.id} item={item} isOver={isOver} />
+                ))}
+              </ul>
+              {journey ? (
+                <dl className="space-y-2 border-t bg-muted/40 p-4 text-sm">
+                  {/* Every row always shows, in the client's order (2026-12-27). */}
+                  <PriceRow
+                    label="Subtotal"
+                    value={formatPrice(order.subtotal)}
+                  />
+                  <PriceRow
+                    label="Discount"
+                    value={
+                      Number(order.discount) > 0
+                        ? `−${formatPrice(order.discount)}`
+                        : formatPrice(0)
+                    }
+                  />
+                  <PriceRow label="VAT" value={formatPrice(order.taxAmount)} />
+                  <PriceRow
+                    label={isPickup ? "Pickup charge" : "Delivery"}
+                    value={
+                      Number(order.shippingCost) === 0
+                        ? "Free"
+                        : formatPrice(order.shippingCost)
+                    }
+                  />
+                  <PriceRow
+                    label="Other charge"
+                    value={formatPrice(order.otherCharge)}
+                  />
+                  <div className="flex justify-between border-t pt-2 text-base font-semibold">
+                    <dt>Grand Total</dt>
+                    <dd className="tabular-nums">{formatPrice(order.total)}</dd>
+                  </div>
+                </dl>
               ) : (
-                <InfoRow label="Deliver to" phone={order.shippingPhone}>
-                  {order.shippingName}
-                  <span className="block font-normal text-muted-foreground">
-                    {deliveryAddress(order)}
-                  </span>
-                </InfoRow>
+                <dl className="border-t bg-muted/40 p-4 text-sm">
+                  <div className="flex justify-between text-base font-semibold">
+                    <dt>Estimated price</dt>
+                    <dd className="tabular-nums">
+                      {formatPrice(order.subtotal)}
+                    </dd>
+                  </div>
+                </dl>
               )}
-              {journey?.delivery.riderName ? (
-                <InfoRow label="Rider" phone={journey.delivery.riderPhone}>
-                  {journey.delivery.riderName}
-                </InfoRow>
-              ) : null}
-              <InfoRow label="Payment">{orderPaymentLabel(order)}</InfoRow>
-              {order.customerNote ? (
-                <InfoRow label="Your note">{order.customerNote}</InfoRow>
-              ) : null}
-              {!isPickup ? (
-                <DeliveryMap lat={order.locationLat} lng={order.locationLng} />
-              ) : null}
-            </dl>
-          </OrderPanel>
-
-          {canCancel || canReport ? (
-            <div className="flex gap-2">
-              {canCancel ? <CancelOrderButton orderId={order.id} /> : null}
-              {canReport ? (
-                <ReportIssueDialog
-                  orderId={order.id}
-                  orderNumber={order.orderNumber}
-                  className="flex-1"
-                  label="Report"
-                />
-              ) : null}
+            </OrderPanel>
+          </div>
+          {/* Nothing is paid before a shop is chosen. */}
+          {journey ? (
+            <div className="max-lg:order-3">
+              <OrderPanel title="Payment">
+                <div className="space-y-3 p-4">
+                  <p className="text-sm font-medium break-words">
+                    {orderPaymentLabel(order, paymentReference)}
+                  </p>
+                  {payment}
+                </div>
+              </OrderPanel>
             </div>
           ) : null}
-          {actions}
+          {!isPickup && order.locationLat && order.locationLng ? (
+            <div className="max-lg:order-5">
+              <OrderPanel title="Map location">
+                <div className="p-4">
+                  <DeliveryMap
+                    lat={order.locationLat}
+                    lng={order.locationLng}
+                  />
+                </div>
+              </OrderPanel>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>
@@ -410,17 +442,11 @@ function InfoRow({
   );
 }
 
-/**
- * The place pinned at checkout; the whole map opens Google Maps (client
- * 2026-12-27). An order without a pin shows only its address.
- */
-function DeliveryMap({ lat, lng }: { lat: string | null; lng: string | null }) {
-  if (!lat || !lng) return null;
+/** The place pinned at checkout; the whole map opens Google Maps. */
+function DeliveryMap({ lat, lng }: { lat: string; lng: string }) {
+  // isolate: the map's own layers stay below the page header.
   return (
-    <div>
-      <dt className="sr-only">Delivery location</dt>
-      {/* isolate: the map's own layers stay below the page header. */}
-      <dd className="relative isolate">
+      <div className="relative isolate">
         <StaticMap lat={lat} lng={lng} zoom={15} height="10rem" />
         <a
           href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}
@@ -433,8 +459,7 @@ function DeliveryMap({ lat, lng }: { lat: string | null; lng: string | null }) {
             Open in Google Maps
           </span>
         </a>
-      </dd>
-    </div>
+      </div>
   );
 }
 

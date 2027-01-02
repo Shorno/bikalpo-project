@@ -10,7 +10,8 @@ import { shouldLogRpcResponseAsError } from "@/lib/orpc-error-logging";
 
 const queryCache = new QueryCache({
   onError: (error, query) => {
-    if (typeof window !== "undefined") {
+    // Some pages show the error themselves.
+    if (typeof window !== "undefined" && !query.meta?.ownError) {
       toast.error(`Error: ${error.message}`, {
         id: `query-error-${query.queryHash}`,
         action: {

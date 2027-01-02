@@ -46,10 +46,11 @@ export function useConsumerSale() {
  * VAT and delivery.
  */
 export function consumerSaleTotals(
-  cart: Pick<ReturnType<typeof useCart>, "isSaved" | "totalPrice">,
+  cart: Pick<ReturnType<typeof useCart>, "isSaved" | "mode" | "totalPrice">,
   quoteQuery: Pick<ReturnType<typeof useCheckoutQuote>, "data" | "isFetching">,
 ): { totals: SaleTotalsValue; updating: boolean } {
-  const { data } = quoteQuery;
+  // An open order has no quote; one kept from a direct order is not for it.
+  const data = cart.mode === "direct" ? quoteQuery.data : undefined;
   const parts = data?.quote.totals;
   const updating = !cart.isSaved || quoteQuery.isFetching;
   const subtotal = updating || !parts ? cart.totalPrice : parts.itemsTotal;

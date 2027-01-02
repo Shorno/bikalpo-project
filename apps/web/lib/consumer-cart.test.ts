@@ -7,6 +7,7 @@ import {
   type CartItem,
   cartMode,
   cartSyncLines,
+  moveCartLines,
   needsCartReplaced,
   refreshLines,
   removeLine,
@@ -190,4 +191,26 @@ test("reorders a past order on top of the cart, without sizes that are gone", ()
     ],
   );
   assert.ok(cart.every((item) => item.shopId === "shop"));
+});
+
+test("moves the cart to a seller's own products, in the same order", () => {
+  const open = add(add([], 1, { shopId: null, quantity: 2 }), 2, {
+    shopId: null,
+  });
+  const moved = moveCartLines(open, "shop-9", (item) =>
+    item.productId === 1 ? { productId: 51, variantId: 510 } : null,
+  );
+  assert.deepEqual(
+    moved.map((item) => [item.productId, item.variantId, item.shopId]),
+    [[51, 510, "shop-9"]],
+  );
+  assert.equal(moved[0]?.quantity, 2);
+  const all = moveCartLines(open, "shop-9", (item) => ({
+    productId: item.productId + 50,
+    variantId: item.productId + 500,
+  }));
+  assert.deepEqual(
+    all.map((item) => item.productId),
+    open.map((item) => item.productId + 50),
+  );
 });

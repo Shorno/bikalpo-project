@@ -31,6 +31,7 @@ import {
   withOffersStep,
 } from "@/lib/open-order-presentation";
 import { OpenOrderOffers } from "./open-order-offers";
+import { PayOpenOrder } from "./pay-open-order";
 
 /** One open order: the normal order page, plus the shops' offers. */
 export function ConsumerOpenOrderPage({ orderId }: { orderId: number }) {
@@ -58,6 +59,16 @@ export function ConsumerOpenOrderPage({ orderId }: { orderId: number }) {
     <OrderDetailView
       order={order}
       journey={journey}
+      paymentReference={data.paymentReference}
+      payment={
+        data.canPay ? (
+          <PayOpenOrder orderId={order.id} total={order.dueAmount} />
+        ) : order.status === "pending" ? (
+          <p className="text-sm text-muted-foreground">
+            You can pay after the shop accepts your order.
+          </p>
+        ) : null
+      }
       status={
         journey
           ? getConsumerOrderPresentation(order, journey)

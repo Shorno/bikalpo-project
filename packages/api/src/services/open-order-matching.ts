@@ -900,6 +900,8 @@ export async function acceptOpenOrderOffer(input: {
         discount: selected.discountAmount!,
         otherCharge: selected.otherCharge,
         total: selected.totalBid!,
+        // Owed like a direct order's, until the shop records a payment.
+        dueAmount: selected.totalBid!,
         previousTotal: request.subtotal,
       })
       .where(

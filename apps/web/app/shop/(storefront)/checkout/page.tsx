@@ -14,6 +14,7 @@ import {
   useDeliveryChoice,
 } from "@/components/checkout/checkout-form-state";
 import { CheckoutView } from "@/components/checkout/checkout-view";
+import { useCheckoutSeller } from "@/components/checkout/use-checkout-seller";
 import {
   consumerSaleTotals,
   useConsumerSale,
@@ -55,7 +56,12 @@ function addressFields(saved: SavedAddress): Partial<CheckoutFormValue> {
 export default function CustomerCheckoutPage() {
   const router = useRouter();
   const { data: session, isPending: sessionPending } = authClient.useSession();
-  const { cart, lines, actions } = useConsumerSale();
+  const { cart, lines: cartLines, actions } = useConsumerSale();
+  const seller = useCheckoutSeller(cart);
+  const lines = cartLines.map((line) => {
+    const missing = seller.problemFor(line.variantId, line.saleMode);
+    return missing ? { ...line, problem: missing, unavailable: true } : line;
+  });
   const isOpenOrder = cart.mode === "open_order";
   const placeOrder = usePlaceOrder();
   const placeOpenOrder = usePlaceOpenOrder();
@@ -64,6 +70,8 @@ export default function CustomerCheckoutPage() {
   const [promotionInput, setPromotionInput] = useState("");
   const [promotionCode, setPromotionCode] = useState<string | null>(null);
   const idempotencyKey = useRef<string | null>(null);
+  // The order page opens next; the emptied cart must not show before it.
+  const [isPlaced, setIsPlaced] = useState(false);
 
   const account = session?.user as
     | { name?: string | null; email?: string | null; phoneNumber?: string }
@@ -155,7 +163,7 @@ export default function CustomerCheckoutPage() {
           shippingInfo: { ...shippingInfo(), lat: form.lat, lng: form.lng },
         });
         if (result.order?.id) {
-          toast.success("Finding the best shops for you!");
+          setIsPlaced(true);
           cart.emptyAfterOrder();
           router.push(`/account/open-orders/${result.order.id}`);
         }
@@ -184,9 +192,10 @@ export default function CustomerCheckoutPage() {
       // The next order needs its own key, or it would return this one.
       idempotencyKey.current = null;
       if (result.order?.orderNumber) {
-        toast.success("Order placed successfully!");
+        setIsPlaced(true);
+        seller.forget();
         cart.emptyAfterOrder();
-        router.push(`/order-confirmation/${result.order.orderNumber}`);
+        router.push(`/account/orders/${result.order.orderNumber}`);
       }
     } catch (error) {
       const message =
@@ -203,11 +212,16 @@ export default function CustomerCheckoutPage() {
   };
 
   // The map starts from the saved address, so that has to be there first.
-  if (!cart.isHydrated || sessionPending || (account && !filled)) {
+  if (
+    isPlaced ||
+    !cart.isHydrated ||
+    sessionPending ||
+    (account && !filled)
+  ) {
     return (
       <div className="flex min-h-[65vh] items-center justify-center text-sm text-muted-foreground">
         <Loader2 className="mr-2 size-5 animate-spin" aria-hidden="true" />
-        Preparing your checkout…
+        {isPlaced ? "Opening your order…" : "Preparing your checkout…"}
       </div>
     );
   }
@@ -227,15 +241,18 @@ export default function CustomerCheckoutPage() {
   }
 
   const shop = cart.items.find((item) => item.shopName);
-  const shopLabel = shop?.shopName
-    ? `-${shop.shopName}${shop.shopCode ? `(${shop.shopCode})` : ""}`
+  const { chosen } = seller.box;
+  const shopName = chosen?.name ?? shop?.shopName;
+  const shopCode = chosen ? chosen.code : shop?.shopCode;
+  const shopLabel = shopName
+    ? `-${shopName}${shopCode ? `(${shopCode})` : ""}`
     : "";
 
   return (
     <CheckoutView
-      title={isOpenOrder ? "Open order" : `Direct order${shopLabel}`}
+      title={isOpenOrder && !chosen ? "Open order" : `Direct order${shopLabel}`}
       intro={
-        isOpenOrder
+        isOpenOrder && !chosen
           ? "Nearby retailers who have every item send you one full offer. You compare the offers and choose. Nothing is paid now."
           : undefined
       }
@@ -271,6 +288,7 @@ export default function CustomerCheckoutPage() {
           update(addressFields(saved));
         },
       }}
+      seller={isOpenOrder || seller.isPicked ? seller.box : undefined}
       promotion={
         isOpenOrder
           ? undefined
@@ -297,8 +315,15 @@ export default function CustomerCheckoutPage() {
             : (quoteQuery.error?.message ?? null)
       }
       submitting={submitting}
-      submitLabel={isOpenOrder ? "Request offers" : "Place order"}
-      canSubmit={isOpenOrder || (Boolean(quote) && !updating)}
+      submitLabel={
+        isOpenOrder && !chosen ? "Request offers" : "Place order"
+      }
+      canSubmit={
+        !seller.checking &&
+        !lines.some((line) => line.unavailable) &&
+        // A chosen seller makes it a direct order first.
+        (isOpenOrder ? !chosen : Boolean(quote) && !updating)
+      }
       onSubmit={() => void submit()}
     />
   );

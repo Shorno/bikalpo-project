@@ -1,13 +1,11 @@
-import { OrderConfirmationClient } from "@/components/shop/order-confirmation-client";
+import { redirect } from "next/navigation";
 
-interface OrderConfirmationPageProps {
-  params: Promise<{ orderNumber: string }>;
-}
-
-export default async function CustomerOrderConfirmationPage({
+/** Old links: checkout now opens the order page itself (client 2027-01-02). */
+export default async function OrderConfirmationPage({
   params,
-}: OrderConfirmationPageProps) {
+}: {
+  params: Promise<{ orderNumber: string }>;
+}) {
   const { orderNumber } = await params;
-
-  return <OrderConfirmationClient orderNumber={orderNumber} />;
+  redirect(`/account/orders/${orderNumber}`);
 }

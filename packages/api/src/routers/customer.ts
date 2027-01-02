@@ -128,6 +128,9 @@ import {
   checkoutPaymentReferenceSchema,
   orderPaymentMethod,
 } from "../services/checkout-payment";
+import { canPayOpenOrder, payOpenOrder } from "../services/open-order-payment";
+import { checkSellerCart, findSeller } from "../services/seller-cart-check";
+import { buyerPaymentReference } from "./helpers/buyer-payment-reference";
 import { assertCheckoutPaymentSelectionAllowed } from "../services/checkout-domain";
 import { getProductDeliveryCost } from "../services/product-delivery-cost";
 import {
@@ -3569,10 +3572,14 @@ const queries = {
       if (!found)
         throw new ORPCError("NOT_FOUND", { message: "Order not found" });
 
-      const journey = await loadConsumerOrderJourney(found);
+      const [journey, paymentReference] = await Promise.all([
+        loadConsumerOrderJourney(found),
+        buyerPaymentReference(found.id),
+      ]);
       return {
         order: found,
         journey,
+        paymentReference,
         deliveryInfo: journey.delivery.status
           ? {
               status: journey.delivery.status,
@@ -6225,6 +6232,46 @@ const mutations = {
       return { notices, cart: await loadCustomerCart(userId) };
     }),
 
+  /** Does the seller typed or scanned at checkout have the whole cart? */
+  checkSeller: consumerProcedure
+    .route({
+      method: "POST",
+      path: "/customer/cart/seller",
+      tags: ["Customer"],
+      summary: "Check a cart against one seller's stock",
+    })
+    .input(
+      z.object({
+        seller: z.string().trim().min(1).max(300),
+        lines: z
+          .array(
+            z.object({
+              productId: z.number().int().positive(),
+              variantId: z.number().int().positive(),
+              quantity: z.number().int().min(1).max(1_000_000),
+              cylinderSaleMode: z.enum(["new", "exchange"]),
+            }),
+          )
+          .max(200),
+      }),
+    )
+    .handler(async ({ input }) => {
+      const seller = await findSeller(input.seller);
+      if (!seller) {
+        throw new ORPCError("NOT_FOUND", {
+          message: "No seller has this ID.",
+        });
+      }
+      const [codes, lines] = await Promise.all([
+        sellerCodes([seller.id]),
+        checkSellerCart(seller.id, input.lines),
+      ]);
+      return {
+        seller: { ...seller, code: codes.get(seller.id) ?? null },
+        lines,
+      };
+    }),
+
   /** Update cart item quantity */
   updateCartItem: protectedProcedure
     .route({
@@ -8420,6 +8467,10 @@ const openOrderEndpoints = {
         ? await loadConsumerOrderJourney(request)
         : null;
       const reorder = (await loadOpenOrderReorders([request])).get(request.id);
+      const [paymentReference, canPay] = await Promise.all([
+        buyerPaymentReference(request.id),
+        canPayOpenOrder(request),
+      ]);
 
       return {
         orderId: request.id,
@@ -8448,6 +8499,9 @@ const openOrderEndpoints = {
             item.quantity,
         })),
         referenceSubtotal: Number(request.previousTotal ?? request.subtotal),
+        paymentReference,
+        /** The shop accepted the order and nothing has been paid yet. */
+        canPay,
         finalRetailer: isAccepted
           ? (offers.find((offer) => offer.isWinner)?.shopName ?? null)
           : null,
@@ -8509,6 +8563,35 @@ const openOrderEndpoints = {
             error instanceof Error
               ? error.message
               : "Offer could not be accepted.",
+        });
+      }
+    }),
+
+  /** Pay an open order, once the chosen shop has accepted it. */
+  payOpenOrder: consumerProcedure
+    .route({
+      method: "POST",
+      path: "/customer/open-orders/{orderId}/pay",
+      tags: ["Customer", "Open Order"],
+      summary: "Send the payment of an accepted open order",
+    })
+    .input(
+      z.object({
+        orderId: z.number().int().positive(),
+        paymentMethod: z.enum(["cash", "bank_transfer", "card"]),
+        paymentReference: checkoutPaymentReferenceSchema,
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      try {
+        await payOpenOrder({ ...input, userId: context.session.user.id });
+        return { success: true };
+      } catch (error) {
+        throw new ORPCError("CONFLICT", {
+          message:
+            error instanceof Error
+              ? error.message
+              : "The payment could not be saved.",
         });
       }
     }),

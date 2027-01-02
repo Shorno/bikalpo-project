@@ -6,10 +6,10 @@ import Link from "next/link";
 import { type FormEvent, useRef } from "react";
 import { PromotionCodeControl } from "@/components/checkout/checkout-controls";
 import type {
-  CheckoutChannel,
   CheckoutFormValue,
   CheckoutPlan,
 } from "@/components/checkout/checkout-form-state";
+import { PaymentChannelFields } from "@/components/checkout/payment-channel-fields";
 import {
   formatTaka,
   SaleHeader,
@@ -19,6 +19,10 @@ import {
   SaleTotals,
   type SaleTotalsValue,
 } from "@/components/checkout/sale-cart";
+import {
+  type CheckoutSeller,
+  SellerIdBox,
+} from "@/components/checkout/seller-id-box";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,12 +59,6 @@ const PLANS: Array<{ value: CheckoutPlan; label: string }> = [
   { value: "cod", label: "COD" },
 ];
 
-const CHANNELS: Array<{ value: CheckoutChannel; label: string }> = [
-  { value: "cash", label: "Cash" },
-  { value: "bank", label: "Bank" },
-  { value: "online", label: "Online pay" },
-];
-
 export type CheckoutPromotion = {
   input: string;
   applied: string | null;
@@ -94,6 +92,7 @@ export function CheckoutView({
   totals,
   delivery,
   savedAddresses,
+  seller,
   promotion,
   payee,
   updating,
@@ -118,6 +117,8 @@ export function CheckoutView({
     canSwitch: boolean;
   };
   savedAddresses?: CheckoutSavedAddresses;
+  /** Picks a seller by ID for a cart that has none yet. */
+  seller?: CheckoutSeller;
   promotion?: CheckoutPromotion;
   /** "retailer" or "wholesaler"; left out when nothing is paid here. */
   payee?: "retailer" | "wholesaler";
@@ -161,6 +162,11 @@ export function CheckoutView({
 
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
         <section className="min-w-0 divide-y rounded-xl border bg-card">
+          {seller ? (
+            <div className="p-4 sm:p-5">
+              <SellerIdBox seller={seller} />
+            </div>
+          ) : null}
           <div className="space-y-4 p-4 sm:p-5">
             <h2 className="text-sm font-semibold">
               {delivered ? "Delivery address and contact" : "Contact"}
@@ -314,43 +320,12 @@ export function CheckoutView({
                   <p className="text-sm">
                     Choose how you want to pay this {payee}:
                   </p>
-                  <RadioGroup
-                    value={form.channel}
-                    onValueChange={(value) =>
-                      onForm({ channel: value as CheckoutChannel })
-                    }
-                    className="flex flex-wrap gap-x-6 gap-y-3"
-                    aria-label="How you pay"
-                  >
-                    {CHANNELS.map((channel) => (
-                      <Label
-                        key={channel.value}
-                        htmlFor={`channel-${channel.value}`}
-                        className="flex min-h-8 cursor-pointer items-center gap-2"
-                      >
-                        <RadioGroupItem
-                          id={`channel-${channel.value}`}
-                          value={channel.value}
-                        />
-                        {channel.label}
-                      </Label>
-                    ))}
-                  </RadioGroup>
-                  <Input
-                    value={form.reference}
-                    onChange={(event) =>
-                      onForm({ reference: event.target.value })
-                    }
-                    maxLength={180}
-                    placeholder="Payment ref…"
-                    aria-label="Payment reference"
+                  <PaymentChannelFields
+                    channel={form.channel}
+                    reference={form.reference}
+                    payee={payee}
+                    onChange={onForm}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {form.channel === "cash"
-                      ? "Cash is handed over at the store."
-                      : "Enter the transaction ID of your payment."}{" "}
-                    The {payee} confirms it.
-                  </p>
                 </div>
               ) : null}
             </div>
@@ -370,7 +345,14 @@ export function CheckoutView({
             <SaleTotals
               totals={totals}
               delivery={delivery}
-              paid={form.plan === "pay_now" ? totals.total : 0}
+              // A retailer's checkout has no Paid or Due (client 2027-01-02).
+              paid={
+                payee === "wholesaler"
+                  ? form.plan === "pay_now"
+                    ? totals.total
+                    : 0
+                  : undefined
+              }
               updating={updating}
             />
           ) : (

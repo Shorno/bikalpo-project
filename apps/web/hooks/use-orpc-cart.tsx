@@ -73,6 +73,8 @@ export interface CartContextType {
    * the buyer kept the cart they had.
    */
   addItems: (lines: NewCartLine[]) => Promise<boolean>;
+  /** Turns the cart into the same one from another seller. */
+  moveItems: (move: (items: CartItem[]) => CartItem[]) => Promise<void>;
   removeItem: (cartItemId: number) => Promise<void>;
   updateQuantity: (cartItemId: number, quantity: number) => Promise<void>;
   updateCylinderSaleMode: (
@@ -204,6 +206,12 @@ export function OrpcCartProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const moveItems = useCallback(
+    async (move: (items: CartItem[]) => CartItem[]) =>
+      useCartStore.getState().edit(move),
+    [],
+  );
+
   const edit = async (change: (items: CartItem[]) => CartItem[]) => {
     await loadSaved();
     useCartStore.getState().edit(change);
@@ -319,6 +327,7 @@ export function OrpcCartProvider({ children }: { children: ReactNode }) {
         items,
         addItem,
         addItems,
+        moveItems,
         removeItem,
         updateQuantity,
         updateCylinderSaleMode,

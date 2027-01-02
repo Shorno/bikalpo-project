@@ -17,3 +17,11 @@ test("checkout methods use the client's words", () => {
     "Cash on delivery",
   );
 });
+
+test("the buyer's reference shows right beside the method", () => {
+  assert.equal(
+    orderPaymentLabel({ paymentMethod: "bank_transfer" }, "TX123"),
+    "Bank - TX123",
+  );
+  assert.equal(orderPaymentLabel({ paymentMethod: "card" }, null), "Online pay");
+});
