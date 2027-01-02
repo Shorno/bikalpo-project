@@ -57,7 +57,7 @@ export function OrderDetailView({
   order: OrderData;
   /** Null for an open order that no shop has yet: its prices are estimates. */
   journey: OrderResult["journey"] | null;
-  status: { label: string; description: string; badgeClassName: string };
+  status: { label: string; badgeClassName: string };
   steps: OrderFlowStep[];
   backHref: string;
   backLabel?: string;
@@ -134,16 +134,13 @@ export function OrderDetailView({
         }
       >
         <div className="space-y-4 p-4">
-          <div className="space-y-1 text-sm">
-            <p>{status.description}</p>
-            {/* What the shop wrote when it accepted or rejected the order. */}
-            {order.adminNote ? (
-              <p>
-                <span className="text-muted-foreground">Shop's note: </span>
-                {order.adminNote}
-              </p>
-            ) : null}
-          </div>
+          {/* What the shop wrote when it accepted or rejected the order. */}
+          {order.adminNote ? (
+            <p className="text-sm">
+              <span className="text-muted-foreground">Shop's note: </span>
+              {order.adminNote}
+            </p>
+          ) : null}
           <OrderFlowStepper
             steps={steps}
             variant="inline"
@@ -155,31 +152,25 @@ export function OrderDetailView({
 
       {journey?.delivery.otp ? (
         <section
-          className="flex items-center justify-between gap-4 rounded-lg bg-blue-700 p-4 text-white sm:p-5"
+          className="flex items-center justify-between gap-4 rounded-lg bg-blue-700 px-4 py-2.5 text-white"
           aria-labelledby="otp-heading"
         >
-          <div>
-            <h2 id="otp-heading" className="font-semibold">
-              {isPickup ? "Pickup code" : "Delivery code"}
-            </h2>
-            <p className="mt-0.5 text-sm text-blue-100">
-              {isPickup
-                ? "Tell the shop this code only after you have your order."
-                : "Tell the shop or the delivery man this code only after you have your order."}
-            </p>
-          </div>
-          <p className="shrink-0 font-mono text-3xl font-bold tracking-widest">
+          <h2 id="otp-heading" className="font-semibold">
+            {isPickup ? "Pickup code" : "Delivery code"}
+          </h2>
+          <p className="shrink-0 font-mono text-2xl font-bold tracking-widest">
             {journey.delivery.otp}
           </p>
         </section>
       ) : null}
 
-      {/* On the right: items, payment, map (client 2027-01-02). On a phone the
-          two columns become one list, offers and items first. */}
+      {/* On the left the order, its map and payment; on the right the items
+          (client, second note of 2027-01-02). On a phone the two columns
+          become one list, offers and items first. */}
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start">
         <div className="contents lg:block lg:space-y-4">
           {offers ? <div className="max-lg:order-1">{offers}</div> : null}
-          <div className="max-lg:order-4">
+          <div className="max-lg:order-3">
             <OrderPanel title="Order information">
               <dl className="space-y-3 p-4 text-sm">
                 <InfoRow label="Order date">
@@ -200,6 +191,14 @@ export function OrderDetailView({
                     </span>
                   </InfoRow>
                 ) : null}
+                {journey?.delivery.riderName ? (
+                  <InfoRow label="Rider" phone={journey.delivery.riderPhone}>
+                    {journey.delivery.riderName}
+                  </InfoRow>
+                ) : null}
+                {order.customerNote ? (
+                  <InfoRow label="Your note">{order.customerNote}</InfoRow>
+                ) : null}
                 {isPickup && journey?.pickupLocation ? (
                   <InfoRow label="Pick up at">
                     {journey.pickupLocation.address}
@@ -212,18 +211,29 @@ export function OrderDetailView({
                     </span>
                   </InfoRow>
                 )}
-                {journey?.delivery.riderName ? (
-                  <InfoRow label="Rider" phone={journey.delivery.riderPhone}>
-                    {journey.delivery.riderName}
-                  </InfoRow>
-                ) : null}
-                {order.customerNote ? (
-                  <InfoRow label="Your note">{order.customerNote}</InfoRow>
-                ) : null}
               </dl>
+              {!isPickup && order.locationLat && order.locationLng ? (
+                <div className="px-4 pb-4">
+                  <DeliveryMap
+                    lat={order.locationLat}
+                    lng={order.locationLng}
+                  />
+                </div>
+              ) : null}
+              {/* Nothing is paid before a shop is chosen. */}
+              {journey ? (
+                <div className="space-y-3 border-t p-4 text-sm">
+                  <dl>
+                    <InfoRow label="Payment">
+                      {orderPaymentLabel(order, paymentReference)}
+                    </InfoRow>
+                  </dl>
+                  {payment}
+                </div>
+              ) : null}
             </OrderPanel>
           </div>
-          <div className="space-y-4 max-lg:order-6 empty:hidden">
+          <div className="space-y-4 max-lg:order-4 empty:hidden">
             {canCancel || canReport ? (
               <div className="flex gap-2">
                 {canCancel ? <CancelOrderButton orderId={order.id} /> : null}
@@ -293,31 +303,6 @@ export function OrderDetailView({
               </dl>
             </OrderPanel>
           </div>
-          {/* Nothing is paid before a shop is chosen. */}
-          {journey ? (
-            <div className="max-lg:order-3">
-              <OrderPanel title="Payment">
-                <div className="space-y-3 p-4">
-                  <p className="text-sm font-medium break-words">
-                    {orderPaymentLabel(order, paymentReference)}
-                  </p>
-                  {payment}
-                </div>
-              </OrderPanel>
-            </div>
-          ) : null}
-          {!isPickup && order.locationLat && order.locationLng ? (
-            <div className="max-lg:order-5">
-              <OrderPanel title="Map location">
-                <div className="p-4">
-                  <DeliveryMap
-                    lat={order.locationLat}
-                    lng={order.locationLng}
-                  />
-                </div>
-              </OrderPanel>
-            </div>
-          ) : null}
         </div>
       </div>
     </div>

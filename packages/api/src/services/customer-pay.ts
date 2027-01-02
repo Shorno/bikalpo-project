@@ -8,6 +8,7 @@ import {
   warehousePosSale,
 } from "@bikalpo-project/db/schema";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import { buyerSentPayment } from "../routers/helpers/buyer-payment-reference";
 import { bookPaymentTakenBySeller } from "./order-purchase-accounting";
 import { bookOrderPayment, bookPosDuePayment } from "./order-sale-accounting";
 import { appendOrderPurchaseEvent } from "./purchase-history";
@@ -125,6 +126,8 @@ type PayInput = {
 /**
  * Record a customer's payment on an online order. One invoice: any amount
  * up to its due. Several: each is paid in full, so the amount is their sum.
+ * A payment the buyer sent in the app is this same money, so it is received
+ * as that payment, with the buyer's own reference, and not added beside it.
  */
 export async function payCustomerOrder(
   tx: any,
@@ -189,24 +192,34 @@ export async function payCustomerOrder(
     .join(", ")
     .slice(0, 180);
 
-  const [created] = await tx
-    .insert(payment)
-    .values({
-      amount: amount.toFixed(2),
-      billNo,
-      completedAt,
-      idempotencyKey: input.idempotencyKey,
-      orderId: found.id,
-      paymentAccountId: input.paymentAccountId,
-      paymentMethod: input.paymentMethod,
-      paymentProvider: SELLER_RECORDED_PROVIDER,
-      purchasePurpose: "payable_settlement",
-      purchaseTiming: "after_receipt",
-      referenceNo: reference,
-      status: "completed",
-      verifiedAt: completedAt,
-    })
-    .returning();
+  const received = {
+    amount: amount.toFixed(2),
+    billNo,
+    completedAt,
+    idempotencyKey: input.idempotencyKey,
+    paymentAccountId: input.paymentAccountId,
+    paymentMethod: input.paymentMethod,
+    purchasePurpose: "payable_settlement" as const,
+    purchaseTiming: "after_receipt" as const,
+    status: "completed" as const,
+    verifiedAt: completedAt,
+  };
+  const sent = await buyerSentPayment(found.id, tx);
+  const [created] = sent
+    ? await tx
+        .update(payment)
+        .set(received)
+        .where(and(eq(payment.id, sent.id), eq(payment.status, "pending")))
+        .returning()
+    : await tx
+        .insert(payment)
+        .values({
+          ...received,
+          orderId: found.id,
+          paymentProvider: SELLER_RECORDED_PROVIDER,
+          referenceNo: reference,
+        })
+        .returning();
   if (!created) throw new Error("Payment could not be recorded");
 
   const pieces = picked.map((item) => ({

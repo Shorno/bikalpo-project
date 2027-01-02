@@ -1120,6 +1120,17 @@ test(
       assert.ok(paidBill && Number(paidBill.dueAmount) > 0);
       assert.ok(paidOrder);
       const price = Number(paidOrder.items[0]!.unitPrice);
+      // The consumer pays in the app; the shop receives that same payment.
+      const { buyerSentPayment } = await import("./buyer-payment-reference");
+      await db.insert(schema.payment).values({
+        amount: paidOrder.dueAmount,
+        orderId: paidOrder.id,
+        paymentMethod: "bank_transfer",
+        paymentProvider: "manual_bank",
+        referenceNo: "TX-1",
+        status: "pending",
+      });
+      assert.ok(await buyerSentPayment(paidOrder.id));
       await db.transaction(async (tx) => {
         const shop = { ownerId: shopId, ownerType: "shop" as const };
         const account = await ensurePosPaymentAccount(tx, {
@@ -1135,6 +1146,14 @@ test(
           paymentMethod: "cash",
         });
       });
+      assert.equal(await buyerSentPayment(paidOrder.id), null);
+      const receipts = await db.query.payment.findMany({
+        where: eq(schema.payment.orderId, paidOrder.id),
+      });
+      assert.deepEqual(
+        receipts.map((row) => [row.status, row.referenceNo, row.amount]),
+        [["completed", "TX-1", paidOrder.dueAmount]],
+      );
       const afterPay = await figures();
       await approve(await sendBack(paidOrder, 1), false);
       const afterPaid = await figures();

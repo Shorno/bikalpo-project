@@ -71,13 +71,15 @@ function useSecondsLeft(deadline: string | null) {
  * One open-order request over the whole screen (client 2027-01-02): what the
  * customer asks for and its totals on the left, the seller's offer on the
  * right. On a phone both are one column and the amounts are typed in the
- * totals. Once the time is up the offer can only be withdrawn.
+ * totals. Once the time is up the offer can only be withdrawn. Sending the
+ * offer does not close the screen: the seller's cross does.
  */
 export function SellerOfferDialog({
   offer,
   outcome,
   canSubmit,
   canWithdraw,
+  next,
   onClose,
 }: {
   offer: SellerOffer;
@@ -85,6 +87,8 @@ export function SellerOfferDialog({
   outcome?: SellerOfferStatus;
   canSubmit: boolean;
   canWithdraw: boolean;
+  /** Another request that came in behind this screen. */
+  next?: { orderNumber: string; open: () => void };
   onClose: () => void;
 }) {
   const isMobile = useIsMobile();
@@ -161,6 +165,23 @@ export function SellerOfferDialog({
             />
           )}
         </header>
+
+        {next ? (
+          <div
+            role="status"
+            className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 md:px-6"
+          >
+            <p>
+              New open order{" "}
+              <span className="font-medium tabular-nums whitespace-nowrap">
+                {next.orderNumber}
+              </span>
+            </p>
+            <Button size="sm" variant="outline" onClick={next.open}>
+              Open
+            </Button>
+          </div>
+        ) : null}
 
         <div className="min-h-0 flex-1 max-md:overflow-y-auto md:grid md:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)]">
           <section
@@ -264,16 +285,16 @@ export function SellerOfferDialog({
                   className="h-11 flex-1"
                   disabled={busy || problem !== null}
                   onClick={() =>
-                    submit.mutate(
-                      { bidId: offer.bidId, ...offerCharges(draft) },
-                      { onSuccess: onClose },
-                    )
+                    submit.mutate({
+                      bidId: offer.bidId,
+                      ...offerCharges(draft),
+                    })
                   }
                 >
                   {submit.isPending ? (
                     <Loader2 className="animate-spin" aria-hidden="true" />
                   ) : null}
-                  Submit
+                  {submitted ? "Update" : "Submit"}
                 </Button>
               ) : null}
             </div>

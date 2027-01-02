@@ -2,22 +2,18 @@ export const consumerJourneySteps = [
   {
     key: "placed",
     label: "Order placed",
-    description: "We received your order.",
   },
   {
     key: "confirmed",
     label: "Store confirmed",
-    description: "The store accepted your order.",
   },
   {
     key: "ready",
     label: "Ready",
-    description: "The store is getting your order ready.",
   },
   {
     key: "delivered",
     label: "Delivered",
-    description: "Delivery was verified and completed.",
   },
 ] as const;
 
@@ -32,7 +28,6 @@ export function getConsumerJourneySteps(
       return {
         ...step,
         label: "Picked up",
-        description: "Your pickup was verified at the shop.",
       };
     }
     return step;
@@ -54,55 +49,43 @@ export const consumerPhasePresentation: Record<
   ConsumerPhase,
   {
     label: string;
-    description: string;
     badgeClassName: string;
   }
 > = {
   placed: {
     label: "Pending",
-    description: "Your order is waiting for the store to confirm it.",
     badgeClassName: "border-zinc-200 bg-zinc-50 text-zinc-700",
   },
   confirmed: {
     label: "Store confirmed",
-    description: "The store has accepted your order and will prepare it next.",
     badgeClassName: "border-blue-200 bg-blue-50 text-blue-800",
   },
   preparing: {
     label: "Ready",
-    description: "The store is getting your order ready.",
     badgeClassName: "border-violet-200 bg-violet-50 text-violet-700",
   },
   out_for_delivery: {
     label: "Ready",
-    description: "Your order is ready. Keep your delivery code ready.",
     badgeClassName: "border-amber-200 bg-amber-50 text-amber-800",
   },
   ready: {
     label: "Ready",
-    description: "The store is getting your order ready.",
     badgeClassName: "border-violet-200 bg-violet-50 text-violet-700",
   },
   delivered: {
     label: "Delivered",
-    description: "You received this order.",
     badgeClassName: "border-emerald-200 bg-emerald-50 text-emerald-800",
   },
   cancelled: {
     label: "Cancelled",
-    description: "This order was cancelled. Nothing will be delivered.",
     badgeClassName: "border-red-200 bg-red-50 text-red-800",
   },
   delivery_issue: {
     label: "Delivery issue",
-    description:
-      "The delivery could not be completed. The store can arrange another attempt.",
     badgeClassName: "border-red-200 bg-red-50 text-red-800",
   },
   returned: {
     label: "Returned",
-    description:
-      "This order was returned to the store and will not be delivered.",
     badgeClassName: "border-slate-300 bg-slate-100 text-slate-800",
   },
 };
@@ -127,14 +110,12 @@ export function getConsumerPhasePresentationForMode(
     return {
       ...base,
       label: "Ready",
-      description: "Your order is ready at the retailer's shop.",
     };
   }
   if (phase === "delivered") {
     return {
       ...base,
       label: "Picked up",
-      description: "Your pickup was verified at the shop.",
     };
   }
   return base;
@@ -163,7 +144,6 @@ export function getConsumerOrderPresentation(
     return {
       ...consumerPhasePresentation.cancelled,
       label: "Not accepted",
-      description: "The store could not accept this order.",
     };
   }
   return getConsumerPhasePresentationForMode(

@@ -5,10 +5,18 @@ import {
   type ShopPermissionAction,
   type ShopPermissionResource,
 } from "@bikalpo-project/auth/shop-permissions";
-import { CheckCircle2, FileText, Loader2, XCircle } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  CheckCircle2,
+  FileText,
+  Loader2,
+  WalletIcon,
+  XCircle,
+} from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 import { toast } from "sonner";
+import { CustomerPayDialog } from "@/components/features/customers/customer-pay-dialog";
 import {
   DeliveryModeBar,
   type DeliveryOption,
@@ -48,6 +56,7 @@ import {
 } from "@/hooks/use-shop-owner-api";
 import { useShopMyAccess } from "@/hooks/use-shop-staff-api";
 import { cn } from "@/lib/utils";
+import { orpc } from "@/utils/orpc";
 import {
   CompleteDeliveryDialog,
   type DeliveryHandoff,
@@ -60,6 +69,8 @@ const LIST_HREF = "/dashboard/incoming-orders";
  * Accept or Reject, then Invoicing or Cancel, then the customer's code, which
  * turns Invoice into Submit and completes the order. Quantities and charges
  * stay as the consumer ordered. A delivery man is sent from the Delivery page.
+ * Once invoiced, a payment the consumer sent is received here, in the Pay
+ * window of the customer's page.
  */
 export default function IncomingOrderDetailPage({
   params,
@@ -69,6 +80,7 @@ export default function IncomingOrderDetailPage({
   const { id } = use(params);
   const orderId = Number.parseInt(id, 10);
   const query = useIncomingOrderDetail(orderId);
+  const queryClient = useQueryClient();
   const access = useShopMyAccess();
   const accept = useAcceptIncomingOrder();
   const reject = useRejectIncomingOrder();
@@ -87,6 +99,7 @@ export default function IncomingOrderDetailPage({
     note?: string;
   } | null>(null);
   const [code, setCode] = useState("");
+  const [receiving, setReceiving] = useState(false);
   const [countingEmpties, setCountingEmpties] = useState(false);
   // Until the retailer picks one, what the consumer chose at checkout.
   const [pickedMode, setPickedMode] = useState<DeliveryOption | null>(null);
@@ -106,7 +119,7 @@ export default function IncomingOrderDetailPage({
   if (query.isLoading) return <OwnerOrderSkeleton />;
   if (!query.data) return <OwnerOrderNotFound listHref={LIST_HREF} />;
 
-  const { order, purchase, pickupAvailable } = query.data;
+  const { order, purchase, pickupAvailable, sentPayment } = query.data;
   // One order has one invoice.
   const invoice =
     order.invoices.find((entry) => entry.invoiceType === "main") ??
@@ -131,6 +144,13 @@ export default function IncomingOrderDetailPage({
     can("shop_delivery_management", "update")
       ? delivery.data
       : undefined;
+  const due = Number(order.dueAmount);
+  const canReceive =
+    !!sentPayment &&
+    !!invoice &&
+    due > 0 &&
+    !["cancelled", "returned"].includes(order.status) &&
+    can("shop_customers", "update");
   const completing = complete.isPending || verifyPickup.isPending;
   const receivesBy = invoice?.fulfillmentMode
     ? invoice.fulfillmentMode === "self_pickup"
@@ -288,6 +308,16 @@ export default function IncomingOrderDetailPage({
                 Cancel
               </Button>
             </>
+          ) : canReceive ? (
+            <Button
+              variant="outline"
+              // A row of its own on a phone: the label needs the room.
+              className={cn(ACTION_BUTTON, "max-sm:basis-full")}
+              onClick={() => setReceiving(true)}
+            >
+              <WalletIcon className="size-4" />
+              Receive Payment
+            </Button>
           ) : null
         }
         invoiceAction={
@@ -322,6 +352,30 @@ export default function IncomingOrderDetailPage({
               className="h-9 w-24 text-center tabular-nums max-sm:flex-1"
             />
           ) : null
+        }
+      />
+
+      <CustomerPayDialog
+        customerName={order.shippingName || "the customer"}
+        purchases={[
+          {
+            rowId: String(order.id),
+            kind: "order",
+            id: order.id,
+            number: order.orderNumber,
+            date: order.createdAt,
+            due,
+          },
+        ]}
+        rowId={receiving ? String(order.id) : null}
+        sent={sentPayment}
+        onClose={() => setReceiving(false)}
+        onPaid={() =>
+          void queryClient.invalidateQueries({
+            queryKey: orpc.shopOwner.getIncomingOrderById.key({
+              input: { orderId },
+            }),
+          })
         }
       />
 

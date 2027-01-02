@@ -88,7 +88,8 @@ export function ConsumerOpenOrderPage({ orderId }: { orderId: number }) {
             })
       }
       backHref="/account/open-orders"
-      offers={<OpenOrderOffers data={data} />}
+      // The chosen shop is in Order information (client 2027-01-02).
+      offers={journey ? null : <OpenOrderOffers data={data} />}
       reorder={data.reorder}
       actions={
         ["collecting_offers", "selecting_offer"].includes(stage) ? (

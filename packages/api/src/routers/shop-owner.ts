@@ -9,6 +9,7 @@
  * - Inventory and pricing management
  */
 
+import { buyerSentPayment } from "./helpers/buyer-payment-reference";
 import { loadPrintLabels, printLabelsInput } from "./helpers/print-labels";
 import { auth, setCredentialPassword } from "@bikalpo-project/auth";
 import {
@@ -7459,7 +7460,14 @@ const incomingOrderQueries = {
         [...orderInvoices].reverse(),
         { receiveByShipment: false },
       );
+      const sent = await buyerSentPayment(detail.id);
       return {
+        /** What the consumer paid in the app and the shop has not received. */
+        sentPayment: sent && {
+          amount: Number(sent.amount),
+          method: sent.paymentMethod,
+          reference: sent.referenceNo,
+        },
         // Self pickup needs a shop address to collect from.
         pickupAvailable: Boolean(shopProfile?.shopAddress?.trim()),
         /** Status, payment and invoice list, as on the wholesaler's order. */

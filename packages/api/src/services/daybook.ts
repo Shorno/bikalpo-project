@@ -37,6 +37,7 @@ import {
 } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
+import { BUYER_PROVIDERS } from "../routers/helpers/buyer-payment-reference";
 import { dhakaDateString } from "../utils/date";
 import { SELLER_RECORDED_PROVIDER } from "./customer-pay";
 import {
@@ -1029,7 +1030,12 @@ export async function loadNotifications(
           row.orderId,
           row.amount,
         );
-      } else if (recordedBySeller) {
+      } else if (
+        recordedBySeller ||
+        // The buyer's own payment, once the seller has received it.
+        (row.status === "completed" &&
+          BUYER_PROVIDERS.includes(row.provider ?? ""))
+      ) {
         add(
           `payment:${row.id}`,
           at,

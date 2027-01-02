@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { orderPaymentLabel } from "@/lib/order-payment-label";
 import { orpc } from "@/utils/orpc";
 
 /** A customer order or walk-in sale that still has a due. */
@@ -37,6 +38,13 @@ export type PayableCustomerPurchase = {
   number: string;
   date: string | Date | null;
   due: number;
+};
+
+/** What the customer paid in the app, waiting for the seller to receive it. */
+export type SentCustomerPayment = {
+  amount: number;
+  method: string;
+  reference: string | null;
 };
 
 type Method = "cash" | "bank";
@@ -71,6 +79,7 @@ export function CustomerPayDialog({
   customerName,
   purchases,
   rowId,
+  sent,
   onClose,
   onPaid,
 }: {
@@ -79,6 +88,7 @@ export function CustomerPayDialog({
   purchases: PayableCustomerPurchase[];
   /** The purchase to take payment on; null keeps the dialog closed. */
   rowId: string | null;
+  sent?: SentCustomerPayment | null;
   onClose: () => void;
   onPaid: () => void;
 }) {
@@ -107,6 +117,7 @@ export function CustomerPayDialog({
             key={target.rowId}
             customerName={customerName}
             target={target}
+            sent={sent}
             onClose={onClose}
             onPaid={onPaid}
           />
@@ -119,16 +130,20 @@ export function CustomerPayDialog({
 function PayForm({
   customerName,
   target,
+  sent,
   onClose,
   onPaid,
 }: {
   customerName: string;
   target: PayableCustomerPurchase;
+  sent?: SentCustomerPayment | null;
   onClose: () => void;
   onPaid: () => void;
 }) {
   const isOrder = target.kind === "order";
-  const [method, setMethod] = useState<Method>("cash");
+  const [method, setMethod] = useState<Method>(
+    sent && sent.method !== "cash" ? "bank" : "cash",
+  );
   const [accountId, setAccountId] = useState("");
   const [paymentDate, setPaymentDate] = useState(today);
   const [unticked, setUnticked] = useState<Set<number>>(() => new Set());
@@ -244,6 +259,15 @@ function PayForm({
         if (valid && !pay.isPending) pay.mutate();
       }}
     >
+      {sent ? (
+        <p className="mb-4 rounded-lg border bg-muted/40 px-4 py-3 text-sm break-words">
+          <span className="text-muted-foreground">Customer paid: </span>
+          <span className="font-semibold tabular-nums">
+            {money(sent.amount)}
+          </span>{" "}
+          · {orderPaymentLabel({ paymentMethod: sent.method }, sent.reference)}
+        </p>
+      ) : null}
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_150px]">
         <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="grid min-w-0 gap-2">
@@ -347,7 +371,9 @@ function PayForm({
 
       <div className="mt-6 overflow-hidden rounded-lg border">
         <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3 border-b bg-muted/40 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground sm:grid-cols-[minmax(0,1fr)_8rem_8rem_10rem]">
-          <div>{pickable ? "Invoice No" : isOrder ? "Order No" : "Sale No"}</div>
+          <div>
+            {pickable ? "Invoice No" : isOrder ? "Order No" : "Sale No"}
+          </div>
           <div className="hidden sm:block">Date</div>
           <div className="hidden text-right sm:block">Due</div>
           <div className="text-right">Receive</div>
@@ -409,8 +435,8 @@ function PayForm({
           </p>
         ) : picked.length > 1 ? (
           <p className="text-muted-foreground">
-            With several invoices each is paid in full. Tick one to take part
-            of it.
+            With several invoices each is paid in full. Tick one to take part of
+            it.
           </p>
         ) : (
           <span />

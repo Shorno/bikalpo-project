@@ -12,32 +12,26 @@ export type OpenOrderStage =
 /** Same badge colours as the normal orders. */
 export const openOrderStagePresentation: Record<
   OpenOrderStage,
-  { label: string; description: string; badgeClassName: string }
+  { label: string; badgeClassName: string }
 > = {
   collecting_offers: {
     label: "Waiting for offers",
-    description:
-      "Shops near you are sending their prices. Choose one at any time.",
     badgeClassName: "border-amber-200 bg-amber-50 text-amber-800",
   },
   selecting_offer: {
     label: "Choose a shop",
-    description: "The offers are in. Choose the shop you want to buy from.",
     badgeClassName: "border-blue-200 bg-blue-50 text-blue-800",
   },
   confirmed: consumerPhasePresentation.confirmed,
   cancelled: {
     ...consumerPhasePresentation.cancelled,
-    description: "You cancelled this request.",
   },
   no_offers: {
     label: "No offers",
-    description: "No shop sent an offer in time.",
     badgeClassName: "border-zinc-200 bg-zinc-50 text-zinc-700",
   },
   expired: {
     label: "Expired",
-    description: "No shop was chosen in time, so the offers closed.",
     badgeClassName: "border-zinc-200 bg-zinc-50 text-zinc-700",
   },
 };
