@@ -46,10 +46,13 @@ export function buyerNotificationTitle({
   }
 }
 
-/** The order, or the open order while no shop has it. */
+/** The order's own page: open orders go by id, the others by number. */
 export function buyerNotificationHref({
   isOpenRequest,
   orderId,
-}: Pick<BuyerNotification, "isOpenRequest" | "orderId">) {
-  return `/account/${isOpenRequest ? "open-orders" : "orders"}/${orderId}`;
+  orderNumber,
+}: Pick<BuyerNotification, "isOpenRequest" | "orderId" | "orderNumber">) {
+  return isOpenRequest
+    ? `/account/open-orders/${orderId}`
+    : `/account/orders/${orderNumber}`;
 }

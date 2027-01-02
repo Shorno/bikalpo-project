@@ -292,6 +292,12 @@ export function useCancelOrder() {
       qc.invalidateQueries({ queryKey: orpc.customer.getMyOrders.key() });
       qc.invalidateQueries({ queryKey: orpc.customer.getActiveOrder.key() });
       qc.invalidateQueries({ queryKey: orpc.customer.getOrderByNumber.key() });
+      qc.invalidateQueries({
+        queryKey: orpc.customer.getOpenOrderStatus.key(),
+      });
+      qc.invalidateQueries({
+        queryKey: orpc.customer.getOpenOrderHistory.key(),
+      });
     },
     onError: (err) => toast.error(err.message),
   });
@@ -637,10 +643,12 @@ export function usePlaceOpenOrder() {
 export function useOpenOrderHistory() {
   return useQuery(
     orpc.customer.getOpenOrderHistory.queryOptions({
-      // Only a request that still waits for offers or a choice changes by itself.
+      // Only a request that waits for offers, a choice or the shop changes by itself.
       refetchInterval: (query) =>
         query.state.data?.history.some((entry) =>
-          ["collecting_offers", "selecting_offer"].includes(entry.requestStage),
+          ["matching_shop", "negotiating", "pending"].includes(
+            entry.fulfillmentStatus,
+          ),
         )
           ? 5000
           : false,
@@ -666,7 +674,7 @@ export function useAcceptOpenOrderOffer() {
   return useMutation({
     ...orpc.customer.acceptOpenOrderOffer.mutationOptions(),
     onSuccess: (_, variables) => {
-      toast.success("Offer accepted. Your order is confirmed.");
+      toast.success("Your order is sent to the shop. Please wait for it to accept.");
       qc.invalidateQueries({
         queryKey: orpc.customer.getOpenOrderStatus.key({
           input: { orderId: variables.orderId },

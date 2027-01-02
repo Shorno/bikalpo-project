@@ -13,8 +13,11 @@ type OpenOrder = NonNullable<
 >["history"][number];
 
 const isLive = (entry: OpenOrder) =>
-  ["collecting_offers", "selecting_offer"].includes(entry.requestStage);
-const isAccepted = (entry: OpenOrder) => entry.requestStage === "confirmed";
+  ["collecting_offers", "selecting_offer"].includes(entry.requestStage) ||
+  // A shop is chosen but has not accepted yet.
+  entry.fulfillmentStatus === "pending";
+const isAccepted = (entry: OpenOrder) =>
+  entry.requestStage === "confirmed" && !isLive(entry);
 
 const TABS: OrderTab<OpenOrder>[] = [
   { key: "all", label: "All" },
@@ -57,7 +60,7 @@ export function ConsumerOpenOrderHistory() {
         renderOrder={(entry) => (
           <OrderRow
             key={entry.orderId}
-            order={entry}
+            order={{ ...entry, shopId: entry.reorderShopId }}
             href={`/account/open-orders/${entry.orderId}`}
             // Until a shop is chosen the price is only an estimate.
             total={
@@ -70,7 +73,7 @@ export function ConsumerOpenOrderHistory() {
                 ? getConsumerOrderPresentation(entry, entry.journey)
                 : openOrderStagePresentation[entry.requestStage]
             }
-            canReorder={entry.journey?.phase === "delivered"}
+            canReorder={entry.canReorder}
           />
         )}
       />

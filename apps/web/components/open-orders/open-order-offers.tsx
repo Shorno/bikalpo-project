@@ -26,15 +26,18 @@ type OpenOrderStatus = NonNullable<
 >;
 type Offer = OpenOrderStatus["offers"][number];
 
-/** The shops' offers on an open order, lowest total first. */
+/**
+ * The shops' offers on an open order as they come in, lowest total first. The
+ * buyer can choose one at any time (client 2027-01-02).
+ */
 export function OpenOrderOffers({ data }: { data: OpenOrderStatus }) {
   const [openId, setOpenId] = useState<number | null>(null);
-  const { stage, offers, offerCount } = data;
+  const { stage, offers } = data;
   const isWaiting = stage === "collecting_offers";
-  const canChoose = stage === "selecting_offer";
+  const canChoose = isWaiting || stage === "selecting_offer";
   const deadline = isWaiting
     ? data.offerDeadline
-    : canChoose
+    : stage === "selecting_offer"
       ? data.selectionDeadline
       : null;
   if (!isWaiting && offers.length === 0) return null;
@@ -52,12 +55,9 @@ export function OpenOrderOffers({ data }: { data: OpenOrderStatus }) {
         ) : null
       }
     >
-      {isWaiting ? (
+      {offers.length === 0 ? (
         <p className="p-4 text-sm text-muted-foreground">
-          {offerCount === 0
-            ? "No offers yet."
-            : `${offerCount} ${offerCount === 1 ? "offer" : "offers"} so far.`}{" "}
-          You can see the prices and choose a shop when the time is up.
+          No offers yet. They show here as soon as a shop sends one.
         </p>
       ) : (
         <ul className="divide-y">
@@ -85,9 +85,24 @@ export function OpenOrderOffers({ data }: { data: OpenOrderStatus }) {
                 </p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-2">
-                <p className="text-base font-semibold tabular-nums">
-                  {formatPrice(offer.finalTotal)}
-                </p>
+                <dl className="flex gap-4 text-right">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      Your price
+                    </dt>
+                    <dd className="text-sm tabular-nums">
+                      {formatPrice(data.referenceSubtotal)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      Shop offer
+                    </dt>
+                    <dd className="text-sm font-semibold tabular-nums">
+                      {formatPrice(offer.finalTotal)}
+                    </dd>
+                  </div>
+                </dl>
                 <Button
                   type="button"
                   size="sm"
@@ -133,7 +148,7 @@ function OfferBadge({ offer, isLowest }: { offer: Offer; isLowest: boolean }) {
   );
 }
 
-/** One offer in full; choosing it places the order with that shop. */
+/** One offer in full; choosing it sends the order to that shop. */
 function OfferDialog({
   data,
   offer,
@@ -148,7 +163,7 @@ function OfferDialog({
   const accept = useAcceptOpenOrderOffer();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{offer.shopName}</DialogTitle>
           <DialogDescription>
@@ -174,6 +189,9 @@ function OfferDialog({
                     <p className="mt-0.5 text-muted-foreground tabular-nums">
                       {formatPrice(line.retailerPrice)} × {item.quantity}
                     </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                      Your price {formatPrice(line.referencePrice)}
+                    </p>
                   </div>
                   <p className="shrink-0 font-semibold tabular-nums">
                     {formatPrice(line.retailerPrice * item.quantity)}
@@ -184,7 +202,11 @@ function OfferDialog({
           </ul>
           <dl className="space-y-2 border-t bg-muted/40 p-3">
             <PriceRow
-              label="Subtotal"
+              label="Your price"
+              value={formatPrice(data.referenceSubtotal)}
+            />
+            <PriceRow
+              label="Shop's subtotal"
               value={formatPrice(offer.itemSubtotal)}
             />
             <PriceRow
@@ -211,8 +233,8 @@ function OfferDialog({
 
         {canChoose ? (
           <p className="text-sm text-muted-foreground">
-            This places the order with {offer.shopName}
-            {data.offers.length > 1 ? " and closes the other offers" : ""}.
+            {offer.shopName} gets your order and has to accept it. The other
+            offers close.
           </p>
         ) : null}
         <DialogFooter>
@@ -227,7 +249,11 @@ function OfferDialog({
               disabled={accept.isPending}
               onClick={() =>
                 accept.mutate(
-                  { orderId: data.orderId, offerId: offer.offerId },
+                  {
+                    orderId: data.orderId,
+                    offerId: offer.offerId,
+                    expectedTotal: offer.finalTotal,
+                  },
                   { onSuccess: onClose },
                 )
               }
@@ -235,7 +261,7 @@ function OfferDialog({
               {accept.isPending ? (
                 <Loader2 className="animate-spin" aria-hidden="true" />
               ) : null}
-              Accept offer
+              Select this shop
             </Button>
           ) : null}
         </DialogFooter>

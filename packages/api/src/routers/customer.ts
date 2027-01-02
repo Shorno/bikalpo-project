@@ -7784,6 +7784,84 @@ const mutations = {
 // OPEN ORDER ENDPOINTS
 // ════════════════════════════════════════════════════════════════
 
+type OpenOrderToReorder = Pick<
+  typeof order.$inferSelect,
+  "id" | "shopId" | "status" | "openOrderOutcome" | "cancelKind"
+> & {
+  items: Pick<
+    typeof orderItem.$inferSelect,
+    "id" | "productId" | "variantId" | "catalogVariantId"
+  >[];
+};
+
+/**
+ * What Reorder puts in the cart for each open order that can be ordered
+ * again. A delivered one is bought from the same shop. One that no shop took
+ * starts a new open order (client 2027-01-02), so a line that a chosen shop
+ * had made its own goes back to the catalog's product.
+ */
+async function loadOpenOrderReorders(requests: OpenOrderToReorder[]) {
+  const isRejected = (request: OpenOrderToReorder) =>
+    request.status === "cancelled" && request.cancelKind === "rejected";
+  const again = requests.filter(
+    (request) =>
+      request.status === "delivered" ||
+      isRejected(request) ||
+      (request.status === "cancelled" &&
+        ["no_offers", "selection_expired"].includes(
+          request.openOrderOutcome ?? "",
+        )),
+  );
+  const catalogVariantIds = again
+    .filter(isRejected)
+    .flatMap((request) => request.items.map((item) => item.catalogVariantId))
+    .filter((id): id is number => id !== null);
+  const catalogRows = catalogVariantIds.length
+    ? await db
+        .select({
+          catalogVariantId: productVariant.catalogVariantId,
+          productId: productVariant.productId,
+          variantId: productVariant.id,
+        })
+        .from(productVariant)
+        .innerJoin(product, eq(product.id, productVariant.productId))
+        .where(
+          and(
+            inArray(productVariant.catalogVariantId, catalogVariantIds),
+            eq(product.creatorSource, "admin"),
+            eq(product.status, "active"),
+            eq(productVariant.isActive, true),
+          ),
+        )
+    : [];
+  const catalogLine = new Map(
+    catalogRows.map((row) => [row.catalogVariantId, row]),
+  );
+  return new Map(
+    again.map((request) => [
+      request.id,
+      {
+        shopId: request.status === "delivered" ? request.shopId : null,
+        lines: new Map(
+          request.items.map((item) => {
+            const line = isRejected(request)
+              ? catalogLine.get(item.catalogVariantId)
+              : item;
+            return [
+              item.id,
+              {
+                productId: line?.productId ?? item.productId,
+                // Without a size the line is left out of the new cart.
+                variantId: line?.variantId ?? null,
+              },
+            ];
+          }),
+        ),
+      },
+    ]),
+  );
+}
+
 const openOrderEndpoints = {
   /** Preflight exact stock, then create one atomic request and its retailer offers. */
   placeOpenOrder: consumerProcedure
@@ -8105,8 +8183,18 @@ const openOrderEndpoints = {
             ),
         ),
       );
+      const reorders = await loadOpenOrderReorders(
+        requests.map((request) => ({
+          ...request,
+          items: request.items.map((item) => ({
+            ...item,
+            productId: item.variant?.productId ?? item.productId,
+          })),
+        })),
+      );
       return {
         history: requests.map((request) => {
+          const reorder = reorders.get(request.id);
           let requestStage:
             | "collecting_offers"
             | "selecting_offer"
@@ -8150,6 +8238,9 @@ const openOrderEndpoints = {
               ? Number(request.confirmedTotal ?? request.total)
               : null,
             shopId: request.shopId,
+            canReorder: reorder !== undefined,
+            /** Null starts a new open order. */
+            reorderShopId: reorder?.shopId ?? null,
             selectedRetailer: request.shopId
               ? (shopNameById.get(request.shopId) ?? "Selected retailer")
               : null,
@@ -8167,6 +8258,7 @@ const openOrderEndpoints = {
               // so its product is the retailer's too: what Reorder buys.
               productId: item.variant?.productId ?? item.productId,
               variantId: item.variantId,
+              ...reorder?.lines.get(item.id),
               productName: item.productName,
               productImage: item.productImage,
               productSize: item.productSize,
@@ -8183,13 +8275,13 @@ const openOrderEndpoints = {
       };
     }),
 
-  /** Polling-safe status; comparable offers stay hidden until prices freeze. */
+  /** Polling-safe status; offers show as they come in (client 2027-01-02). */
   getOpenOrderStatus: consumerProcedure
     .route({
       method: "GET",
       path: "/customer/open-orders/{orderId}/status",
       tags: ["Customer", "Open Order"],
-      summary: "Get an open order request and frozen comparable offers",
+      summary: "Get an open order request and its offers",
     })
     .input(z.object({ orderId: z.number() }))
     .handler(async ({ context, input }) => {
@@ -8240,6 +8332,7 @@ const openOrderEndpoints = {
           finalTotal: openOrderBid.totalBid,
           priceFrozenAt: openOrderBid.priceFrozenAt,
           isWinner: openOrderBid.isWinner,
+          submittedAt: openOrderBid.submittedAt,
         })
         .from(openOrderBid)
         .leftJoin(user, eq(user.id, openOrderBid.shopId))
@@ -8249,16 +8342,13 @@ const openOrderEndpoints = {
         (offer) =>
           offer.status === "submitted" ||
           offer.isWinner ||
-          (isAccepted && offer.status === "lost") ||
+          // Not the shops that never sent an offer.
+          (isAccepted && offer.status === "lost" && !!offer.submittedAt) ||
           (offer.status === "expired" && !!offer.priceFrozenAt),
       );
-      const canReveal =
-        isAccepted ||
-        (!!request.broadcastExpiresAt &&
-          new Date() >= request.broadcastExpiresAt);
 
       const bidItems =
-        canReveal && submitted.length > 0
+        submitted.length > 0
           ? await db
               .select({
                 bidId: openOrderBidItem.bidId,
@@ -8276,8 +8366,7 @@ const openOrderEndpoints = {
                 ),
               )
           : [];
-      const offers = canReveal
-        ? sortComparableOffers(
+      const offers = sortComparableOffers(
             submitted.map((offer) => ({
               offerId: offer.id,
               shopName: offer.shopName ?? "Retailer",
@@ -8303,8 +8392,7 @@ const openOrderEndpoints = {
                   exchangeCreditAmount: Number(item.exchangeCreditAmount ?? 0),
                 })),
             })),
-          ).map((offer, index) => ({ ...offer, isLowestTotal: index === 0 }))
-        : [];
+          ).map((offer, index) => ({ ...offer, isLowestTotal: index === 0 }));
       const referencePriceByOrderItem = new Map(
         bidItems.map((item) => [item.orderItemId, Number(item.platformPrice)]),
       );
@@ -8329,6 +8417,7 @@ const openOrderEndpoints = {
       const journey = request.shopId
         ? await loadConsumerOrderJourney(request)
         : null;
+      const reorder = (await loadOpenOrderReorders([request])).get(request.id);
 
       return {
         orderId: request.id,
@@ -8361,6 +8450,16 @@ const openOrderEndpoints = {
           ? (offers.find((offer) => offer.isWinner)?.shopName ?? null)
           : null,
         journey,
+        /** Null while the order cannot be ordered again. */
+        reorder: reorder
+          ? {
+              shopId: reorder.shopId,
+              items: request.items.map((item) => ({
+                ...item,
+                ...reorder.lines.get(item.id),
+              })),
+            }
+          : null,
       };
     }),
 
@@ -8369,15 +8468,23 @@ const openOrderEndpoints = {
       method: "POST",
       path: "/customer/open-orders/{orderId}/accept",
       tags: ["Customer", "Open Order"],
-      summary: "Accept one frozen retailer offer",
+      summary: "Choose one retailer offer",
     })
-    .input(z.object({ orderId: z.number(), offerId: z.number() }))
+    .input(
+      z.object({
+        orderId: z.number(),
+        offerId: z.number(),
+        /** The total on the buyer's screen; refused when it has changed. */
+        expectedTotal: z.number().nonnegative().optional(),
+      }),
+    )
     .handler(async ({ context, input }) => {
       try {
         const accepted = await acceptOpenOrderOffer({
           userId: context.session.user.id,
           orderId: input.orderId,
           bidId: input.offerId,
+          expectedTotal: input.expectedTotal,
         });
         context.realtime.emitToOrder(input.orderId, "open-order:accepted", {
           orderId: input.orderId,

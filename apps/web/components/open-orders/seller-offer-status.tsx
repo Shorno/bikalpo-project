@@ -28,7 +28,7 @@ const STATUS = {
     className: "border-blue-200 bg-blue-50 text-blue-800",
   },
   accepted: {
-    label: "Accepted",
+    label: "Selected",
     icon: CheckCircle2,
     className: "border-emerald-200 bg-emerald-50 text-emerald-800",
   },

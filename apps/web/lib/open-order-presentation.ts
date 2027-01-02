@@ -16,7 +16,8 @@ export const openOrderStagePresentation: Record<
 > = {
   collecting_offers: {
     label: "Waiting for offers",
-    description: "Shops near you are sending their prices.",
+    description:
+      "Shops near you are sending their prices. Choose one at any time.",
     badgeClassName: "border-amber-200 bg-amber-50 text-amber-800",
   },
   selecting_offer: {

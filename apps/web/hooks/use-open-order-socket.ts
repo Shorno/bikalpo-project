@@ -260,20 +260,30 @@ export function useOpenOrderUpdates(
   return { isConnected };
 }
 
-export function useShopOpenOrderUpdates(onUpdate: () => void) {
+export function useShopOpenOrderUpdates(
+  onUpdate: () => void,
+  /** The customer chose this shop's offer. */
+  onSelected?: (orderId: number) => void,
+) {
   const { socket, isConnected } = useSocket();
   const callbackRef = useRef(onUpdate);
   callbackRef.current = onUpdate;
+  const selectedRef = useRef(onSelected);
+  selectedRef.current = onSelected;
 
   useEffect(() => {
     if (!isConnected) return;
+    const selected = (data: { orderId: number }) =>
+      selectedRef.current?.(data.orderId);
     const handler = () => callbackRef.current();
     const events = [
       "open-order:new-request",
       ...OPEN_ORDER_UPDATE_EVENTS,
     ] as const;
+    socket.on("open-order:accepted", selected);
     for (const event of events) socket.on(event, handler);
     return () => {
+      socket.off("open-order:accepted", selected);
       for (const event of events) socket.off(event, handler);
     };
   }, [isConnected, socket]);

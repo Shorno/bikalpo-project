@@ -178,6 +178,8 @@ export function getOpenOrderStage(input: OpenOrderStageInput): OpenOrderStage {
 
 export function isOpenOrderFulfillmentStatus(status: string): boolean {
   return [
+    // Chosen by the buyer, waiting for the shop to accept (client 2027-01-02).
+    "pending",
     "confirmed",
     "ready_for_dispatch",
     "partially_invoiced",

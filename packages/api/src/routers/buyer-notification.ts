@@ -46,8 +46,8 @@ export const buyerNotificationRouter = {
           type: row.type,
           orderId: row.orderId,
           orderNumber: row.order.orderNumber,
-          /** An open order that no shop has yet has its own page. */
-          isOpenRequest: row.order.isOpenOrder && !row.order.shopId,
+          /** An open order keeps its own page, also once a shop has it. */
+          isOpenRequest: row.order.isOpenOrder,
           shopName: row.shop ? row.shop.shopName || row.shop.name : null,
           at: row.createdAt,
           isRead: row.readAt !== null,

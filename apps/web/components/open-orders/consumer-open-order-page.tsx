@@ -78,6 +78,7 @@ export function ConsumerOpenOrderPage({ orderId }: { orderId: number }) {
       }
       backHref="/account/open-orders"
       offers={<OpenOrderOffers data={data} />}
+      reorder={data.reorder}
       actions={
         ["collecting_offers", "selecting_offer"].includes(stage) ? (
           <CancelRequest orderId={orderId} />

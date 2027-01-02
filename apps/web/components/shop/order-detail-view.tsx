@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { useOrderByNumber } from "@/hooks/use-customer-api";
+import type { PastOrderItem } from "@/lib/consumer-cart";
 import {
   canCancelConsumerOrder,
   consumerLineDetails,
@@ -48,6 +49,7 @@ export function OrderDetailView({
   backLabel = "Back",
   offers,
   actions,
+  reorder,
 }: {
   order: OrderData;
   /** Null for an open order that no shop has yet: its prices are estimates. */
@@ -59,7 +61,18 @@ export function OrderDetailView({
   /** The shops' offers on an open order. */
   offers?: ReactNode;
   actions?: ReactNode;
+  /** What Reorder buys; left out, a delivered order is bought again as is. */
+  reorder?: {
+    shopId: string | null;
+    items: readonly PastOrderItem[];
+  } | null;
 }) {
+  const buyAgain =
+    reorder === undefined
+      ? journey?.phase === "delivered"
+        ? order
+        : null
+      : reorder;
   const isPickup = journey?.fulfillmentMode === "self_pickup";
   const isOver = journey
     ? isTerminalConsumerPhase(journey.phase)
@@ -93,10 +106,10 @@ export function OrderDetailView({
           <span className="max-sm:hidden">Order #</span>
           {order.orderNumber}
         </h1>
-        {journey?.phase === "delivered" ? (
+        {buyAgain ? (
           <ReorderButton
-            shopId={order.shopId}
-            items={order.items}
+            shopId={buyAgain.shopId}
+            items={buyAgain.items}
             className="ml-auto"
           />
         ) : null}

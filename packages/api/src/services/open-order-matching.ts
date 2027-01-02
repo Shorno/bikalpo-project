@@ -287,6 +287,7 @@ async function getOfferLines(database: DatabaseClient, bidId: number) {
       quantity: orderItem.quantity,
       inventoryId: inventory.id,
       retailerVariantId: inventory.variantId,
+      retailerProductId: productVariant.productId,
       availableQty: inventory.availableQty,
       reservedQty: inventory.reservedQty,
       retailPrice: inventory.retailPrice,
@@ -689,8 +690,8 @@ export async function reconcileOpenOrder(orderId: number, now = new Date()) {
     });
     if (
       !request?.isOpenOrder ||
-      request.status === "confirmed" ||
-      request.status === "cancelled"
+      // Once a shop is chosen it is an ordinary order; time changes nothing.
+      !inArrayValue(request.status, ["matching_shop", "negotiating"])
     ) {
       return "unchanged" as const;
     }
@@ -843,10 +844,16 @@ export async function cancelOpenOrder(userId: string, orderId: number) {
   });
 }
 
+/**
+ * The buyer chooses a shop, as soon as its offer is in (client 2027-01-02).
+ * The order then waits for that shop to accept it, like a direct order.
+ */
 export async function acceptOpenOrderOffer(input: {
   userId: string;
   orderId: number;
   bidId: number;
+  /** The total the buyer saw: a shop may still change its offer. */
+  expectedTotal?: number;
   now?: Date;
 }) {
   const now = input.now ?? new Date();
@@ -866,24 +873,34 @@ export async function acceptOpenOrderOffer(input: {
         eq(openOrderBid.status, "submitted"),
       ),
     });
-    if (!selected?.reservationHeld || !selected.priceFrozenAt) {
-      throw new Error("The selected offer is not available.");
+    if (!selected?.reservationHeld) {
+      throw new Error("This offer is no longer available.");
+    }
+    if (
+      input.expectedTotal !== undefined &&
+      Math.abs(Number(selected.totalBid) - input.expectedTotal) >= 0.01
+    ) {
+      throw new Error(
+        "The shop has just changed this offer. Check the new total and choose again.",
+      );
     }
     const lines = await getOfferLines(tx, selected.id);
     const [confirmed] = await tx
       .update(order)
       .set({
         shopId: selected.shopId,
-        status: "confirmed",
+        status: "pending",
+        // The time to send offers ends with the choice.
+        broadcastExpiresAt:
+          request.broadcastExpiresAt && request.broadcastExpiresAt < now
+            ? request.broadcastExpiresAt
+            : now,
         subtotal: selected.itemSubtotal!,
         shippingCost: selected.deliveryCharge!,
         discount: selected.discountAmount!,
         otherCharge: selected.otherCharge,
         total: selected.totalBid!,
         previousTotal: request.subtotal,
-        confirmedSubtotal: selected.itemSubtotal!,
-        confirmedTotal: selected.totalBid!,
-        confirmedAt: now,
       })
       .where(
         and(
@@ -892,14 +909,13 @@ export async function acceptOpenOrderOffer(input: {
           eq(order.isOpenOrder, true),
           inArray(order.status, ["matching_shop", "negotiating"]),
           isNull(order.shopId),
-          lte(order.broadcastExpiresAt, now),
           isOpenOrderDeadlineAfter(order.selectionExpiresAt, now),
         ),
       )
       .returning();
     if (!confirmed) {
       throw new Error(
-        "The offer was already accepted, expired, or is not selectable yet.",
+        "This open order has already ended or a shop was already chosen.",
       );
     }
 
@@ -914,6 +930,9 @@ export async function acceptOpenOrderOffer(input: {
       await tx
         .update(orderItem)
         .set({
+          // The shop's own product, as on a direct order: its stock is found
+          // by product and size when the order is rejected or delivered.
+          productId: line.retailerProductId,
           variantId: line.retailerVariantId,
           unitPrice,
           totalPrice: (Number(unitPrice) * line.quantity).toFixed(2),
@@ -925,24 +944,14 @@ export async function acceptOpenOrderOffer(input: {
             line.cylinderSaleMode === "exchange" ? line.quantity : 0,
         })
         .where(eq(orderItem.id, line.orderItemId));
-      const consumed = await tx
-        .update(inventory)
-        .set({ reservedQty: sql`${inventory.reservedQty} - ${line.quantity}` })
-        .where(
-          and(
-            eq(inventory.id, line.inventoryId),
-            sql`CAST(${inventory.reservedQty} AS numeric) >= ${line.quantity}`,
-          ),
-        )
-        .returning({ id: inventory.id });
-      if (consumed.length === 0) {
-        throw new Error("The selected offer's stock hold is no longer valid.");
-      }
     }
+    // The stock stays reserved, now for the order, until it is delivered,
+    // rejected or cancelled.
     await tx
       .update(openOrderBid)
       .set({
         isWinner: true,
+        priceFrozenAt: selected.priceFrozenAt ?? now,
         reservationHeld: false,
         reservationState: "consumed",
         reservationReleasedAt: now,
@@ -963,6 +972,8 @@ export async function acceptOpenOrderOffer(input: {
         and(
           eq(openOrderBid.subOrderId, input.orderId),
           sql`${openOrderBid.id} <> ${selected.id}`,
+          // A withdrawn offer stays withdrawn.
+          inArray(openOrderBid.status, ["available", "locked", "submitted"]),
         ),
       );
     return {
